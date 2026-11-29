@@ -30,7 +30,7 @@ record below contains the completion evidence.
 
 - [Evidence index — M9](../evidence/README.md#m9--packaging-and-coursework-release)
 - [Release documentation index](../release/README.md)
-- [Coursework acceptance criteria](../coursework_acceptance_criteria.md)
+- [Historical M9 coursework acceptance baseline](../evidence/m9/coursework-acceptance-baseline.md)
 
 ## Consolidated delivery record
 

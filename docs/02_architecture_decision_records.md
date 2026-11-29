@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.0 | Status: 29 accepted decisions and one superseded decision | 2026-11-28
+Version 2.1 | Status: 29 accepted decisions and one superseded decision | 2026-11-29
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -44,8 +44,9 @@ records decision lifecycle, not whether implementation is complete, partial, or 
 
 The following are not silently decided by these records: the exact post-MVP backup/recovery,
 availability, capacity, and production-operations posture; commercial market-data rights for approved
-viewers; initial institution-specific Cash-flow import profiles; and authoritative coursework rubric
-interpretations. M1 resolved the initial representation and ranking
+viewers; and initial institution-specific Cash-flow import profiles. Authoritative coursework rubric
+interpretations remained externally unconfirmed when M9 closed and are preserved only as historical
+release evidence, not as an open architecture decision. M1 resolved the initial representation and ranking
 experiment; ADR-021 resolves initial multi-currency behavior, short positions, and the
 diversification heuristic; ADR-022 resolves that cash-flow import does not depend on a provider;
 ADR-023 resolves the initial private demonstration posture; ADRs 024–026 resolve provider adapters

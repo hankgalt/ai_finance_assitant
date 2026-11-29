@@ -2,6 +2,9 @@
 
 Date: 2026-10-31
 
+The acceptance definitions and transcribed source mapping used by this completed matrix are
+preserved in the [historical coursework baseline](coursework-acceptance-baseline.md).
+
 | Criterion | Evidence | Demonstration step | Status |
 |---|---|---|---|
 | CA-01 — six agents | `docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md`; `backend/tests/test_agents.py` | Route single-domain cases and one collaboration | Pass |

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.2 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 4.3 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 ## 1. Delivery rules
 
@@ -25,7 +25,11 @@ equivalent milestone-owned implementation directories.
 
 Cash flow remains a planned enhancement: M2 reserves and tests its interface shape, and post-release M10 implements provider-independent CSV/JSON bank and credit-card imports. The initial release prioritizes investment portfolios and complete behavior for all six agents.
 
-The initial and coursework releases are production-oriented private demonstration releases, not public launches. A documented live-demo mode may use approved provider calls within a predeclared entitlement-aware request budget. A separate credential-free mode uses deterministic adapters and remains fully demonstrable when credentials, quota, or provider availability are absent. Modes are selected explicitly; a run never silently changes from live to synthetic data.
+The completed initial and coursework releases were production-oriented private demonstration
+releases, not public launches. Their historical qualification used a documented live-demo mode with
+approved provider calls inside a predeclared entitlement-aware request budget and a separate
+credential-free mode with deterministic adapters. Current and future modes remain explicit; a run
+never silently changes from live to synthetic data.
 
 Observability has three distinct records that must not be collapsed into one vendor:
 
@@ -105,6 +109,14 @@ corrected MVP remains explicitly deferred and separately gated.
 
 ## 5. Release sequencing and stop conditions
 
-The **initial product release** requires M0 through M8, including M4.1 and M6.1, plus the product documentation and packaging portions of M9. It is released only as a private demonstration release. The **coursework release** additionally requires the submission-specific portions of M9, including MCP unless authoritative clarification removes it. M10 is the independent post-release cash-flow implementation and does not require a banking-data provider. M11 is the independent post-release private multi-user deployment track whose immediate release is the corrected owner-operated demo MVP; production-hardening depth remains later work. Neither M10 nor M11 delays the other; anonymous public availability remains out of scope unless separately approved.
+The **initial product release** completed M0 through M8, including M4.1 and M6.1, plus the product
+documentation and packaging portions of M9, and was released only as a private demonstration. The
+**coursework release** additionally completed the submission-specific portions of M9, including
+MCP under the stricter preserved rubric interpretation. Its acceptance baseline and qualification
+are historical M9 evidence, not current work gates. M10 is the independent post-release cash-flow
+implementation and does not require a banking-data provider. M11 is the independent post-release
+private multi-user deployment track whose immediate release is the corrected owner-operated demo
+MVP; production-hardening depth remains later work. Neither M10 nor M11 delays the other;
+anonymous public availability remains out of scope unless separately approved.
 
 Stop a milestone when a critical dependency, source-use right, data-integrity policy, security decision, or external authority is missing. Record the blocker rather than substituting invented data, bypassing a gate, or weakening the requirement. Near-complete work is not milestone completion.
