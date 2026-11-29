@@ -1,6 +1,6 @@
 # AI Finance Assistant — Product requirements specification
 
-Version 1.10 | Status: Product baseline plus independent M10 and qualified owner-only private-demo M11 capability | 2026-11-13
+Version 1.11 | Status: Product baseline plus independent M10 and qualified owner-only private-demo M11 capability | 2026-11-29
 
 ## 1. Mission and product posture
 
@@ -8,7 +8,10 @@ AI Finance Assistant provides an intelligent, trustworthy, and accessible financ
 
 The initial release serves U.S. users and U.S. financial markets. It provides education, analytical tools, and hypothetical planning scenarios. It does not represent itself as a licensed financial, investment, legal, or tax adviser; execute transactions; file taxes; or guarantee outcomes.
 
-Product requirements are defined here. Submission-specific obligations are defined separately in [Coursework acceptance criteria](coursework_acceptance_criteria.md) and remain mandatory for the coursework release.
+Product requirements are defined here. The completed coursework release's submission-specific
+obligations and source mapping are preserved in the [historical M9 coursework
+baseline](evidence/m9/coursework-acceptance-baseline.md); they no longer define current product
+acceptance or repository work.
 
 ## 2. Users, scope, and release labels
 
@@ -34,7 +37,7 @@ The **initial release** includes all six agents, persistent knowledge retrieval,
 | PR-012 | Initial | Visualize actual LangGraph execution through an accessible timeline, details view, and React Flow graph | Every dynamic node maps to a recorded event; unavailable measurements are labeled; sensitive material is redacted |
 | PR-013 | Initial | Persist conversation checkpoints, run summaries, active knowledge collection metadata, and necessary user artifacts according to documented retention modes; clearing an Active Session archives it as read-only history before any permanent deletion | Restart, archive/history/delete, and session-isolation behavior is tested; local-demo limitations are visible |
 | PR-014 | Initial | Provide sample datasets, reproducible local development, product documentation, evaluation artifacts, and private-demo release instructions | A clean-environment verification record identifies exact commands, versions, results, limitations, provider mode, and a quota-safe demonstration path |
-| PR-015 | Coursework release | Expose approved read-only capabilities through MCP using the same validation and deterministic modules as the web application | Protocol and external-client tests demonstrate no bypass of authorization, validation, or provenance |
+| PR-015 | Completed M9 release | Expose approved read-only capabilities through MCP using the same validation and deterministic modules as the web application | Protocol and external-client tests demonstrate no bypass of authorization, validation, or provenance |
 | PR-016 | Planned enhancement | Add personal cash flow analysis from user-controlled, versioned JSON or CSV bank and credit-card imports as a deterministic domain module available to authorized agents, not as a seventh LLM agent | Equivalent JSON/CSV inputs produce reproducible normalized transactions, reconciliation, summaries, and authorized goal context without requiring a financial-data provider or changing existing agent identities |
 | PR-017 | Private deployment MVP | Deploy the existing product at `https://apps.comfforts.com/finance_assistant` behind Google IAP for the owner and later approved Google accounts, with per-Principal isolation, managed protected state, offline-promoted RAG collections, reproducible Terraform, short-lived CI/CD identity, and an explicit on-demand create/destroy lifecycle | The owner can use the deployed application with local feature parity; IAP bypass, direct workload access, and cross-Principal access fail; the base path, clean empty-store creation, schema migration, Qdrant readiness, provider gates, and reviewed destroy/recreate path are evidenced. Backup/PITR, HA, disaster recovery, load/soak, SLO/alert rehearsal, and production-readiness claims are deferred |
 
@@ -185,7 +188,7 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 | PR-010–PR-012 | ADR-007/013/014/015; design §10–11 | M5–M7 | EV-12 and browser/contract suites |
 | PR-013 | ADR-003/019/027; design §12 | M0, M5–M6, M8 | EV-11/15 |
 | PR-014 | ADR-011; docs index | M8–M9 | clean-environment and product release audit |
-| PR-015 | ADR-010; coursework criteria | M9 | MCP protocol/client and coursework evidence |
+| PR-015 | ADR-010; historical M9 coursework baseline | M9 | MCP protocol/client and completed coursework evidence |
 | PR-016 | ADR-020/022; design §13 | Interface in M2; provider-independent implementation in M10 | cash-flow import, reconciliation, lifecycle, and summary suites |
 | PR-017 | ADR-019/029/030; design §12/14 | M11, independent of M10 | EVAL-13/18–20 plus identity, private-deployment MVP, and deferred hardening suites |
 | QR-001–QR-015 | ADR-011/012/019/028/030; design §12 | Every milestone, including M6.1 and M11; consolidated M8 for the initial release and M11 qualification for deployment | security, quality, reliability, response-cache, deployment, and benchmark suites |
@@ -194,7 +197,8 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 
 Resolved architectural conflicts:
 
-- The product is an extensible financial education and analysis platform; the capstone is a release obligation.
+- The product is an extensible financial education and analysis platform; the capstone was a
+  completed M9 release obligation and is not the current product identity.
 - Qdrant replaces the proposed FAISS-first architecture.
 - Goal Planning and Market Analysis remain separate agent responsibilities.
 - Cash flow is a deterministic module and planned enhancement, not a seventh agent.

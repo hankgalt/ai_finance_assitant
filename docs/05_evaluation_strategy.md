@@ -1,13 +1,16 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.1 | Status: Product baseline plus qualified M11 credential-free MVP and owner-only live-provider posture | 2026-11-13
+Version 2.2 | Status: Product baseline plus qualified M11 credential-free MVP and owner-only live-provider posture | 2026-11-29
 
 ## 1. Evaluation principles
 
-Evaluation answers two separate questions:
+Evaluation answers the current product question and preserves the completed M9 release question:
 
 1. **Product release:** Is the implemented behavior accurate, grounded, safe, reliable, accessible, and traceable enough for the stated initial local release?
-2. **Coursework acceptance:** Does the submission demonstrate every mandatory capability and grading artifact in [coursework acceptance criteria](coursework_acceptance_criteria.md)?
+2. **Historical M9 coursework acceptance:** Did the completed submission demonstrate every
+   capability and grading artifact in the [preserved coursework
+   baseline](evidence/m9/coursework-acceptance-baseline.md)? This is an audit question, not a gate
+   for current work.
 
 Passing a coursework score threshold does not waive a product-critical failure. A high coverage percentage, installed framework, expected filename, or passing mock that never crosses the real interface is not evidence of correct behavior.
 
@@ -179,9 +182,11 @@ Run the Inspector against both versioned synthetic fixtures and at least one act
 
 Every dynamic visual element must resolve to a recorded event. A design-only node must be visually and semantically labeled as static. No test expects chain-of-thought because it is neither part of the contract nor safe product data.
 
-## 9. Coursework evidence and coverage targets
+## 9. Historical M9 coursework evidence and coverage targets
 
-The coursework evidence matrix maps CA-01 through CA-13 to named tests, demonstration steps, screenshots/traces, and documentation. Preserve the transcribed rubric targets:
+The completed coursework evidence matrix maps CA-01 through CA-13 to named tests, demonstration
+steps, screenshots/traces, and documentation. The following transcribed rubric targets are
+preserved for auditability, not imposed on current milestones:
 
 - at least 100 substantive KB records for the “Excellent” corpus tier and at least 50 for “Good”;
 - all six agents for the top multi-agent tier;
@@ -211,7 +216,10 @@ Block release for any open critical defect involving:
   blocking only for a later production-readiness claim, not for the disposable private-demo MVP;
 - provider data displayed outside the recorded account rights or Principal entitlement.
 
-Noncritical threshold exceptions require a named owner, impact, mitigation, approval, and expiry. M8 produces the initial product release recommendation; M9 separately audits coursework acceptance and packaging. M11 requires a new private multi-user deployment recommendation and cannot inherit the local release decision.
+Noncritical threshold exceptions require a named owner, impact, mitigation, approval, and expiry.
+M8 produced the initial product release recommendation; M9 separately completed the coursework
+acceptance and packaging audit. M11 requires a new private multi-user deployment recommendation
+and cannot inherit the local release decision.
 
 ## 11. Evaluation risks
 

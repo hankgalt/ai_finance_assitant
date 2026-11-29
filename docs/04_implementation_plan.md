@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.1 | Status: M0–M9.1 complete; M10 planned; M11 credential-free MVP and owner-only live-provider posture qualified | 2026-11-28
+Version 4.3 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 ## 1. Delivery rules
 
@@ -25,7 +25,11 @@ equivalent milestone-owned implementation directories.
 
 Cash flow remains a planned enhancement: M2 reserves and tests its interface shape, and post-release M10 implements provider-independent CSV/JSON bank and credit-card imports. The initial release prioritizes investment portfolios and complete behavior for all six agents.
 
-The initial and coursework releases are production-oriented private demonstration releases, not public launches. A documented live-demo mode may use approved provider calls within a predeclared entitlement-aware request budget. A separate credential-free mode uses deterministic adapters and remains fully demonstrable when credentials, quota, or provider availability are absent. Modes are selected explicitly; a run never silently changes from live to synthetic data.
+The completed initial and coursework releases were production-oriented private demonstration
+releases, not public launches. Their historical qualification used a documented live-demo mode with
+approved provider calls inside a predeclared entitlement-aware request budget and a separate
+credential-free mode with deterministic adapters. Current and future modes remain explicit; a run
+never silently changes from live to synthetic data.
 
 Observability has three distinct records that must not be collapsed into one vendor:
 
@@ -37,31 +41,32 @@ Telemetry configuration is environment-driven and disabled safely when no export
 
 ## 2. Sequenced milestone plans
 
-This file is the authoritative index for milestone order, shared delivery rules, dependencies, and
-release stop conditions. The complete specification for each milestone lives in one sequenced file
-under `docs/plans/`; those files retain the milestone's deliverables, dependencies, acceptance
-criteria, tests, evidence requirements, consolidated delivery records, and supporting-authority
-links. Numerical prefixes preserve
+This file is authoritative for milestone order, shared delivery rules, dependencies, and release
+stop conditions. The [milestone dashboard](plans/README.md) is separately authoritative for current
+repository work status, the current and next milestone, and the next work item. The complete
+specification for each milestone lives in one sequenced file under `docs/plans/`; those files retain
+the milestone's deliverables, dependencies, acceptance criteria, tests, evidence requirements,
+consolidated delivery records, and supporting-authority links. Numerical prefixes preserve
 presentation order. The dependency graph in §3 remains authoritative when execution order differs.
 
-| Sequence | Milestone | Status | Detailed plan |
-|---:|---|---|---|
-| 000 | M0 | Complete | [Repository, development environment, and contracts](plans/000_M0_repository_dev_environ_and_contracts.md) |
-| 001 | M1 | Complete | [Persistent Qdrant and offline knowledge ingestion](plans/001_M1_persistent_qdrant_and_offline_knowledge_ingestion.md) |
-| 002 | M2 | Complete | [Deterministic financial calculation modules](plans/002_M2_deterministic_financial_calculation_modules.md) |
-| 003 | M2.1 | Complete | [Cost-basis unrealized performance](plans/003_M2_1_cost_basis_unrealized_performance.md) |
-| 004 | M3 | Complete | [External market and news integrations](plans/004_M3_external_market_and_news_integrations.md) |
-| 005 | M4 | Complete | [LangGraph orchestration and all six agents](plans/005_M4_langgraph_orchestration_and_all_six_agents.md) |
-| 006 | M4.1 | Complete | [Production LLM adapter and live-model qualification](plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md) |
-| 007 | M5 | Complete | [FastAPI integration and persistence](plans/007_M5_fastapi_integration_and_persistence.md) |
-| 008 | M6 | Complete | [React product experiences](plans/008_M6_react_product_experiences.md) |
-| 009 | M6.1 | Complete | [Evidence-bound response cache and M8 preparation](plans/009_M6_1_evidence_bound_response_cache_and_m8_preparation.md) |
-| 010 | M7 | Complete | [Agent Execution Inspector](plans/010_M7_agent_execution_inspector.md) |
-| 011 | M8 | Complete | [Evaluation, security, observability, and reliability](plans/011_M8_evaluation_security_observability_and_reliability.md) |
-| 012 | M9 | Complete | [Product documentation, coursework packaging, demonstration, and release](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md) |
-| 013 | M9.1 | Complete | [Product-oriented repository layout maintenance](plans/013_M9_1_product_oriented_repository_layout_maintenance.md) |
-| 014 | M10 | Planned | [Provider-independent bank and credit-card cash-flow import](plans/014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
-| 015 | M11 | Credential-free MVP and owner-only live-provider posture qualified | [IAP-protected GCP private multi-user deployment](plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
+| Sequence | Milestone | Detailed plan |
+|---:|---|---|
+| 000 | M0 | [Repository, development environment, and contracts](plans/000_M0_repository_dev_environ_and_contracts.md) |
+| 001 | M1 | [Persistent Qdrant and offline knowledge ingestion](plans/001_M1_persistent_qdrant_and_offline_knowledge_ingestion.md) |
+| 002 | M2 | [Deterministic financial calculation modules](plans/002_M2_deterministic_financial_calculation_modules.md) |
+| 003 | M2.1 | [Cost-basis unrealized performance](plans/002_M2_deterministic_financial_calculation_modules.md#m2-1-cost-basis-unrealized-performance) |
+| 004 | M3 | [External market and news integrations](plans/004_M3_external_market_and_news_integrations.md) |
+| 005 | M4 | [LangGraph orchestration and all six agents](plans/005_M4_langgraph_orchestration_and_all_six_agents.md) |
+| 006 | M4.1 | [Production LLM adapter and live-model qualification](plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md) |
+| 007 | M5 | [FastAPI integration and persistence](plans/007_M5_fastapi_integration_and_persistence.md) |
+| 008 | M6 | [React product experiences](plans/008_M6_react_product_experiences.md) |
+| 009 | M6.1 | [Evidence-bound response cache and M8 preparation](plans/009_M6_1_evidence_bound_response_cache_and_m8_preparation.md) |
+| 010 | M7 | [Agent Execution Inspector](plans/010_M7_agent_execution_inspector.md) |
+| 011 | M8 | [Evaluation, security, observability, and reliability](plans/011_M8_evaluation_security_observability_and_reliability.md) |
+| 012 | M9 | [Product documentation, coursework packaging, demonstration, and release](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md) |
+| 013 | M9.1 | [Product-oriented repository layout maintenance](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
+| 014 | M10 | [Provider-independent bank and credit-card cash-flow import](plans/014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
+| 015 | M11 | [IAP-protected GCP private multi-user deployment](plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
 
 ## 3. Dependency sequence
 
@@ -104,6 +109,14 @@ corrected MVP remains explicitly deferred and separately gated.
 
 ## 5. Release sequencing and stop conditions
 
-The **initial product release** requires M0 through M8, including M4.1 and M6.1, plus the product documentation and packaging portions of M9. It is released only as a private demonstration release. The **coursework release** additionally requires the submission-specific portions of M9, including MCP unless authoritative clarification removes it. M10 is the independent post-release cash-flow implementation and does not require a banking-data provider. M11 is the independent post-release private multi-user deployment track whose immediate release is the corrected owner-operated demo MVP; production-hardening depth remains later work. Neither M10 nor M11 delays the other; anonymous public availability remains out of scope unless separately approved.
+The **initial product release** completed M0 through M8, including M4.1 and M6.1, plus the product
+documentation and packaging portions of M9, and was released only as a private demonstration. The
+**coursework release** additionally completed the submission-specific portions of M9, including
+MCP under the stricter preserved rubric interpretation. Its acceptance baseline and qualification
+are historical M9 evidence, not current work gates. M10 is the independent post-release cash-flow
+implementation and does not require a banking-data provider. M11 is the independent post-release
+private multi-user deployment track whose immediate release is the corrected owner-operated demo
+MVP; production-hardening depth remains later work. Neither M10 nor M11 delays the other;
+anonymous public availability remains out of scope unless separately approved.
 
 Stop a milestone when a critical dependency, source-use right, data-integrity policy, security decision, or external authority is missing. Record the blocker rather than substituting invented data, bypassing a gate, or weakening the requirement. Near-complete work is not milestone completion.

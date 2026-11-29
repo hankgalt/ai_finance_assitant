@@ -1,51 +1,96 @@
 # Repository engineering instructions
 
-These instructions apply to the entire repository.
+This file contains durable working rules for the repository. Product behavior, architecture,
+delivery status, evidence gates, repository ownership, and operator procedures belong in project
+documentation. [docs/README.md](docs/README.md) is the canonical router to that authority.
 
-## Branch naming
+## Before modifying the repository
 
-Name new branches by intent with a semantic prefix such as `feat/`, `fix/`, `docs/`, `chore/`,
-`evidence/`, `refactor/`, `test/`, `ci/`, `build/`, or `release/`, followed by a concise kebab-case
-description. Use the change's dominant purpose for mixed work and honor an explicit user-provided
-name. Use these intent prefixes in place of tool or author prefixes such as `codex/`.
+1. Read [docs/README.md](docs/README.md) completely and follow the route for the requested task.
+   Read every document that route marks as required before editing.
+2. Inspect the working tree and current branch. Preserve unrelated changes and work whose ownership
+   is unclear.
+3. State the active slice and every requirement, decision, plan, evaluation, threat, and evidence
+   identifier required by the selected route. For maintenance outside an active delivery slice,
+   state that boundary explicitly rather than inventing a milestone mapping.
+4. Map every planned behavior and file placement to its governing documentation before editing.
+   Discussion history, branch names, historical records, examples, and prompts are not substitutes
+   for active authority.
+5. Trace each claimed operator or user journey to an executable entry point and deterministic
+   tests. Documentation, reserved interfaces, static configuration, and local fakes support only
+   the claims assigned to them by the active evaluation authority.
+6. Stop for direction when authority is absent, a dependency is unmet, the requested work expands
+   the approved slice, or completion would mutate an external system, credential, protected state,
+   or separately owned resource outside documented authority.
 
-## App Platform boundary
+Context review is complete only when every planned change maps to the selected authority route and
+no unapproved behavior or later slice is implied.
 
-[`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical App
-Platform repository. App Platform requirements, implementation, and integration drafts do not
-define Finance Assistant behavior. Adopt a platform interface only through a Finance-owned
-requirement, accepted decision, milestone, and evidence gate in this repository.
+## Authority routing
 
-## Before modifying implementation
+- Use the precedence, status meanings, current/next work selection, and task routes in
+  [docs/README.md](docs/README.md). Keep those project-specific rules out of this file.
+- Use the product requirements and accepted architecture decisions reached through that router as
+  the source of truth for behavior. Use the active design, contracts, plan, evaluation strategy,
+  threat model, layout, policies, and runbooks for their documented responsibilities.
+- Treat historical material as evidence rather than instruction unless the router explicitly
+  activates it. Treat prompts as bounded entry points subordinate to the authority they cite.
+- Keep claims truthful: implementation, merge, deployment, qualification, release, and adoption
+  are distinct states unless the active evaluation authority says otherwise.
+- Keep each project-specific rule in its authoritative project document. Update that source and
+  all affected consumers together instead of copying the rule into `AGENTS.md`.
 
-1. Read [docs/README.md](docs/README.md) for document authority, scope labels, and reading order.
-2. Read [docs/02_architecture_decision_records.md](docs/02_architecture_decision_records.md). Accepted ADRs are constraints; proposed ADRs require the validation named in their milestone.
-3. Identify the owning milestone in [docs/04_implementation_plan.md](docs/04_implementation_plan.md), then read its deliverables, dependencies, acceptance criteria, tests, and evidence requirements.
-4. Read only the relevant requirement, system-design, evaluation, coursework, and glossary sections linked by that work. For M0, also follow [docs/06_codex_starting_prompt.md](docs/06_codex_starting_prompt.md).
-5. Before editing, state the milestone and the PR/QR/ADR identifiers the change implements. Stop for direction when a dependency is unmet or the request conflicts with an accepted ADR, release scope, security constraint, or source-use right.
+## Safety and scope
 
-Context review is complete only when every planned code change maps to the owning milestone and no later-milestone behavior is being implied.
+- Preserve repository, security, secret-handling, source-control, and destructive-action guardrails.
+  Use the smallest exact target and a recoverable operation when one is available.
+- Keep credentials, secret values, protected state, saved plans, authenticated browser state, and
+  unredacted external payloads out of Git and review artifacts.
+- Use only the external-operation entry points and approval boundaries selected by active authority.
+  Approval to implement repository changes does not authorize an external mutation.
+- Keep repository-owned implementation, contracts, tests, documentation, prompts, and permitted
+  evidence inside this repository. Authority from another project is input only until this
+  repository adopts it through its own documented process.
+- Update a public contract and every repository consumer in the same bounded slice. Represent
+  unimplemented behavior as planned rather than operational.
+- Make the smallest change that completes the approved slice. Record newly discovered work for
+  later authority instead of silently expanding the current change.
 
-## Durable architecture guardrails
+## Code and documentation
 
-- Treat the product requirements as the architecture authority and the coursework criteria as mandatory submission evidence, not as the product identity.
-- Keep exactly six LangGraph agents. Agent collaboration goes through the graph; Goal Planning and Market Analysis remain separate.
-- Keep authoritative portfolio, goal, and future cash-flow arithmetic in deterministic Python modules. LLMs interpret results.
-- Use persistent Qdrant collections built by the offline, versioned ingestion workflow. Runtime validates active collections and never regenerates embeddings at startup.
-- Keep imported portfolio data, provider enrichment, and calculated snapshots separate, with explicit provenance and missing values.
-- Keep React behind versioned FastAPI interfaces. REST is authoritative; SSE carries streaming output and recorded execution events where specified.
-- Build the Inspector from measured RunEvents. Label synthetic data and unavailable measurements; never infer execution from a final response.
-- Treat user files, retrieved content, provider payloads, and news as untrusted data. Enforce access checks, schemas, limits, allow-listed tools, and redaction outside prompts.
-- Represent the local demo and production-hardening states truthfully. An unimplemented control, live integration, metric, or test result is never described as operational.
+- Test observable behavior through documented interfaces. Keep continuous integration deterministic
+  and credential-free; use fake external adapters where the active test authority requires them.
+- Update documentation and deterministic tests when a change affects public behavior, interfaces,
+  ownership, security invariants, external interactions, or failure behavior.
+- Keep existing module documentation current when responsibility, architecture, usage, entry
+  points, or external boundaries change. Report broader missing documentation as a scope decision
+  instead of silently expanding the slice.
+- Link to the single authoritative specification rather than copying it into code comments,
+  prompts, or new instruction files.
 
-## Implementation and verification
+## Branch and review workflow
 
-- Make the smallest change that completes the current milestone slice. Do not scaffold speculative later-milestone modules.
-- Test observable behavior through documented interfaces. Use deterministic fake adapters for true external providers; continuous integration must not require paid credentials.
-- Preserve provenance, freshness, tax year, jurisdiction, collection/model version, and partial/unavailable states across interfaces.
-- Run every relevant test and quality gate named by the milestone and [docs/05_evaluation_strategy.md](docs/05_evaluation_strategy.md). Record exact commands, actual results, failures, and skips.
-- Update contracts and their consumers together. If a public interface, domain term, or hard-to-reverse decision changes, update its single authoritative document or ADR in the same change.
-- Place committed data, generated artifacts, machine contracts, and tests under the product capability or release/quality owner defined in [docs/repository_layout.md](docs/repository_layout.md). Milestone identifiers belong only to planning and historical evidence.
-- Finish with the milestone evidence required by the implementation plan, including security/privacy impact, limitations, unresolved decisions, and artifact paths. Near-complete work does not satisfy an acceptance gate.
+- When creating a branch, confirm the documented base and a clean worktree first. Continue on the
+  current branch when the owner explicitly requests it or active authority defines an integration
+  branch.
+- Name new branches by intent with a semantic `<type>/<short-scope>` name such as `feat/`, `fix/`,
+  `docs/`, `chore/`, `evidence/`, `refactor/`, `test/`, `ci/`, `build/`, or `release/`. Use the
+  dominant purpose for mixed work and honor an owner-provided name. Use change intent rather than an
+  author or tool name.
+- Keep one bounded, independently reviewable slice per pull request. Keep later-slice implementation
+  out of the current branch unless an approved integration plan says otherwise.
+- Use small coherent commits. When the owner requests commit-by-commit approval, leave each change
+  uncommitted until approved. Preserve approved checkpoints and published history unless the owner
+  authorizes a rewrite.
 
-Use [GLOSSARY.md](GLOSSARY.md) for canonical domain terms. Avoid copying specifications into code comments or new instruction files; link to the authoritative section instead.
+## Verification and handoff
+
+- Run focused deterministic tests while editing, then run the final repository gate selected by the
+  task route and owning plan. Use separately documented operator entry points for authenticated or
+  externally mutating checks.
+- Report the evaluated revision, exact commands, actual results, failures, errors, warnings, skips,
+  and known limitations required by the active evaluation authority.
+- Finish only when every changed behavior and file placement maps to authority, affected consumers
+  are synchronized, required verification has run, and the owning plan or evidence record is updated
+  when its completion gate requires it. A commit or merge alone does not prove deployment,
+  qualification, release, or adoption.

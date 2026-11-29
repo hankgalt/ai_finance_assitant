@@ -42,7 +42,7 @@
     {"id": "PR-011", "evidence": ["docs/plans/007_M5_fastapi_integration_and_persistence.md", "backend/tests/test_http_api.py"]},
     {"id": "PR-012", "evidence": ["docs/plans/010_M7_agent_execution_inspector.md", "frontend/e2e/execution-inspector.spec.ts"]},
     {"id": "PR-013", "evidence": ["docs/plans/007_M5_fastapi_integration_and_persistence.md", "backend/tests/test_persistence.py"]},
-    {"id": "PR-014", "evidence": ["docs/plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md", "docs/plans/013_M9_1_product_oriented_repository_layout_maintenance.md", "docs/repository_layout.md", "docs/evidence/m9/clean-start-record.md"]},
+    {"id": "PR-014", "evidence": ["docs/plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md", "docs/repository_layout.md", "docs/evidence/m9/clean-start-record.md"]},
     {"id": "PR-015", "evidence": ["docs/evidence/m9/mcp-client-record.md", "backend/tests/test_mcp_adapter.py"]}
   ],
   "coursework_criteria": [

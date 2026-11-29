@@ -2,7 +2,14 @@
 
 Sequence: `014`
 
-[Implementation plan index](../04_implementation_plan.md) · Previous: [M9.1](013_M9_1_product_oriented_repository_layout_maintenance.md) · Next: [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md)
+Status: **Planned — not implemented**
+
+M2 delivered only the types-only `CashFlowAnalysisService` and `CashFlowSummary` seam needed to
+avoid later Goal Planning rework. M10 has delivered no cash-flow import parser, analysis service,
+authorized persistence or REST resource, React experience, or end-user cash-flow capability.
+Completion requires every acceptance gate and the consolidated delivery record defined below.
+
+[Implementation plan index](../04_implementation_plan.md) · Previous: [M9.1](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) · Next: [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md)
 
 **Deliverables**
 
@@ -27,4 +34,5 @@ Sequence: `014`
 - [Requirements specification](../01_requirements_specification.md)
 - [System design](../03_system_design.md)
 - [Canonical glossary](../../GLOSSARY.md)
-- No consolidated delivery record exists because M10 remains planned.
+- No consolidated delivery record exists because M10 remains planned. Update the status above only
+  after every acceptance gate passes and the required delivery record is added to this plan.

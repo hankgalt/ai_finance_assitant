@@ -51,6 +51,27 @@ Create a maintainable foundation with contracts and honest placeholders:
 
 M0 is complete only when the foundations start locally in the documented mock/local mode, the frontend reports backend health/readiness truthfully, contracts and synthetic fixtures pass their tests, and every later-milestone feature remains visibly unimplemented.
 
+## Historical M0 execution constraints
+
+The retired M0-only execution prompt imposed the following constraints while this milestone was in
+progress. They are retained here for delivery-history reproducibility and do not select or constrain
+current repository work beyond the durable authorities that remain in force:
+
+- inspect and preserve existing repository work before editing, map every change to M0's
+  PR/QR/ADR scope, and exclude later-milestone behavior;
+- stop rather than assume when an ambiguity affects data loss, security posture, a public
+  interface, or a hard-to-reverse technology choice;
+- keep FastAPI as the trust seam, deterministic Python as the numerical authority, Qdrant
+  collection construction outside startup, and the six agent identities distinct without
+  presenting placeholders as operational;
+- protect credentials, financial records, prompts, hidden reasoning, and sensitive payloads, and
+  label synthetic, stale, unavailable, and unmeasured states truthfully;
+- run the repository's actual format, lint, type, test, and local health checks and record exact
+  outcomes, including failures and skips;
+- do not install global software, use paid credentials, mutate external services, or commit unless
+  explicitly authorized; and
+- stop after M0 delivery and request architecture review before beginning M1.
+
 ## Consolidated delivery record
 
 This section contains the complete milestone-owned delivery record alongside the plan it fulfills.
