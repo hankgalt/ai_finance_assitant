@@ -155,6 +155,20 @@ def test_delivery_evidence_is_capability_owned_and_truthful_about_activated_cont
         42887806753,
     ]
     assert all(item["result"].startswith("passed") for item in evidence["github_qualification"])
+    maintenance = evidence["container_scan_maintenance"][-1]
+    assert maintenance["date"] == "2026-11-29"
+    assert maintenance["triggering_main_run"]["run_id"] == 46297837206
+    assert maintenance["prior_frontend_run"]["run_id"] == 44589456582
+    assert maintenance["remediation"]["pull_request_job_permissions"] == ["contents:read"]
+    assert maintenance["remediation"]["main_only_publish_and_attest"] is True
+    assert maintenance["local_qualification"]["platforms"] == [
+        "linux/arm64",
+        "linux/amd64",
+    ]
+    assert maintenance["local_qualification"]["backend_high_critical_findings"] == 0
+    assert maintenance["local_qualification"]["frontend_high_critical_findings"] == 0
+    assert maintenance["github_requalification_pending"] is True
+    assert maintenance["secret_payloads_recorded"] is False
     assert [item["run_id"] for item in evidence["identity_smoke_qualification"]] == [
         42903648350,
         42906846762,
@@ -298,8 +312,28 @@ def test_trivy_scans_pin_a_supported_action_and_scanner_version() -> None:
 
     assert security.count(PINNED_TRIVY_ACTION) == 1
     assert security.count(PINNED_TRIVY_VERSION) == 1
-    assert images.count(PINNED_TRIVY_ACTION) == 2
-    assert images.count(PINNED_TRIVY_VERSION) == 2
+    assert images.count(PINNED_TRIVY_ACTION) == 4
+    assert images.count(PINNED_TRIVY_VERSION) == 4
+
+
+def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
+    images = _workflow("images.yml")
+    trigger = images.split("permissions:", maxsplit=1)[0]
+    pull_request_job = images.split("  build-scan:\n", maxsplit=1)[1].split(
+        "  build-scan-publish:\n", maxsplit=1
+    )[0]
+    publish_job = images.split("  build-scan-publish:\n", maxsplit=1)[1]
+    main_push_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+
+    assert re.search(r"^  pull_request:\n    branches: \[main\]$", trigger, re.MULTILINE)
+    assert "if: github.event_name == 'pull_request'" in pull_request_job
+    assert "permissions:\n      contents: read" in pull_request_job
+    assert "packages: write" not in pull_request_job
+    assert "attestations: write" not in pull_request_job
+    assert "id-token: write" not in pull_request_job
+    assert pull_request_job.count("scan-type: image") == 2
+    assert "if: github.event_name != 'pull_request'" in publish_job
+    assert publish_job.count(main_push_guard) == 4
 
 
 def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:

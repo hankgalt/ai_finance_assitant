@@ -684,6 +684,38 @@ changes, and records that behavior with positive and negative regression fixture
 suppresses those runtime-line jumps; adopting a later line requires an explicit compatibility and
 container qualification change rather than an automated Dockerfile-only PR.
 
+#### Container scan maintenance — 2026-11-29
+
+Main-branch Container images run `46297837206` failed at the backend image gate after reporting
+five HIGH Debian findings with published fixes: four PAM packages affected by CVE-2025-6020 and
+`libzstd1` affected by CVE-2026-124851. The accompanying Trivy VEX text was an informational notice,
+not the failure. Earlier run `44589456582` also showed that the pinned frontend NGINX 1.30.6 runtime
+had three HIGH and three CRITICAL findings with fixes. Both failures demonstrate base-image aging,
+not an application-code regression.
+
+The repair keeps the qualified Python 3.12 / Debian Bookworm runtime line, explicitly installs the
+five fixed Debian package revisions, and advances the qualified frontend runtime within its NGINX
+1.30 / Alpine 3.24 line to digest-pinned NGINX 1.30.7. The Container images workflow now builds and
+scans both images on pull requests to `main` in a separate read-only job. The publication job does
+not run for pull requests, and GHCR write access plus provenance attestation remain limited to
+trusted push or manual events; their steps remain guarded to `main` pushes.
+
+The workflow regression test was added first and failed because the prior workflow did not have a
+pull-request trigger. After the repair, all 17 delivery-workflow tests passed. Native `linux/arm64`
+and GitHub-runner-parity `linux/amd64` builds of both images passed Trivy v0.76.2 with the workflow's
+`vuln,secret,misconfig`, fixed HIGH/CRITICAL policy and zero findings. The backend runtime smoke
+confirmed UID 10001, absence of uv, the fixed package revisions, and offline dense/sparse encoder
+loading; the frontend smoke confirmed `/finance_assistant/healthz`, the base path, and the root 404
+boundary. The first backend smoke command was invalid because the host shell expanded its UID
+substitution; the corrected no-substitution command passed. The first frontend loopback request was
+sandbox-denied; the approved identical retry passed. GitHub pull-request and post-merge
+requalification remain pending and are recorded separately from these local results.
+
+This maintenance changes no user data, provider entitlement, retention policy, or source-use right.
+No credential or secret payload was used or recorded. Its security effect is to restore the existing
+fixed-vulnerability gate earlier in the change lifecycle without granting untrusted pull-request
+code any write or OIDC permission.
+
 #### Security and privacy impact
 
 CI jobs start with read-only repository permissions and grant write scopes only to the image
