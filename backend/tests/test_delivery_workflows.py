@@ -169,6 +169,35 @@ def test_delivery_evidence_is_capability_owned_and_truthful_about_activated_cont
     assert maintenance["local_qualification"]["frontend_high_critical_findings"] == 0
     assert maintenance["github_requalification_pending"] is True
     assert maintenance["secret_payloads_recorded"] is False
+    dependabot_maintenance = evidence["dependabot_maintenance"][-1]
+    assert dependabot_maintenance["date"] == "2026-11-29"
+    assert dependabot_maintenance["source_pull_requests"] == list(range(74, 85))
+    assert dependabot_maintenance["security_alert"] == {
+        "number": 1,
+        "advisory": "GHSA-g3hv-75wg-m249",
+        "cve": "CVE-2026-118764",
+        "dependency": "minimatch",
+        "affected_version": "10.2.6",
+        "resolved_version": "11.0.9",
+        "scope": "frontend development dependency",
+    }
+    assert len(dependabot_maintenance["commit_boundaries"]) == 11
+    assert dependabot_maintenance["durable_controls"]["codeql_init_analyze_versions_match"]
+    assert dependabot_maintenance["durable_controls"]["dependabot_codeql_group"] == (
+        "codeql-actions"
+    )
+    assert dependabot_maintenance["local_qualification"]["delivery_workflow_tests"] == ("18 passed")
+    assert (
+        dependabot_maintenance["local_qualification"]["frontend_container_high_critical_findings"]
+        == 0
+    )
+    assert dependabot_maintenance["container_build_repair"]["failed_pull_request_run"] == (
+        46309451436
+    )
+    assert "pnpm-workspace.yaml" in dependabot_maintenance["container_build_repair"]["cause"]
+    assert dependabot_maintenance["github_requalification_pending"] is True
+    assert dependabot_maintenance["secret_payloads_recorded"] is False
+    assert dependabot_maintenance["cloud_resources_mutated"] is False
     assert [item["run_id"] for item in evidence["identity_smoke_qualification"]] == [
         42903648350,
         42906846762,
@@ -286,6 +315,17 @@ def test_security_pipeline_covers_dependencies_secrets_code_and_images() -> None
     assert "id-token: write" in images
 
 
+def test_codeql_actions_are_updated_as_one_immutable_revision() -> None:
+    security = _workflow("security.yml")
+    revisions = re.findall(
+        r"uses: github/codeql-action/(?:init|analyze)@([0-9a-f]{40})",
+        security,
+    )
+
+    assert len(revisions) == 2
+    assert len(set(revisions)) == 1
+
+
 def test_backend_python_floor_excludes_vulnerable_soupsieve_resolution() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "backend/pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((REPO_ROOT / "backend/uv.lock").read_text(encoding="utf-8"))
@@ -361,6 +401,11 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     nginx = (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").read_text(encoding="utf-8")
 
     _assert_container_image_policy(backend, frontend)
+    workspace_copy = (
+        "COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./"
+    )
+    assert workspace_copy in frontend
+    assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
     assert "absolute_redirect off;" in nginx
     assert "location = /finance_assistant/api" in nginx
     assert "location /finance_assistant/api/" in nginx
@@ -448,6 +493,11 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     assert dependabot.count("package-ecosystem:") == 5
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
+    github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
+        1
+    ].split("- package-ecosystem:", maxsplit=1)[0]
+    assert "codeql-actions:" in github_action_updates
+    assert '"github/codeql-action/*"' in github_action_updates
     backend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/backend"', maxsplit=1
     )[1].split("- package-ecosystem:", maxsplit=1)[0]

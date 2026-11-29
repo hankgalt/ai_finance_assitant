@@ -716,6 +716,62 @@ No credential or secret payload was used or recorded. Its security effect is to 
 fixed-vulnerability gate earlier in the change lifecycle without granting untrusted pull-request
 code any write or OIDC permission.
 
+#### Multi-ecosystem Dependabot maintenance — 2026-11-29
+
+Dependabot opened GitHub Actions PRs `#74`, `#76`, `#77`, and `#79`; backend Python PRs `#75` and
+`#78`; and frontend TypeScript PRs `#80` through `#84`. The repository also reported moderate
+development-dependency alert `#1`, GHSA-g3hv-75wg-m249 / CVE-2026-118764, for transitive
+`minimatch` 10.2.6. The four Action updates are dependency-review-action 5.0.1, setup-uv 10.4.0,
+and CodeQL init/analyze 4.39.4. The backend updates widen the supported FastAPI line through 0.165
+while retaining locked FastAPI 0.162.0 and advance RedisVL to 0.32.1. The frontend requirements now
+admit plugin-react 6.3.0, Tailwind CSS 4.3.5, globals 17.14.0, React Query 5.108.2, and XYFlow
+13.0.2; the lock resolves React Query 5.108.4 and XYFlow 13.0.3.
+
+Each dependency fix is isolated in its own commit, except CodeQL init and analyze, which form one
+atomic fix because all CodeQL Action steps in a workflow must use the same revision. The individual
+CodeQL PR runs `45335519200` and `45335543959` failed with that exact mixed-version configuration
+error. The coordinated commit pins both steps to the same immutable revision, and Dependabot now
+groups `github/codeql-action/*` as `codeql-actions` to prevent recurrence. The other Action updates
+retain immutable SHAs and change no permissions.
+
+The minimatch repair uses pnpm's range-scoped override for vulnerable versions from 7 through
+11.0.0, resolving the affected TypeScript-ESLint development path to minimatch 11.0.9 while leaving
+the unrelated minimatch 3.x path intact. A full pnpm audit now reports no known vulnerability at
+moderate or higher. The original frontend Dependabot PRs all stopped at `pnpm format:check` because
+their generated lockfiles did not match repository Prettier formatting; the reconstructed commits
+regenerate and format the lockfile with pinned pnpm 11.25.0.
+
+Aggregate local qualification passed: Ruff formatting and linting plus strict mypy across 169
+backend source files; 471 backend tests passed, 8 skipped, and 4 deselected; the locked production
+Python audit found no known vulnerabilities; frontend formatting, linting, type checking, all 14
+files and 72 tests, the production build, and the moderate-or-higher audit passed; and all 18
+delivery-workflow tests passed. The initial FastAPI-focused command named obsolete test files and
+collected nothing; the corrected HTTP/health suites passed 28 tests. The first local pip-audit mode
+aborted while macOS `ensurepip` created a temporary environment; the fully pinned `--no-deps` /
+`--disable-pip` retry passed. The first pnpm audit-fix invocation used invalid option syntax; the
+corrected override mode produced the qualified lockfile.
+
+PR `#87` Container images run `46309451436` then exposed a Docker-only manifest-boundary defect.
+The frontend build copied `package.json` and `pnpm-lock.yaml` before its frozen install but omitted
+`pnpm-workspace.yaml`, which owns the minimatch override also recorded in the lockfile. pnpm
+therefore compared an empty in-container override configuration with the locked override and failed
+with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`. The Dockerfile now copies all three dependency manifests
+before `pnpm install --frozen-lockfile`, and a regression test fixes that ordering contract. The
+exact previously failing builder stage and the complete unprivileged NGINX runtime image now build
+successfully. A socket-free Trivy v0.76.2 scan of the exported image tarball passed the workflow's
+fixed HIGH/CRITICAL `vuln,secret,misconfig` policy with zero findings. GitHub requalification of the
+new commit remains pending.
+
+XYFlow 13 adds a non-fatal production-build warning that the React Compiler runtime's module-level
+`"use no memo"` directive may not be preserved by the current bundler. Type checking, Inspector
+tests, the complete frontend suite, and the production build still pass; the warning remains an
+explicit limitation rather than being suppressed. GitHub-hosted combined-branch and post-merge
+requalification remain pending.
+
+This maintenance changes no workflow permission, cloud resource, application data, provider
+entitlement, retention policy, or source-use right. No credential or secret payload was used or
+recorded.
+
 #### Security and privacy impact
 
 CI jobs start with read-only repository permissions and grant write scopes only to the image

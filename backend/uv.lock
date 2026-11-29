@@ -53,7 +53,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.14,<5" },
-    { name = "fastapi", specifier = ">=0.162,<0.163" },
+    { name = "fastapi", specifier = ">=0.162,<0.166" },
     { name = "httpx", specifier = ">=0.28,<0.29" },
     { name = "langgraph", specifier = ">=1.0,<2" },
     { name = "langgraph-checkpoint-postgres", specifier = "==3.2.1" },
@@ -75,7 +75,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "pypdf", specifier = ">=6.6,<8" },
     { name = "qdrant-client", extras = ["fastembed"], specifier = ">=1.20,<1.21" },
-    { name = "redisvl", specifier = "==0.32.0" },
+    { name = "redisvl", specifier = "==0.32.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.38,<1" },
 ]
 
@@ -2968,7 +2968,7 @@ wheels = [
 
 [[package]]
 name = "redisvl"
-version = "0.32.0"
+version = "0.32.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jsonpath-ng" },
@@ -2980,9 +2980,9 @@ dependencies = [
     { name = "redis" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/83/1d/3680b4f736f37288246885f19a32bf15648dbe4fdb7bf1a3b8b8bdc6d675/redisvl-0.32.0.tar.gz", hash = "sha256:8f8b587da238d16fc77af8b9b0961d76359402ca6661540ec376b895a1d4c3bf", size = 1465248, upload-time = "2026-11-11T10:22:58.704Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/10/ea/480517571db28ba6495c323a03ecda5aad9f5c03e6f6bacdc7e47594ed41/redisvl-0.32.1.tar.gz", hash = "sha256:c9a98af0a22ff497855bdbaee292ad61cfd84456271ac27814ce083bfc8134ff", size = 1490757, upload-time = "2026-11-18T11:44:15.292Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/86/97/a0195e6cd7205ad6a89ffa8106114a58b34649ccb8907ec27394f4286794/redisvl-0.32.0-py3-none-any.whl", hash = "sha256:5affc519949ef260ec4ff786c36bb6c15f1527de2b5da089ef53efcfd72f5d83", size = 467734, upload-time = "2026-11-11T10:22:56.655Z" },
+    { url = "https://files.pythonhosted.org/packages/67/dc/bcec93490de671068a3127c1a3db118c115e4cb93ae4d5581efaeda0df20/redisvl-0.32.1-py3-none-any.whl", hash = "sha256:a7ba1ba16220281a0929e4e164135088b832032af5c6f649789f687f48941fb1", size = 467414, upload-time = "2026-11-18T11:44:13.272Z" },
 ]
 
 [[package]]
