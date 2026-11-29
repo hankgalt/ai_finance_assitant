@@ -2,10 +2,12 @@
 
 Status: Authoritative under accepted ADR-029 and ADR-030
 
-Updated: 2026-11-17
+Updated: 2026-11-28
 
-The repository is organized by durable product capability and interface. Milestones describe
-delivery history in `docs/`; they are not ownership boundaries for current machine-readable assets.
+The repository is organized by durable product capability and interface. Milestone specifications
+and their consolidated delivery records live together in `docs/plans/`; historical and coursework
+evidence remains under `docs/evidence/`. Neither is an ownership boundary for current
+machine-readable assets.
 
 ## External project boundary
 
@@ -24,7 +26,11 @@ migration plan, and release evidence.
 - `contracts/` is organized by the interface a caller consumes.
 - `backend/tests/` names the behavior or capability under test. A delivery milestone is not a test
   subject.
-- `docs/*_delivery_report.md` and `docs/evidence/` retain milestone history and coursework evidence.
+- `docs/04_implementation_plan.md` is the milestone sequencing index, while `docs/plans/` owns each
+  detailed milestone specification and its consolidated delivery record.
+- `docs/evidence/` retains historical and coursework evidence that is independent of a milestone's
+  narrative delivery record. Its root `README.md` is the single human-readable index; nested
+  evidence directories do not maintain competing milestone indexes.
 - `infrastructure/`, `.github/workflows/`, deployment contracts, and their tests are owned by the
   infrastructure, identity/access, delivery, or release capability. They never live under a
   milestone-named implementation directory.
@@ -35,6 +41,11 @@ migration plan, and release evidence.
 
 | Path | Owner |
 | --- | --- |
+| `docs/adr/` | Stable individual architecture decisions indexed by the canonical architecture decision register |
+| `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index |
+| `docs/policies/` | Current cross-milestone product policies owned by durable capabilities rather than delivery milestones |
+| `docs/research/` | Capability-organized technical, source-use, and service-selection research that supports decisions without becoming product authority |
+| `docs/evidence/` | Independently inspectable historical, measured, reviewed, visual, and coursework evidence indexed from one directory guide |
 | `docs/integrations/` | Proposed cross-project handoff, asset/ownership, teardown-safety, and future-agent inputs; non-authoritative until incorporated through the owning product's requirements and release process |
 | `backend/data/knowledge/` | Finance and Tax knowledge source governance and retrieval cases |
 | `backend/data/calculations/` | Portfolio import and Goal Projection deterministic fixtures |
@@ -59,7 +70,7 @@ migration plan, and release evidence.
 
 Capability directories may contain internal subdirectories when they improve locality, such as one
 directory per knowledge base. Do not duplicate an artifact across capability and milestone trees;
-the delivery report links to its single current location.
+the consolidated delivery record links to its single current location.
 
 ## Private multi-user deployment ownership
 

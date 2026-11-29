@@ -11,4 +11,4 @@ records a credential, prompt, provider response, portfolio value, or other user 
 
 Provider response fixtures are hand-authored synthetic data under `backend/data/providers/` and are hash-indexed by `fixture-manifest.v1.json`.
 
-Milestone delivery history remains in `docs/M3_delivery_report.md`.
+Milestone delivery history remains in `docs/plans/004_M3_external_market_and_news_integrations.md`.

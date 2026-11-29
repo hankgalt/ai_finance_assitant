@@ -20,8 +20,8 @@ flowchart LR
 
 REST remains authoritative for the web application. The MCP adapter is a second, read-only
 protocol boundary over the same validated modules; it does not expose Sessions, saved artifacts,
-administration, or mutation. Read [ADR-010 and ADR-011](../02_architecture_decision_records.md)
-before changing either boundary.
+administration, or mutation. Read [ADR-010](../adr/0010-read-only-mcp-adapter.md) and
+[ADR-011](../adr/0011-observability-evaluation-product-features.md) before changing either boundary.
 
 ## Prerequisites
 

@@ -5,5 +5,5 @@
 - `backend/artifacts/quality/model-adapter-test-results.json` records exact offline and live commands and their actual outcomes.
 
 The authoritative selection rationale is
-`docs/research/M4_1_openai_model_selection.md`; delivery history and limitations are in
-`docs/M4_1_delivery_report.md`.
+`docs/research/models/openai_model_selection.md`; delivery history and limitations are in
+`docs/plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md`.

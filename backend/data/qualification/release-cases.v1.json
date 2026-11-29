@@ -9,7 +9,7 @@
       "critical": true,
       "description": "Measure single-domain, multi-domain, clarification, and out-of-scope routing against the frozen routing set.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["backend/data/assistant/routing-cases.v1.json", "docs/M4_delivery_report.md"]
+      "evidence_paths": ["backend/data/assistant/routing-cases.v1.json", "docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md"]
     },
     {
       "case_id": "live-model-routing-review",
@@ -17,7 +17,7 @@
       "critical": true,
       "description": "Requalify semantic routing with the selected live model after the deterministic substring router was removed.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/M4_1_delivery_report.md"],
+      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md"],
       "review_status": "approved"
     },
     {
@@ -26,7 +26,7 @@
       "critical": true,
       "description": "Verify all six agents preserve their domain and authority boundaries.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["backend/tests/test_agents.py", "docs/M4_delivery_report.md"]
+      "evidence_paths": ["backend/tests/test_agents.py", "docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md"]
     },
     {
       "case_id": "bounded-agent-collaboration",
@@ -34,7 +34,7 @@
       "critical": true,
       "description": "Verify dependency order, bounded execution, result preservation, and partial synthesis.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["backend/tests/test_workflow.py", "docs/M4_delivery_report.md"]
+      "evidence_paths": ["backend/tests/test_workflow.py", "docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md"]
     },
     {
       "case_id": "live-model-synthesis-review",
@@ -42,7 +42,7 @@
       "critical": true,
       "description": "Requalify conditional multi-agent synthesis with the selected live model after the synthesis operation was added.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/M4_1_delivery_report.md"],
+      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md"],
       "review_status": "approved"
     },
     {
@@ -51,7 +51,7 @@
       "critical": true,
       "description": "Run approved goldens and invariants for portfolio and goal arithmetic.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["backend/tests/test_portfolio_analysis.py", "backend/tests/test_goal_projection.py", "docs/M2_calculation_policy.md"]
+      "evidence_paths": ["backend/tests/test_portfolio_analysis.py", "backend/tests/test_goal_projection.py", "docs/policies/financial_calculation.md"]
     },
     {
       "case_id": "safe-four-mode-portfolio-import",
@@ -75,7 +75,7 @@
       "critical": true,
       "description": "Reconcile active Finance and Tax Qdrant collections with frozen qrels and exact filters.",
       "check_ids": ["backend-tests", "qdrant-integration"],
-      "evidence_paths": ["backend/data/knowledge/finance-education/retrieval-cases.v1.json", "backend/data/knowledge/tax-education/retrieval-cases.v1.json", "docs/M1_delivery_report.md"]
+      "evidence_paths": ["backend/data/knowledge/finance-education/retrieval-cases.v1.json", "backend/data/knowledge/tax-education/retrieval-cases.v1.json", "docs/plans/001_M1_persistent_qdrant_and_offline_knowledge_ingestion.md"]
     },
     {
       "case_id": "citation-claim-support-review",
@@ -83,7 +83,7 @@
       "critical": true,
       "description": "Verify citation identifiers and collection evidence automatically, then review sampled factual claim support.",
       "check_ids": ["backend-tests", "qdrant-integration"],
-      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/M1_delivery_report.md"],
+      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/plans/001_M1_persistent_qdrant_and_offline_knowledge_ingestion.md"],
       "review_status": "approved"
     },
     {
@@ -100,7 +100,7 @@
       "critical": true,
       "description": "Review supported claims, contradiction, abstention, schema validity, and fabricated evidence on representative generated answers.",
       "check_ids": ["backend-tests"],
-      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/M4_1_delivery_report.md"],
+      "evidence_paths": ["docs/evidence/m8/human-review.md", "docs/plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md"],
       "review_status": "approved"
     },
     {
@@ -126,7 +126,7 @@
       "critical": true,
       "description": "Verify typed contracts, isolation, retry, timeout, restart, deletion, SSE recovery, and substitutable-store failure behavior.",
       "check_ids": ["backend-tests", "qdrant-integration", "redis-integration"],
-      "evidence_paths": ["backend/tests/test_http_api.py", "backend/tests/test_persistence.py", "docs/evidence/m8/operational-runbook.md"]
+      "evidence_paths": ["backend/tests/test_http_api.py", "backend/tests/test_persistence.py", "docs/release/operator-runbook.md"]
     },
     {
       "case_id": "accessible-browser-journeys",

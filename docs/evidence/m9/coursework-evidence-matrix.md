@@ -4,12 +4,12 @@ Date: 2026-10-31
 
 | Criterion | Evidence | Demonstration step | Status |
 |---|---|---|---|
-| CA-01 — six agents | `docs/M4_delivery_report.md`; `backend/tests/test_agents.py` | Route single-domain cases and one collaboration | Pass |
+| CA-01 — six agents | `docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md`; `backend/tests/test_agents.py` | Route single-domain cases and one collaboration | Pass |
 | CA-02 — LangGraph/persistence | `backend/tests/test_workflow.py`; `backend/tests/test_workflow_application.py` | Portfolio context follow-up and Inspector route | Pass |
 | CA-03 — attributed RAG | M1 manifests/evaluations; `backend/tests/test_knowledge_pipeline.py` | Finance and Tax citations | Pass |
 | CA-04 — corpus count | Finance 106 points; Tax 6,295 points; immutable manifests | Show active manifests and explain non-gamed chunks | Pass, exceeds 100 records |
-| CA-05 — market integration | `docs/M3_delivery_report.md`; provider adapter/live-marker tests | Synthetic quote; optional preflighted live quote | Pass |
-| CA-06 — responsive web UI | `docs/M6_delivery_report.md`; `frontend/e2e/product-experiences.spec.ts` | Assistant, Portfolio, Market, Goal, History | Pass |
+| CA-05 — market integration | `docs/plans/004_M3_external_market_and_news_integrations.md`; provider adapter/live-marker tests | Synthetic quote; optional preflighted live quote | Pass |
+| CA-06 — responsive web UI | `docs/plans/008_M6_react_product_experiences.md`; `frontend/e2e/product-experiences.spec.ts` | Assistant, Portfolio, Market, Goal, History | Pass |
 | CA-07 — Portfolio analysis | M2 report/tests; `examples/portfolios/manifest.v1.json` | Import balanced JSON and verify totals/coverage | Pass |
 | CA-08 — Goal projection | M2 report; `backend/tests/test_goal_projection.py` | Compare two visible scenarios | Pass |
 | CA-09 — dated news | M3/M4 reports; provider and agent tests | Show attributed synthetic news | Pass |

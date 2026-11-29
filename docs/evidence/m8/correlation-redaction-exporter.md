@@ -4,8 +4,14 @@ The correlated request evidence is split across first-party artifacts and reconc
 identity through browser request headers, FastAPI/OpenTelemetry, the returned Run, and persisted
 RunEvents:
 
-- `docs/evidence/m6/browser-fastapi-correlation.md` verifies browser `traceparent` and request
-  correlation without promoting identifiers into metric dimensions.
+- The M6 browser client creates `traceparent` as
+  `00-<32 hex trace id>-<16 hex span id>-01` and `X-Request-ID` as
+  `web-<24 hex characters>`. The first-party timing signal carries the same identities.
+  `frontend/src/lib/api.test.ts` verifies the shapes and shared trace identity;
+  `backend/tests/test_browser_telemetry.py` verifies that the collector retains only bounded
+  attributes. Trace and request identifiers remain correlation values and are not metric
+  dimensions. The complete contract and correlation record is consolidated in the
+  [M6 delivery record](../../plans/008_M6_react_product_experiences.md).
 - `backend/artifacts/persistence/trace-correlation-sample.v1.json` records input trace ID
   `11111111111111111111111111111111` as the Run and persisted RunEvent trace ID and confirms
   outbound HTTPX propagation.

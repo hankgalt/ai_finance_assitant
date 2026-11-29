@@ -109,7 +109,7 @@ explanation and warnings: agents return deterministic module facts and provider
 provenance from their original code-owned values, never model-restated arithmetic. Model and
 prompt identifiers plus provider-reported token usage are allow-listed on measured events; model
 cost remains unavailable until an approved versioned calculator exists. See the
-[M4.1 selection record](research/M4_1_openai_model_selection.md).
+[model selection record](research/models/openai_model_selection.md).
 
 M6.1 places `ModelResponseCache` at the structured model boundary rather than wrapping the whole
 workflow or configuring a framework-global cache. Exact-route keys use the normalized qualified

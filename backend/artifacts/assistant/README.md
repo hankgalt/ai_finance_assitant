@@ -10,4 +10,4 @@ This directory contains privacy-safe evidence for the LangGraph workflow and six
 
 LangSmith was not configured for the original qualification. A later privacy-hidden synthetic verification delivered a root run named `finance-assistant` to project `ai_finance_assistant`; no external identifier or payload is retained in this bundle. Automated tests verify that the adapter is disabled by default, hides inputs and outputs when enabled, and assigns the workflow identifier to the root trace.
 
-Milestone delivery history remains in `docs/M4_delivery_report.md`.
+Milestone delivery history remains in `docs/plans/005_M4_langgraph_orchestration_and_all_six_agents.md`.

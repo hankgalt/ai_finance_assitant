@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.11 | Status: M0–M9.1/M6.1 and M2.1 complete; M11 credential-free MVP and owner-only live-provider posture qualified; M10 planned | 2026-11-17
+Version 3.18 | Status: M0–M9.1/M6.1 and M2.1 complete; M11 credential-free MVP and owner-only live-provider posture qualified; M10 planned | 2026-11-28
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide an intelligent, trustworthy, and accessible financial education and analysis platform for U.S. users and U.S. markets. The coursework capstone is an important release and evidence obligation, but it does not define the product's long-term identity.
 
@@ -19,76 +19,45 @@ adopting them.
 ## Reading order and authority
 
 1. [Requirements specification](01_requirements_specification.md) defines product capabilities, quality attributes, release scope, and planned enhancements.
-2. [Architecture decision records](02_architecture_decision_records.md) records consequential choices and their tradeoffs.
+2. [Architecture decision register](02_architecture_decision_records.md) records decision identifiers and lifecycle status; the [`adr/` directory guide](adr/README.md) defines ADR conventions and links to the individual records.
 3. [System design](03_system_design.md) defines module interfaces, runtime flows, data contracts, six-agent responsibilities, and failure behavior.
-4. [Implementation plan](04_implementation_plan.md) sequences delivery and maps the previous milestones to the revised plan.
+4. [Implementation plan index](04_implementation_plan.md) defines shared delivery rules, dependency and release sequencing, and links to each detailed milestone plan documented by the [`plans/` directory guide](plans/README.md).
 5. [Evaluation strategy](05_evaluation_strategy.md) defines product release gates and coursework evidence.
 6. [Coursework acceptance criteria](coursework_acceptance_criteria.md) preserves capstone and grading obligations separately from product requirements.
-7. [Codex M0 starting prompt](06_codex_starting_prompt.md) is the bounded implementation prompt for the foundation milestone. It is an instruction artifact, not a record that M0 has been executed.
+7. [Codex M0 starting prompt](06_codex_starting_prompt.md) preserves the foundation milestone's execution guardrails and stop conditions. The M0 outcome contract and actual delivery record are consolidated in the sequenced M0 plan.
 8. [Domain glossary](../GLOSSARY.md) provides canonical product terminology.
 9. [Repository layout](repository_layout.md) defines capability ownership for committed data,
    artifacts, machine contracts, tests, and cross-product release evidence.
-10. [M1 Qdrant, model, and source-use research](research/M1_qdrant_models_sources.md) records the primary-source evidence used for M1 decisions; it is not itself an ADR.
-11. [M1 corpus-expansion research](research/M1_corpus_expansion_sources.md) records the bounded Finance and Tax source review and disabled-source decisions.
-12. [M1 IRS publication closure research](research/M1_irs_publication_expansion_2025.md) verifies the requested 2025 editions, applicability, source-use boundaries, and retrieval cases.
-13. [M2 calculation policy](M2_calculation_policy.md) records the implemented precision, import, coverage, heuristic, and M2.1 unrealized-performance rules for deterministic finance modules.
-14. [M3 market and news provider candidate research](research/M3_provider_candidates.md) evaluates Tavily, Alpha Vantage, and yfinance against the provider seam; it is decision input, not an approved provider selection.
-15. [M3 provider policy](M3_provider_policy.md) records the implemented adapters, endpoint policies, rights gate, quota budget, and safe fallback behavior.
-16. [M3 Massive market-data adapter research](research/M3_massive_provider.md) evaluates Massive's technical fit, current Basic-plan limits, and owner-only individual-plan rights using official sources.
-17. [M4.1 OpenAI model selection](research/M4_1_openai_model_selection.md) records the approved private-demo model, data controls, limits, cost posture, and revisit triggers.
-18. [M6.1 response-cache dependency selection](research/M6_1_response_cache_dependencies.md) records the pinned Redis/RedisVL/encoder set, local security posture, licensing, and integration evidence.
-19. [Managed-state deployment recommendations](research/managed_state_deployment_recommendations.md)
+10. [Qdrant representation-model and source-use research](research/knowledge/qdrant_representation_and_source_use.md) records the primary-source evidence used for knowledge-ingestion decisions; it is not itself an ADR.
+11. [Finance and Tax corpus-expansion research](research/knowledge/corpus_expansion_sources.md) records the bounded source review and disabled-source decisions.
+12. [IRS publication closure research](research/knowledge/irs_publications_2025.md) verifies the requested 2025 editions, applicability, source-use boundaries, and retrieval cases.
+13. [Financial calculation policy](policies/financial_calculation.md) records the implemented precision, import, coverage, heuristic, and unrealized-performance rules for deterministic finance modules.
+14. [Market and news provider candidate research](research/providers/market_and_news_provider_candidates.md) evaluates Tavily, Alpha Vantage, and yfinance against the provider seam; it is decision input, not an approved provider selection.
+15. [Provider activation policy](policies/provider_activation.md) records the implemented adapters, endpoint policies, rights gate, quota budget, and safe fallback behavior.
+16. [Observability and redaction policy](policies/observability_and_redaction.md) records the
+    authoritative execution surfaces, bounded signal/attribute allow-lists, export-failure
+    behavior, and prohibited data.
+17. [Massive market-data adapter research](research/providers/massive_market_data.md) evaluates Massive's technical fit, current Basic-plan limits, and owner-only individual-plan rights using official sources.
+18. [OpenAI model selection](research/models/openai_model_selection.md) records the approved private-demo model, data controls, limits, cost posture, and revisit triggers.
+19. [Response-cache dependency and infrastructure research](research/response_cache/dependency_and_infrastructure.md) records the pinned Redis/RedisVL/encoder set, local security posture, licensing, and integration evidence.
+20. [Managed-state service-selection research](research/deployment/managed_state_service_selection.md)
     records the primary-source service research behind the owner-approved deployment contract; the
     machine-readable contract, not the research alternatives, is the selected design authority.
 
-Milestone completion evidence is recorded separately from the design authority. See
-[M0 delivery report](M0_delivery_report.md) for the foundation milestone and
-[M1 delivery report](M1_delivery_report.md) for persistent knowledge ingestion, retrieval evaluation, activation, and rollback, and
-[M2 delivery report](M2_delivery_report.md) for deterministic Portfolio import/analysis, goal projection, and the reserved cash-flow interface, and
-[M2.1 delivery report](M2_1_delivery_report.md) for cost-basis unrealized gain/return and top-five concentration, and
-[M3 delivery report](M3_delivery_report.md) for market/news ports, deterministic adapters, and conditional live-provider adapters, and
-[M4 delivery report](M4_delivery_report.md) for the six-agent graph, measured RunEvents, checkpoint behavior, and observability evidence, and
-[M4.1 delivery report](M4_1_delivery_report.md) for the live model adapter and completed six-agent qualification evidence, and
-[M5 delivery report](M5_delivery_report.md) for versioned REST/SSE, durable local persistence, the historical provider cache, and operational telemetry transport, and
-[M6 delivery report](M6_delivery_report.md) for the responsive React product experiences, accessible chart/table evidence, portfolio import review, and privacy-safe browser telemetry, and
-[M7 delivery report](M7_delivery_report.md) for the measured RunEvent Inspector, accessible timeline, graph reconciliation, reconnect behavior, and redaction evidence, and
-[M6.1 delivery report](M6_1_delivery_report.md) records the evidence-bound public Finance/Tax response-cache seam, Redis qualification, calibration gate, and measured call avoidance, and
-[M8 delivery report](M8_delivery_report.md) records the passing private-demo release qualification, owner-approved selected-model review, threat/observability/reliability evidence, and clean dependency scans, and
-[M9 delivery report](M9_delivery_report.md) records the product/coursework release package,
-read-only MCP client evidence, clean-start record, documentation, and demonstration bundle.
-[M9.1 delivery report](M9_1_delivery_report.md) records the product-oriented repository-layout
-migration, integrity reconciliation, and passing release qualification. [M11 application-access
-delivery report](M11_application_access_delivery_report.md) records the implemented identity,
-base-path, and per-Principal isolation slice without claiming cloud deployment qualification.
-[M11 managed-state adapter report](M11_managed_state_adapter_report.md) records the selected
-managed-state contract, PostgreSQL/checkpoint adapter, operator migration/retention seams, and the
-deferred real-service recovery qualification. [M11 delivery pipeline report](M11_delivery_pipeline_report.md)
-records digest-pinned non-root images, deterministic/security workflows, provenance and keyless
-identity seams. [M11 staging infrastructure report](M11_staging_infrastructure_report.md) records the
-provisioned Terraform state, registry, keyless identities, protected GitHub environments, budget,
-private Cloud SQL foundation, drift evidence, deferred recovery work, and remaining MVP
-workload/edge/knowledge gates. [M11 application workload report](M11_application_workload_report.md)
-records the locally qualified separate-state Cloud Run definitions, migration-first lifecycle,
-approved secret pattern, and the subsequently exercised create/destroy lifecycle. [M11 shared-
-knowledge release report](M11_knowledge_release_report.md) records the snapshot-transfer,
-qualification, alias rollback, least-privilege key, provider-boundary implementation, and qualified
-live staging evidence. [M11 Qdrant runtime-key rotation report](M11_runtime_key_rotation_report.md)
-records the focused replacement-key qualification, backend-only cutover/rollback, old-key
-retirement, and qualified secret-free live staging evidence. [M11 private-edge implementation
-report](M11_private_edge_report.md) records the repository-controlled HTTPS/IAP edge, generated
-audience handoff, owner-only policy, reviewed DNS/OAuth procedure, and qualified live boundary.
-[M11 private-demo qualification report](M11_private_demo_qualification_report.md) records the exact
-assembled `credential_free` journeys, read-only operator preflight, synthetic cleanup, evidence
-contract, and qualified live run for merged revision
-`e66751dc36ed1cd342b0480248ce772c64896834`.
-[M11 live-provider activation report](M11_live_provider_activation_report.md) records the approved
-OpenAI/Massive/Tavily account-rights boundary, provider-side spend control, Secret Manager and
-Terraform cutover/rollback seams, and the qualified merged-main owner-only live run for revision
-`9f9c9c88b15139ebb19ed93dd76f8510ea5f9b20`.
+Directory conventions and complete local indexes are maintained by the
+[milestone-plan](plans/README.md), [policy](policies/README.md), [research](research/README.md), and
+[evidence](evidence/README.md) guides.
+
+Milestone specifications and their actual delivery records are consolidated in the sequenced files
+under [docs/plans/](plans/). Use the [implementation plan index](04_implementation_plan.md) to
+select the owning milestone. Completed M0 through M9.1 plans each contain their delivery record;
+M11 contains its ordered slice records; M10 remains planned and therefore has no delivery record.
+Independent policies, research, reusable runbooks, machine contracts, and evidence artifacts remain
+in their capability-owned documents and are linked from the relevant plan instead of being copied.
 
 The runnable release documentation is indexed by the [private-demo release
-bundle](release/README.md); M9 evidence is indexed separately under
-[docs/evidence/m9](evidence/m9/README.md).
+bundle](release/README.md); independently inspectable M6–M9 evidence is indexed by the
+[central evidence guide](evidence/README.md).
 
 If documents conflict, use this precedence: product requirements, accepted ADRs, system design, implementation plan, evaluation strategy, then the M0 prompt. Coursework criteria remain mandatory for the coursework release even when they do not constrain later product architecture. Resolve source-rubric ambiguities in the coursework criteria rather than weakening product requirements.
 

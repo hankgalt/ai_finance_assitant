@@ -13,33 +13,9 @@ Context is complete when every proposed change maps to the M0 deliverables and n
 
 ## 2. M0 outcome
 
-Create a maintainable foundation with contracts and honest placeholders:
-
-### Backend
-
-- Python 3.11+ FastAPI foundation with separate liveness and structured readiness. Readiness represents expected Qdrant collection compatibility and configured dependencies without creating a collection, fetching sources, or embedding content.
-- Versioned Pydantic contracts for AgentRequest/AgentResult, stable typed errors, provider provenance/freshness, core Portfolio/Account/Holding identifiers, and RunEvent v1 from system design §11.
-- RunEvent covers execution/trace/Session/Workflow identity, sequence, node/agent/tool subject, event/status, start/completion/duration availability, safe route/result/error metadata, token/cost availability, and retrieval source metadata.
-- Configuration and secret-loading seam, request/execution correlation, privacy-safe structured logging, and allow-list redaction behavior.
-- Named identifiers/contracts for all six agents without implementing agent behavior or placeholder agents that appear operational.
-- Small interface foundations only where M0 needs them. Financial calculations, import parsers, provider adapters, LangGraph execution, persistence implementations, and the CashFlowAnalysisService belong to later milestones.
-
-### Frontend
-
-- React, TypeScript, Vite, Tailwind CSS, shadcn/ui-compatible foundation, and TanStack Query.
-- Accessible navigation shells for Conversational Assistant, Portfolio Dashboard, Market Overview, Goal Planning, and Agent Execution Inspector.
-- Typed health/readiness client, disconnected/not-ready states, and contract-verified RunEvent types.
-- Inspector placeholder with a clearly labeled, versioned synthetic event timeline fixture. React Flow may render the same fixture if lightweight, but it must be labeled synthetic and must not imply LangGraph ran.
-- Recharts and React Flow can be prepared as dependencies for their documented roles; do not create invented portfolio, market, goal, or execution results.
-
-### Development and evidence
-
-- Credential-free deterministic tests for backend health/contracts/redaction and frontend navigation/fixture/accessibility basics.
-- Lint, format, typecheck, test, and local run commands; safe local CORS/bind settings; environment template containing no secrets; reproducible package/dependency configuration.
-- A concise repository README explaining the product posture, local/demo limitations, and the separate FastAPI, React, and future Qdrant/ingestion processes.
-- docs/M0_delivery_report.md with files changed, requirement/ADR mapping, exact commands/results, failures/skips, deviations, privacy/security notes, evidence paths, open decisions, and recommendation for M1.
-
-M0 is complete only when the foundations start locally in the documented mock/local mode, the frontend reports backend health/readiness truthfully, contracts and synthetic fixtures pass their tests, and every later-milestone feature remains visibly unimplemented.
+The authoritative M0 outcome contract and actual delivery record are consolidated in the
+[sequenced M0 plan](plans/000_M0_repository_dev_environ_and_contracts.md). This historical prompt
+retains only the execution guardrails and stop conditions needed when reproducing M0 work.
 
 ## 3. Architecture guardrails
 
@@ -58,10 +34,10 @@ M0 is complete only when the foundations start locally in the documented mock/lo
 
 M0 does not implement LangGraph workflows, working agents, Qdrant ingestion or collections, dense/sparse retrieval, portfolio file import, financial calculations, market/news/model providers, checkpoints, saved portfolios, production authentication, REST business resources, SSE, MCP, real Inspector instrumentation, cash-flow analysis, live APIs, or product dashboards.
 
-Do not weaken product or coursework requirements to fit M0. Record later work in the delivery report without creating speculative modules.
+Do not weaken product or coursework requirements to fit M0. Record later work in the M0 plan's consolidated delivery record without creating speculative modules.
 
 ## 5. Verification and stop condition
 
 Run the repository’s actual formatting, linting, typechecking, unit/component tests, and local startup/health checks. Report the exact commands and unedited outcomes, including failures and skips. Do not install global software, use paid credentials, modify external services, or commit unless explicitly requested.
 
-At completion, provide the M0 delivery report, a concise changed-file summary, actual verification results, unresolved decisions, and the recommended M1 entry checks. **Stop after M0 and request architecture review before beginning M1.**
+At completion, update the consolidated delivery record in the sequenced M0 plan, provide a concise changed-file summary, actual verification results, unresolved decisions, and the recommended M1 entry checks. **Stop after M0 and request architecture review before beginning M1.**

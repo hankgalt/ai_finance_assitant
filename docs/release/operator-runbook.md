@@ -71,11 +71,48 @@ Troubleshoot by copying the visible trace correlation identifier, locating the R
 then correlating backend logs, OpenTelemetry spans, and optional LangSmith traces. A missing external
 span never overrides the recorded event timeline.
 
+## Release qualification
+
+1. Use `.test.env`; never point release qualification at `backend/.env`.
+2. Start the required local dependencies with
+   `docker compose up -d qdrant redis-response-cache`.
+3. Run `make m8-check`. The fixed runner strips application, model, provider, and tracing
+   environment variables, then runs backend, frontend, browser, Qdrant, and Redis checks.
+4. Read `backend/artifacts/release/qualification-report.v1.json`. A nonzero command is expected
+   while a critical check fails, evidence is missing, or human review remains pending.
+5. Stop the local dependencies when no longer needed with
+   `docker compose stop qdrant redis-response-cache`.
+
+## Failure triage
+
+- **Qdrant unavailable or incompatible:** keep runtime retrieval unavailable; never regenerate or
+  activate collections at startup. Check container health, alias, payload schema, and pinned-model
+  metadata, then rerun the integration test before restoring the application.
+- **Redis unavailable or corrupt:** response caching must bypass and the workflow must continue.
+  Keep semantic mode `shadow` or disable the adapter. Purge the local index only through the
+  configured administrative interface or by recreating the non-persistent local service.
+- **SQLite migration or restart:** copy the local database before manual repair. A newer schema is
+  a hard startup failure. Do not delete a Session except through archive followed by separately
+  confirmed permanent deletion.
+- **Provider quota, authentication, or malformed payload:** preserve the typed unavailable or
+  partial state. Never switch silently to synthetic data. Select another approved adapter
+  explicitly only when the provider policy permits it.
+- **Collector or LangSmith outage:** product execution and RunEvent persistence continue. Use an
+  explicit trace-unavailable state and do not retry exporters on the critical request path.
+- **Browser/API correlation gap:** use the returned execution and trace identifiers to reconcile
+  the browser request, FastAPI span, optional LangSmith root, and authoritative RunEvents. Never
+  infer missing events from the final answer.
+
 ## Data lifecycle and rollback
 
 Clearing an Active Session archives it. Permanent deletion is available only for an Archived
 Session and cascades its defined artifacts/checkpoint. Portfolio deletion removes that Portfolio
 and snapshots. Local retention settings run during startup.
+
+Administrative provider-cache or response-cache purge requires the configured local admin token.
+Session archival and permanent deletion purge the Session response-cache namespace and checkpoint
+state. Original uploaded bytes are never retained by the import result. Knowledge collections and
+source provenance are independent of user-data deletion.
 
 For application rollback, stop the processes, restore the previous code and lockfiles, and restart;
 the schema guard refuses a database newer than the configured expected version. Before a database

@@ -16,4 +16,4 @@
 
 The authoritative interface manifest is `contracts/api/public-http.v1.json`. The Collector
 configuration is `ops/otel-collector.yaml`; delivery history and limitations are in
-`docs/M5_delivery_report.md`.
+`docs/plans/007_M5_fastapi_integration_and_persistence.md`.
