@@ -2,7 +2,7 @@
 
 Sequence: `004`
 
-[Implementation plan index](../04_implementation_plan.md) · Previous: [M2.1](003_M2_1_cost_basis_unrealized_performance.md) · Next: [M4](005_M4_langgraph_orchestration_and_all_six_agents.md)
+[Implementation plan index](../04_implementation_plan.md) · Previous: [M2.1](002_M2_deterministic_financial_calculation_modules.md#m2-1-cost-basis-unrealized-performance) · Next: [M4](005_M4_langgraph_orchestration_and_all_six_agents.md)
 
 **Deliverables**
 

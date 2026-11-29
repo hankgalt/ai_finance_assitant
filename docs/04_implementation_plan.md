@@ -50,7 +50,7 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 000 | M0 | [Repository, development environment, and contracts](plans/000_M0_repository_dev_environ_and_contracts.md) |
 | 001 | M1 | [Persistent Qdrant and offline knowledge ingestion](plans/001_M1_persistent_qdrant_and_offline_knowledge_ingestion.md) |
 | 002 | M2 | [Deterministic financial calculation modules](plans/002_M2_deterministic_financial_calculation_modules.md) |
-| 003 | M2.1 | [Cost-basis unrealized performance](plans/003_M2_1_cost_basis_unrealized_performance.md) |
+| 003 | M2.1 | [Cost-basis unrealized performance](plans/002_M2_deterministic_financial_calculation_modules.md#m2-1-cost-basis-unrealized-performance) |
 | 004 | M3 | [External market and news integrations](plans/004_M3_external_market_and_news_integrations.md) |
 | 005 | M4 | [LangGraph orchestration and all six agents](plans/005_M4_langgraph_orchestration_and_all_six_agents.md) |
 | 006 | M4.1 | [Production LLM adapter and live-model qualification](plans/006_M4_1_production_llm_adapter_and_live_model_qualification.md) |
@@ -60,7 +60,7 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 010 | M7 | [Agent Execution Inspector](plans/010_M7_agent_execution_inspector.md) |
 | 011 | M8 | [Evaluation, security, observability, and reliability](plans/011_M8_evaluation_security_observability_and_reliability.md) |
 | 012 | M9 | [Product documentation, coursework packaging, demonstration, and release](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md) |
-| 013 | M9.1 | [Product-oriented repository layout maintenance](plans/013_M9_1_product_oriented_repository_layout_maintenance.md) |
+| 013 | M9.1 | [Product-oriented repository layout maintenance](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | [Provider-independent bank and credit-card cash-flow import](plans/014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | [IAP-protected GCP private multi-user deployment](plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
 

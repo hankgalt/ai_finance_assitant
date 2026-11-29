@@ -23,7 +23,7 @@ real Qdrant, and real Redis checks passing. Backend coverage is 87.28%. M9 adds 
 backend coverage to 91.55% and frontend coverage to 93.85% lines and 92.98% statements across every
 application module; see the [coverage report](../evidence/m8/coverage.md). Post-release M2.1 adds
 cost-basis unrealized gain/return and top-five concentration to Portfolio Snapshots; see the
-[M2.1 consolidated delivery record](../plans/003_M2_1_cost_basis_unrealized_performance.md). The final M9 command record is in the
+[M2.1 consolidated delivery record](../plans/002_M2_deterministic_financial_calculation_modules.md#m2-1-cost-basis-unrealized-performance). The final M9 command record is in the
 [clean-start record](../evidence/m9/clean-start-record.md).
 
 ## Compatibility and upgrade notes
