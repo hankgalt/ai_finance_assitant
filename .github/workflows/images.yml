@@ -3,6 +3,8 @@ name: Container images
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,40 @@ env:
   FRONTEND_IMAGE: ghcr.io/hankgalt/ai-finance-assitant-frontend
 
 jobs:
+  build-scan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build immutable-revision images
+        run: |
+          docker build --file infrastructure/container/backend/Dockerfile --build-arg VCS_REF="$GITHUB_SHA" --tag "aifa-backend:$GITHUB_SHA" .
+          docker build --file infrastructure/container/frontend/Dockerfile --build-arg VCS_REF="$GITHUB_SHA" --tag "aifa-frontend:$GITHUB_SHA" .
+      - name: Scan backend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: aifa-backend:${{ github.sha }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan frontend image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: aifa-frontend:${{ github.sha }}
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
   build-scan-publish:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read

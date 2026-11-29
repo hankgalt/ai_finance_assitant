@@ -35,7 +35,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --gid 10001 aifa \
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends --only-upgrade \
+        libpam-modules=1.5.2-6+deb12u3 \
+        libpam-modules-bin=1.5.2-6+deb12u3 \
+        libpam-runtime=1.5.2-6+deb12u3 \
+        libpam0g=1.5.2-6+deb12u3 \
+        libzstd1=1.5.4+dfsg2-5+deb12u1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 aifa \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin aifa
 
 COPY --from=builder --chown=10001:10001 /app /app

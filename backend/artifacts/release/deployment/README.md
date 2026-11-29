@@ -1,7 +1,8 @@
 # Deployment release evidence
 
-- `delivery-controls.v1.json` records the locally qualified repository-side delivery controls and
-  the external GitHub/GCP activation gates that remain pending.
+- `delivery-controls.v1.json` records the locally qualified repository-side delivery controls,
+  historical GitHub/GCP qualifications, subsequent container-scan maintenance, and any external
+  requalification gates that remain pending.
 - `cloud-sql-recovery.v1.json` is reserved for the live synthetic Cloud SQL migration, retention,
   backup-restore, and point-in-time-recovery result. It is created only after the complete wizard
   passes; its governing interface is `contracts/deployment/recovery-policy.v1.json`.

@@ -87,6 +87,47 @@
       "url": "https://github.com/hankgalt/ai_finance_assitant/actions/runs/42887806753"
     }
   ],
+  "container_scan_maintenance": [
+    {
+      "date": "2026-11-29",
+      "triggering_main_run": {
+        "run_id": 46297837206,
+        "commit": "dbf24211cc20fd0e1cf0d211155fe1ab5077ace2",
+        "result": "failed; the backend image reported five fixed HIGH Debian findings",
+        "url": "https://github.com/hankgalt/ai_finance_assitant/actions/runs/46297837206"
+      },
+      "prior_frontend_run": {
+        "run_id": 44589456582,
+        "commit": "697257933b46db121b05dcd9df29a396fb6d0249",
+        "result": "failed; the frontend image reported three HIGH and three CRITICAL fixed NGINX findings",
+        "url": "https://github.com/hankgalt/ai_finance_assitant/actions/runs/44589456582"
+      },
+      "cause": "digest-pinned runtime bases aged past the HIGH/CRITICAL gate; the VEX notice was informational and did not cause either failure",
+      "remediation": {
+        "backend_fixed_packages": [
+          "libpam-modules=1.5.2-6+deb12u3",
+          "libpam-modules-bin=1.5.2-6+deb12u3",
+          "libpam-runtime=1.5.2-6+deb12u3",
+          "libpam0g=1.5.2-6+deb12u3",
+          "libzstd1=1.5.4+dfsg2-5+deb12u1"
+        ],
+        "frontend_runtime": "nginx/nginx-unprivileged:1.30.7-alpine3.24-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61",
+        "pull_request_image_scan": true,
+        "pull_request_job_permissions": ["contents:read"],
+        "main_only_publish_and_attest": true
+      },
+      "local_qualification": {
+        "platforms": ["linux/arm64", "linux/amd64"],
+        "trivy_version": "0.76.2",
+        "backend_high_critical_findings": 0,
+        "frontend_high_critical_findings": 0,
+        "backend_runtime_smoke": "passed",
+        "frontend_http_smoke": "passed"
+      },
+      "github_requalification_pending": true,
+      "secret_payloads_recorded": false
+    }
+  ],
   "identity_smoke_qualification": [
     {
       "environment": "staging",
