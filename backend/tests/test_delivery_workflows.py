@@ -187,6 +187,14 @@ def test_delivery_evidence_is_capability_owned_and_truthful_about_activated_cont
         "codeql-actions"
     )
     assert dependabot_maintenance["local_qualification"]["delivery_workflow_tests"] == ("18 passed")
+    assert (
+        dependabot_maintenance["local_qualification"]["frontend_container_high_critical_findings"]
+        == 0
+    )
+    assert dependabot_maintenance["container_build_repair"]["failed_pull_request_run"] == (
+        46309451436
+    )
+    assert "pnpm-workspace.yaml" in dependabot_maintenance["container_build_repair"]["cause"]
     assert dependabot_maintenance["github_requalification_pending"] is True
     assert dependabot_maintenance["secret_payloads_recorded"] is False
     assert dependabot_maintenance["cloud_resources_mutated"] is False
@@ -393,6 +401,11 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     nginx = (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").read_text(encoding="utf-8")
 
     _assert_container_image_policy(backend, frontend)
+    workspace_copy = (
+        "COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./"
+    )
+    assert workspace_copy in frontend
+    assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
     assert "absolute_redirect off;" in nginx
     assert "location = /finance_assistant/api" in nginx
     assert "location /finance_assistant/api/" in nginx

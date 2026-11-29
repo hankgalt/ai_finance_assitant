@@ -184,7 +184,16 @@
         "python_dependency_audit": "no known vulnerabilities found",
         "frontend_suite": "14 files and 72 tests passed",
         "frontend_format_lint_types_build": "passed",
-        "frontend_dependency_audit": "no known vulnerabilities found at moderate or higher"
+        "frontend_dependency_audit": "no known vulnerabilities found at moderate or higher",
+        "frontend_container_build": "passed with pnpm 11.25.0 frozen lockfile",
+        "frontend_container_high_critical_findings": 0
+      },
+      "container_build_repair": {
+        "failed_pull_request_run": 46309451436,
+        "failure": "ERR_PNPM_LOCKFILE_CONFIG_MISMATCH during the frontend frozen install",
+        "cause": "the pre-install Docker layer copied package.json and pnpm-lock.yaml but omitted pnpm-workspace.yaml, which owns the minimatch override recorded in the lockfile",
+        "repair": "copy pnpm-workspace.yaml with the other dependency manifests before pnpm install --frozen-lockfile",
+        "regression_test": "the frontend Dockerfile must copy the workspace configuration before the frozen install"
       },
       "limitations": [
         "XYFlow 13 introduces a non-fatal production-build warning that the react-compiler-runtime module-level use-no-memo directive may not be preserved",

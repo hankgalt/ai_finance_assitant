@@ -751,6 +751,17 @@ aborted while macOS `ensurepip` created a temporary environment; the fully pinne
 `--disable-pip` retry passed. The first pnpm audit-fix invocation used invalid option syntax; the
 corrected override mode produced the qualified lockfile.
 
+PR `#87` Container images run `46309451436` then exposed a Docker-only manifest-boundary defect.
+The frontend build copied `package.json` and `pnpm-lock.yaml` before its frozen install but omitted
+`pnpm-workspace.yaml`, which owns the minimatch override also recorded in the lockfile. pnpm
+therefore compared an empty in-container override configuration with the locked override and failed
+with `ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`. The Dockerfile now copies all three dependency manifests
+before `pnpm install --frozen-lockfile`, and a regression test fixes that ordering contract. The
+exact previously failing builder stage and the complete unprivileged NGINX runtime image now build
+successfully. A socket-free Trivy v0.76.2 scan of the exported image tarball passed the workflow's
+fixed HIGH/CRITICAL `vuln,secret,misconfig` policy with zero findings. GitHub requalification of the
+new commit remains pending.
+
 XYFlow 13 adds a non-fatal production-build warning that the React Compiler runtime's module-level
 `"use no memo"` directive may not be preserved by the current bundler. Type checking, Inspector
 tests, the complete frontend suite, and the production build still pass; the warning remains an
