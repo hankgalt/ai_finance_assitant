@@ -26,7 +26,7 @@ or IRS endorsement.
 - Alpha Vantage, Massive, Tavily, OpenAI, and LangSmith content/services remain governed by the
   exact operator account and current provider terms. Configuration does not grant display,
   retention, redistribution, or public-demo rights. See the [operator runbook](operator-runbook.md)
-  and [M3 provider policy](../M3_provider_policy.md).
+  and [provider activation policy](../policies/provider_activation.md).
 
 ## Software dependencies
 

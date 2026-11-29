@@ -17,7 +17,7 @@ The bootstrap, shared, and historical `db-f1-micro` staging roots were provision
 The corrected `db-g1-small` lifecycle and application workloads were applied, verified, destroyed,
 and recreated for the qualified shared-knowledge release. The corrected frontend redirect and live
 edge were qualified for revision `3327a231fcc197d4a8032de7b8a30523fecc1eda`. See
-`docs/M11_staging_infrastructure_report.md` for live
+`docs/plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md` for live
 evidence and `backend/artifacts/release/deployment/demo-runtime-lifecycle.v1.json` for the
 qualified lifecycle record.
 

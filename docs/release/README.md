@@ -13,8 +13,8 @@ It is not a public-production deployment guide.
 - [Version register](version-register.md)
 - [Release notes](release-notes.md)
 - [Limitations and disclaimer](limitations.md)
-- [M9 evidence index](../evidence/m9/README.md)
-- [M9 delivery report](../M9_delivery_report.md)
+- [M9 evidence index](../evidence/README.md#m9--packaging-and-coursework-release)
+- [M9 plan and consolidated delivery record](../plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md)
 
 The design documents remain authoritative. These pages explain how to use and reproduce the
 qualified release without copying the full specifications.

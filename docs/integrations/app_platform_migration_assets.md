@@ -2,7 +2,16 @@
 
 Status: **Proposed Finance migration input — inactive**
 
+Historical disposition: **Superseded; do not use as current instructions.**
+
 Reviewed: 2026-11-17
+
+Superseded for current planning on 2026-11-28 by the
+[current migration implementation plan](app_platform_migration_implementation_plan.md) and
+[current App Platform update review](apps_platform_update_review_2026-11-28.md). Its old project,
+live-edge preservation, retained-data, and pre-ADR-017 readiness assumptions are preserved only as
+historical inventory. Do not use its provisional project numbers, target references, lifecycle
+values, or cutover sequence as current instructions.
 
 This Finance-owned inventory makes the proposed App Platform migration discoverable and safe to
 plan from a new Codex chat. It is not an adopted registration, machine contract, migration runbook,

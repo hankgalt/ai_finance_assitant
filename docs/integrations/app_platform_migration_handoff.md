@@ -4,11 +4,35 @@ Status: **Proposed Finance migration input — inactive**
 
 Reviewed: 2026-11-17
 
+Current re-review: 2026-11-28
+
 This document preserves the Finance-side discovery path and compatibility review for a possible
 migration to Comfforts App Platform. It is not a product requirement, architecture decision,
 machine contract, implementation plan, state-migration procedure, or release approval. Current
 Finance Assistant authorities and the qualified Finance-owned edge remain in force until a later
 Finance-owned Application Adoption pull request changes them.
+
+## Current review notice
+
+The [2026-11-28 update review](apps_platform_update_review_2026-11-28.md) re-evaluates the platform
+at current `main` revision `b408bdfbc496de9d992c75b1e3f983748b7d573f`. App Platform has accepted
+ADR-017, implemented the Version 3 root-plus-additional attachment handoff and Version 1 Application
+Handoff Request compiler, and passed platform plus separate plural-fixture release qualification at
+`366c7bfe4a126869a867498acc282da834958ec1`. Real-application Candidate and Accepted Source
+qualification remain open, and Finance has not yet been selected under matching authority. The
+[proposed implementation plan](app_platform_migration_implementation_plan.md) now consumes that
+interface. Under the plan, Finance Assistant—not App Platform—uses Finance-owned Terraform to
+provision and manage new frontend and backend Cloud Run services and the rest of the application
+infrastructure in a newly selected Finance-owned GCP project. App Platform connects that existing
+project to the platform network, validates the targets, and registers the frontend as the root
+`web` attachment and the backend as the additional `api` attachment; registration transfers no
+runtime ownership. Finance starts with a new empty application store and a newly bootstrapped owner
+Principal. The former project is not a runtime or rollback dependency and is considered only for a
+separately authorized residual-resource audit and possible cleanup.
+
+The remainder of this handoff preserves the 2026-11-17 proposal review. Its revision pins,
+readiness statements, Version 1 vocabulary, two-attachment mapping, and open-gap status are
+historical planning inputs and must not be treated as current platform facts.
 
 ## Reviewed sources
 
@@ -27,24 +51,34 @@ repository revision.
 
 ## Finance migration packet
 
-This review is the entry point for two additional Finance-owned, inactive assets:
+This handoff is the entry point for five additional Finance-owned, inactive assets:
 
-- [Migration asset and ownership inventory](app_platform_migration_assets.md) records the exact
-  Finance files, current Terraform roots, provisional staging registration, later edge-transfer
-  candidates, and mandatory teardown-script safety boundary.
-- [Future Codex starting prompt](app_platform_migration_starting_prompt.md) bounds a new migration
-  chat to the approved Finance authorities and the staging-first sequence.
+- [Historical migration asset and ownership inventory](app_platform_migration_assets.md) records
+  the former Finance files, Terraform roots, provisional staging registration, edge-transfer
+  candidates, and teardown-safety proposal; its old deployment assumptions are superseded.
+- [Historical Codex starting prompt](app_platform_migration_starting_prompt.md) preserves the
+  earlier migration workflow but must not be executed because its live-edge and continuity
+  assumptions are superseded.
+- [Historical App Platform primary-source review](apps_platform_primary_source_review.md) records
+  the pre-ADR-017 Version 2 contract and gaps at the 2026-11-27 revision.
+- [Current App Platform update review](apps_platform_update_review_2026-11-28.md) records the
+  implemented Version 3 contract, compiler, W12 readiness, remaining gates, and plan deltas.
+- [Current migration implementation plan](app_platform_migration_implementation_plan.md) proposes
+  the Finance-owned authority, modules, adapters, state changes, delivery slices, gates, rollback,
+  and later production cutover.
 
-The three documents are planning inputs only. They do not replace the Finance requirements,
+The six documents are planning inputs only. They do not replace the Finance requirements,
 accepted ADRs, implementation plan, machine contracts, or release evidence.
 
 ## Current boundary
 
-Finance Assistant currently owns and has qualified the `apps.comfforts.com` IAP edge, its Terraform
+Finance Assistant historically owned and qualified the `apps.comfforts.com` IAP edge, its Terraform
 state and operator procedures, the `/finance_assistant` browser and API contract, two Cloud Run
 workloads, signed-IAP verification, Application Principals, product data, providers, Feature
-Entitlements, and historical evidence. PR-017, ADR-030, the private-edge contract, and their
-revision-scoped evidence remain authoritative.
+Entitlements, and historical evidence. The owner reports that the cloud resources and DNS have
+since been destroyed, subject to read-only residual verification. PR-017, ADR-030, the private-edge
+contract, and their revision-scoped evidence remain authoritative historical truth; they are not
+evidence of a currently serving deployment.
 
 App Platform has accepted Version 1 Registration and Attachment contracts, deterministic Fixture
 evidence, provider-runtime code tested with fakes and process-local loopback, and infrastructure

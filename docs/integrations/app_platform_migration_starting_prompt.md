@@ -2,8 +2,17 @@
 
 Status: **Proposed Finance migration input — inactive**
 
-Use this prompt only after the owner confirms that App Platform is ready to accept a Live Finance
-registration. Update the pinned revisions before starting.
+Historical disposition: **Superseded; do not execute.**
+
+Superseded on 2026-11-28 by the
+[current migration implementation plan](app_platform_migration_implementation_plan.md). This prompt
+assumes a live legacy Finance edge, retained data/Principal continuity, old-project reuse, and the
+pre-ADR-017 platform interface. Those assumptions no longer describe the owner-selected migration.
+It is preserved only as proposal history.
+
+Do not use the prompt below for current work. If Finance adoption authority is accepted, create a
+new bounded starting prompt from that authority and the current plan rather than editing or copying
+this historical block piecemeal.
 
 ```text
 Continue the separately governed AI Finance Assistant project from its dedicated repository root.
