@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.20 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 3.21 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -19,35 +19,48 @@ after the current Finance authorities; it indexes the pinned draft, unresolved c
 Finance-owned asset/ownership inventory, teardown safety boundary, and future-chat prompt without
 adopting them.
 
-## Reading order and authority
+## Authority router
 
-1. [Requirements specification](01_requirements_specification.md) defines product capabilities, quality attributes, release scope, and planned enhancements.
-2. [Architecture decision register](02_architecture_decision_records.md) records decision identifiers and lifecycle status; the [`adr/` directory guide](adr/README.md) defines ADR conventions and links to the individual records.
-3. [System design](03_system_design.md) defines module interfaces, runtime flows, data contracts, six-agent responsibilities, and failure behavior.
-4. The [`plans/` milestone dashboard](plans/README.md) is the source of truth for repository work
-   status, the current and next milestone, and the next work item. The [implementation plan
-   index](04_implementation_plan.md) separately defines shared delivery rules, dependency and
-   release sequencing, and links to each detailed milestone plan.
-5. [Evaluation strategy](05_evaluation_strategy.md) defines current product release gates and
-   identifies completed M9 coursework evaluation as historical evidence.
-6. [Domain glossary](../GLOSSARY.md) provides canonical product terminology.
-7. [Repository layout](repository_layout.md) defines capability ownership for committed data,
-   artifacts, machine contracts, tests, and cross-product release evidence.
-8. [Qdrant representation-model and source-use research](research/knowledge/qdrant_representation_and_source_use.md) records the primary-source evidence used for knowledge-ingestion decisions; it is not itself an ADR.
-9. [Finance and Tax corpus-expansion research](research/knowledge/corpus_expansion_sources.md) records the bounded source review and disabled-source decisions.
-10. [IRS publication closure research](research/knowledge/irs_publications_2025.md) verifies the requested 2025 editions, applicability, source-use boundaries, and retrieval cases.
-11. [Financial calculation policy](policies/financial_calculation.md) records the implemented precision, import, coverage, heuristic, and unrealized-performance rules for deterministic finance modules.
-12. [Market and news provider candidate research](research/providers/market_and_news_provider_candidates.md) evaluates Tavily, Alpha Vantage, and yfinance against the provider seam; it is decision input, not an approved provider selection.
-13. [Provider activation policy](policies/provider_activation.md) records the implemented adapters, endpoint policies, rights gate, quota budget, and safe fallback behavior.
-14. [Observability and redaction policy](policies/observability_and_redaction.md) records the
-    authoritative execution surfaces, bounded signal/attribute allow-lists, export-failure
-    behavior, and prohibited data.
-15. [Massive market-data adapter research](research/providers/massive_market_data.md) evaluates Massive's technical fit, current Basic-plan limits, and owner-only individual-plan rights using official sources.
-16. [OpenAI model selection](research/models/openai_model_selection.md) records the approved private-demo model, data controls, limits, cost posture, and revisit triggers.
-17. [Response-cache dependency and infrastructure research](research/response_cache/dependency_and_infrastructure.md) records the pinned Redis/RedisVL/encoder set, local security posture, licensing, and integration evidence.
-18. [Managed-state service-selection research](research/deployment/managed_state_service_selection.md)
-    records the primary-source service research behind the owner-approved deployment contract; the
-    machine-readable contract, not the research alternatives, is the selected design authority.
+Read this page completely before modifying the repository. Then follow the branch below that
+matches the requested work; read every named document and every additional authority linked by the
+owning plan. Do not load unrelated policies, research, completed plans, or historical evidence.
+
+The [milestone dashboard](plans/README.md) is the source of truth for repository work status, the
+current and next milestone, and the next work item. Consult it for every behavior, milestone, or
+release-status change. Documentation-only maintenance outside an active milestone must state that
+boundary and must not imply implementation progress.
+
+### Task-specific reading routes
+
+| Task | Required route before editing |
+|---|---|
+| Product behavior, public interface, domain model, or hard-to-reverse technology | [Requirements](01_requirements_specification.md) → [decision register](02_architecture_decision_records.md) and relevant accepted/proposed ADRs → [system design](03_system_design.md) → [milestone dashboard](plans/README.md), [sequencing index](04_implementation_plan.md), and owning plan → [evaluation strategy](05_evaluation_strategy.md) → relevant glossary terms |
+| Milestone implementation, status, dependency, or delivery evidence | [Milestone dashboard](plans/README.md) → [sequencing index](04_implementation_plan.md) → owning milestone plan → every requirement, ADR, design, evaluation, policy, research, contract, and evidence source linked by that plan |
+| Capability policy, provider, model, source-use, or dependency decision | Product-behavior route → relevant [policy index](policies/README.md) and [research index](research/README.md); research informs a decision but does not replace accepted authority |
+| Security, identity, deployment, infrastructure, or operator action | Product-behavior route → relevant threat/security material named by the owning plan → [repository layout](repository_layout.md) → deployment contracts and [release/operator documentation](release/README.md); external mutation requires its documented operator entry point and approval boundary |
+| App Platform adoption or cross-project integration | Finance product-behavior route first → [App Platform migration handoff](integrations/app_platform_migration_handoff.md) and its indexed Finance-owned artifacts; App Platform documents are external inputs until Finance adopts them through current authority |
+| Repository layout, path ownership, or durable artifact placement | [ADR-029](adr/0029-capability-owned-repository-assets.md) → [repository layout](repository_layout.md) → owning capability index and every affected path consumer |
+| Documentation governance, plan organization, or evidence maintenance | Owning document and directory index → [milestone dashboard](plans/README.md) when work status could change → current authorities whose meaning or links are affected; historical evidence is read only when the maintenance task names it |
+
+### Documentation catalog
+
+- [Requirements specification](01_requirements_specification.md) owns product capabilities,
+  quality attributes, release scope, and planned enhancements.
+- [Architecture decision register](02_architecture_decision_records.md) owns decision identifiers
+  and lifecycle status; the [ADR guide](adr/README.md) links the individual records.
+- [System design](03_system_design.md) owns module interfaces, runtime flows, data contracts,
+  responsibilities, and failure behavior.
+- [Implementation plan index](04_implementation_plan.md) owns shared delivery rules, dependency and
+  release sequencing, and links to each detailed milestone plan.
+- [Evaluation strategy](05_evaluation_strategy.md) owns current product release gates and identifies
+  completed coursework evaluation as historical evidence.
+- [Domain glossary](../GLOSSARY.md) owns canonical product terminology.
+- [Repository layout](repository_layout.md) owns capability placement for committed data,
+  artifacts, contracts, tests, infrastructure, and cross-product evidence.
+- The [policy](policies/README.md), [research](research/README.md), [evidence](evidence/README.md),
+  and [release](release/README.md) indexes route their respective task branches; the proposed
+  [App Platform migration handoff](integrations/app_platform_migration_handoff.md) routes the
+  inactive cross-project integration branch.
 
 Directory conventions and complete local indexes are maintained by the
 [milestone-plan](plans/README.md), [policy](policies/README.md), [research](research/README.md), and
