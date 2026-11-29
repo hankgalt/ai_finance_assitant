@@ -286,6 +286,17 @@ def test_security_pipeline_covers_dependencies_secrets_code_and_images() -> None
     assert "id-token: write" in images
 
 
+def test_codeql_actions_are_updated_as_one_immutable_revision() -> None:
+    security = _workflow("security.yml")
+    revisions = re.findall(
+        r"uses: github/codeql-action/(?:init|analyze)@([0-9a-f]{40})",
+        security,
+    )
+
+    assert len(revisions) == 2
+    assert len(set(revisions)) == 1
+
+
 def test_backend_python_floor_excludes_vulnerable_soupsieve_resolution() -> None:
     pyproject = tomllib.loads((REPO_ROOT / "backend/pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((REPO_ROOT / "backend/uv.lock").read_text(encoding="utf-8"))
@@ -448,6 +459,11 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     assert dependabot.count("package-ecosystem:") == 5
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
+    github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
+        1
+    ].split("- package-ecosystem:", maxsplit=1)[0]
+    assert "codeql-actions:" in github_action_updates
+    assert '"github/codeql-action/*"' in github_action_updates
     backend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/backend"', maxsplit=1
     )[1].split("- package-ecosystem:", maxsplit=1)[0]
