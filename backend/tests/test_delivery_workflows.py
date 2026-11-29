@@ -169,6 +169,27 @@ def test_delivery_evidence_is_capability_owned_and_truthful_about_activated_cont
     assert maintenance["local_qualification"]["frontend_high_critical_findings"] == 0
     assert maintenance["github_requalification_pending"] is True
     assert maintenance["secret_payloads_recorded"] is False
+    dependabot_maintenance = evidence["dependabot_maintenance"][-1]
+    assert dependabot_maintenance["date"] == "2026-11-29"
+    assert dependabot_maintenance["source_pull_requests"] == list(range(74, 85))
+    assert dependabot_maintenance["security_alert"] == {
+        "number": 1,
+        "advisory": "GHSA-g3hv-75wg-m249",
+        "cve": "CVE-2026-118764",
+        "dependency": "minimatch",
+        "affected_version": "10.2.6",
+        "resolved_version": "11.0.9",
+        "scope": "frontend development dependency",
+    }
+    assert len(dependabot_maintenance["commit_boundaries"]) == 11
+    assert dependabot_maintenance["durable_controls"]["codeql_init_analyze_versions_match"]
+    assert dependabot_maintenance["durable_controls"]["dependabot_codeql_group"] == (
+        "codeql-actions"
+    )
+    assert dependabot_maintenance["local_qualification"]["delivery_workflow_tests"] == ("18 passed")
+    assert dependabot_maintenance["github_requalification_pending"] is True
+    assert dependabot_maintenance["secret_payloads_recorded"] is False
+    assert dependabot_maintenance["cloud_resources_mutated"] is False
     assert [item["run_id"] for item in evidence["identity_smoke_qualification"]] == [
         42903648350,
         42906846762,

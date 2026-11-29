@@ -128,6 +128,73 @@
       "secret_payloads_recorded": false
     }
   ],
+  "dependabot_maintenance": [
+    {
+      "date": "2026-11-29",
+      "source_pull_requests": [74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84],
+      "security_alert": {
+        "number": 1,
+        "advisory": "GHSA-g3hv-75wg-m249",
+        "cve": "CVE-2026-118764",
+        "dependency": "minimatch",
+        "affected_version": "10.2.6",
+        "resolved_version": "11.0.9",
+        "scope": "frontend development dependency"
+      },
+      "updates": {
+        "github_actions": [
+          "actions/dependency-review-action=5.0.1",
+          "astral-sh/setup-uv=10.4.0",
+          "github/codeql-action/init=4.39.4",
+          "github/codeql-action/analyze=4.39.4"
+        ],
+        "backend": ["fastapi>=0.162,<0.166", "redisvl==0.32.1"],
+        "frontend_requirements": [
+          "@vitejs/plugin-react=^6.3.0",
+          "tailwindcss=^4.3.5",
+          "globals=^17.14.0",
+          "@tanstack/react-query=^5.108.2",
+          "@xyflow/react=^13.0.2"
+        ]
+      },
+      "commit_boundaries": [
+        "85ecd45",
+        "a2a8321",
+        "f7b60f9",
+        "2b0cd81",
+        "7d2c699",
+        "1eb9f36",
+        "3bdad9e",
+        "0d4b03c",
+        "f0603cd",
+        "3b5aa4c",
+        "d2d85b7"
+      ],
+      "durable_controls": {
+        "immutable_action_revisions": true,
+        "codeql_init_analyze_versions_match": true,
+        "dependabot_codeql_group": "codeql-actions",
+        "minimatch_override": "minimatch@>=7.0.0 <11.0.1 -> ^11.0.1",
+        "workflow_permissions_changed": false
+      },
+      "local_qualification": {
+        "delivery_workflow_tests": "18 passed",
+        "backend_suite": "471 passed, 8 skipped, 4 deselected",
+        "backend_format_lint_types": "passed across 169 source files",
+        "python_dependency_audit": "no known vulnerabilities found",
+        "frontend_suite": "14 files and 72 tests passed",
+        "frontend_format_lint_types_build": "passed",
+        "frontend_dependency_audit": "no known vulnerabilities found at moderate or higher"
+      },
+      "limitations": [
+        "XYFlow 13 introduces a non-fatal production-build warning that the react-compiler-runtime module-level use-no-memo directive may not be preserved",
+        "GitHub-hosted combined-branch and post-merge requalification remain pending"
+      ],
+      "github_requalification_pending": true,
+      "secret_payloads_recorded": false,
+      "cloud_resources_mutated": false
+    }
+  ],
   "identity_smoke_qualification": [
     {
       "environment": "staging",
