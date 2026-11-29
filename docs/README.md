@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.18 | Status: M0–M9.1/M6.1 and M2.1 complete; M11 credential-free MVP and owner-only live-provider posture qualified; M10 planned | 2026-11-28
+Version 3.19 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide an intelligent, trustworthy, and accessible financial education and analysis platform for U.S. users and U.S. markets. The coursework capstone is an important release and evidence obligation, but it does not define the product's long-term identity.
 
@@ -21,7 +21,10 @@ adopting them.
 1. [Requirements specification](01_requirements_specification.md) defines product capabilities, quality attributes, release scope, and planned enhancements.
 2. [Architecture decision register](02_architecture_decision_records.md) records decision identifiers and lifecycle status; the [`adr/` directory guide](adr/README.md) defines ADR conventions and links to the individual records.
 3. [System design](03_system_design.md) defines module interfaces, runtime flows, data contracts, six-agent responsibilities, and failure behavior.
-4. [Implementation plan index](04_implementation_plan.md) defines shared delivery rules, dependency and release sequencing, and links to each detailed milestone plan documented by the [`plans/` directory guide](plans/README.md).
+4. The [`plans/` milestone dashboard](plans/README.md) is the source of truth for repository work
+   status, the current and next milestone, and the next work item. The [implementation plan
+   index](04_implementation_plan.md) separately defines shared delivery rules, dependency and
+   release sequencing, and links to each detailed milestone plan.
 5. [Evaluation strategy](05_evaluation_strategy.md) defines product release gates and coursework evidence.
 6. [Coursework acceptance criteria](coursework_acceptance_criteria.md) preserves capstone and grading obligations separately from product requirements.
 7. [Codex M0 starting prompt](06_codex_starting_prompt.md) preserves the foundation milestone's execution guardrails and stop conditions. The M0 outcome contract and actual delivery record are consolidated in the sequenced M0 plan.
@@ -49,9 +52,10 @@ Directory conventions and complete local indexes are maintained by the
 [evidence](evidence/README.md) guides.
 
 Milestone specifications and their actual delivery records are consolidated in the sequenced files
-under [docs/plans/](plans/). Use the [implementation plan index](04_implementation_plan.md) to
-select the owning milestone. Completed M0 through M9.1 plans each contain their delivery record;
-M11 contains its ordered slice records; M10 remains planned and therefore has no delivery record.
+under [docs/plans/](plans/). Use the [milestone dashboard](plans/README.md) to identify current and
+next repository work, then use the [implementation plan index](04_implementation_plan.md) for
+dependency and release sequencing. Each completed or qualified milestone retains its detailed
+delivery record in its own plan.
 Independent policies, research, reusable runbooks, machine contracts, and evidence artifacts remain
 in their capability-owned documents and are linked from the relevant plan instead of being copied.
 
