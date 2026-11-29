@@ -10,7 +10,7 @@ COPY frontend/ ./
 COPY contracts/ /workspace/contracts/
 RUN pnpm build
 
-FROM nginx/nginx-unprivileged:1.30.7-alpine3.24-slim@sha256:8432c57ac86f178741af2b89948bd9087cb9df1c415bc1ab4d23735c4f0e3e61 AS runtime
+FROM nginx/nginx-unprivileged:1.30.8-alpine3.24-slim@sha256:04c98c78c1de60ddeada00d7d2207dcd146ecd07b61b9941c9a5799cfb258d28 AS runtime
 
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/hankgalt/ai_finance_assitant" \
