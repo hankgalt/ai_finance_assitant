@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.1 | Status: 29 accepted decisions and one superseded decision | 2026-11-29
+Version 2.2 | Status: 31 accepted decisions and two superseded decisions | 2026-11-29
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -38,24 +38,29 @@ records decision lifecycle, not whether implementation is complete, partial, or 
 | ADR-027 | Accepted | [Archive before permanent Session deletion](adr/0027-archive-before-session-deletion.md) |
 | ADR-028 | Accepted | [Evidence-bound Redis response cache](adr/0028-evidence-bound-response-cache.md) |
 | ADR-029 | Accepted | [Product capabilities own durable repository assets](adr/0029-capability-owned-repository-assets.md) |
-| ADR-030 | Accepted | [IAP-protected GCP private multi-user deployment](adr/0030-iap-protected-gcp-deployment.md) |
+| ADR-030 | Superseded by ADR-031 for active external deployment; retained as M11 history | [IAP-protected GCP private multi-user deployment](adr/0030-iap-protected-gcp-deployment.md) |
+| ADR-031 | Accepted | [Adopt App Platform shared edge with one complete attachment set](adr/0031-app-platform-shared-edge-adoption.md) |
+| ADR-032 | Accepted | [Platform Identity authenticates; Finance Principals authorize](adr/0032-platform-identity-finance-authorization.md) |
+| ADR-033 | Accepted | [Provision greenfield Finance Application State](adr/0033-greenfield-finance-application-state.md) |
 
 ## Decision register still open
 
-The following are not silently decided by these records: the exact post-MVP backup/recovery,
-availability, capacity, and production-operations posture; commercial market-data rights for approved
-viewers; and initial institution-specific Cash-flow import profiles. Authoritative coursework rubric
-interpretations remained externally unconfirmed when M9 closed and are preserved only as historical
-release evidence, not as an open architecture decision. M1 resolved the initial representation and ranking
-experiment; ADR-021 resolves initial multi-currency behavior, short positions, and the
-diversification heuristic; ADR-022 resolves that cash-flow import does not depend on a provider;
-ADR-023 resolves the initial private demonstration posture; ADRs 024–026 resolve provider adapters
-and private-demo cache policy without granting shared market-data rights; ADR-027 resolves the local
-Session lifecycle without approving indefinite retention; ADR-028 resolves only the bounded
-private-demo response-cache policy; ADR-029 makes capability ownership durable; and ADR-030 accepts
-only the owner-only `credential_free` private-demo MVP. The separate owner-only live-provider
-posture is now qualified under ADR-023–ADR-026 without broadening ADR-030. Viewer admission,
-authenticated public-member access, broader provider rights, and production hardening remain
-separately gated.
-Remaining decisions require measured, operational, or contractual evidence in their owning
-capability and M11 acceptance gate.
+The following are not silently decided by these records: the exact M12 destination project and
+billing inputs; validated Cloud SQL private connectivity; fresh Qdrant destination; exact platform
+contract, generation, and qualification digests; minimum predecessor retention; accepted
+detachment evidence; post-MVP backup/recovery, availability, capacity, and production operations;
+commercial market-data rights for later Finance Principals; and initial institution-specific
+Cash-flow import profiles. Authoritative coursework rubric interpretations remained externally
+unconfirmed when M9 closed and are preserved only as historical release evidence.
+
+M1 resolved the initial representation and ranking experiment; ADR-021 resolves initial
+multi-currency behavior, short positions, and the diversification heuristic; ADR-022 resolves that
+cash-flow import does not depend on a provider; ADR-023 resolves the initial private demonstration
+posture; ADRs 024–026 resolve provider adapters and private-demo cache policy without granting shared
+market-data rights; ADR-027 resolves the local Session lifecycle without approving indefinite
+retention; ADR-028 resolves only the bounded private-demo response-cache policy; and ADR-029 makes
+capability ownership durable. ADR-030 records the qualified former IAP deployment. ADRs 031–033
+replace it only as the active deployment direction and resolve the App Platform ownership,
+identity/authorization, attachment-set, and greenfield-state boundaries. M12, M13, and M14 retain
+separate staging, production, and former-project gates. Remaining decisions require evidence in
+their owning capability and milestone acceptance gate.

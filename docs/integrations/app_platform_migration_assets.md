@@ -1,14 +1,16 @@
 # App Platform migration asset and ownership inventory
 
-Status: **Proposed Finance migration input — inactive**
+Status: **Historical supporting inventory — superseded as current authority**
 
 Historical disposition: **Superseded; do not use as current instructions.**
 
 Reviewed: 2026-11-17
 
-Superseded for current planning on 2026-11-28 by the
-[current migration implementation plan](app_platform_migration_implementation_plan.md) and
-[current App Platform update review](apps_platform_update_review_2026-11-28.md). Its old project,
+Superseded for current planning by the adopted
+[M12 staging plan](../plans/016_M12_app_platform_staging_adoption.md),
+[M13 production plan](../plans/017_M13_app_platform_production_activation.md),
+[M14 cleanup plan](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and supporting
+[App Platform update review](apps_platform_update_review_2026-11-28.md). Its old project,
 live-edge preservation, retained-data, and pre-ADR-017 readiness assumptions are preserved only as
 historical inventory. Do not use its provisional project numbers, target references, lifecycle
 values, or cutover sequence as current instructions.

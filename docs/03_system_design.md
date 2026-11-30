@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.25 | Status: Product baseline plus qualified M11 owner-only credential-free and live-provider private-demo deployment | 2026-11-13
+Version 1.26 | Status: Product baseline, historical M11 qualification, and adopted but unimplemented M12 App Platform design | 2026-11-29
 
 ## 1. Architecture principles
 
@@ -369,7 +369,8 @@ before release.
 
 ### Private multi-user identity and authorization boundary
 
-M11 implements the application boundary for an internet-routable but non-public deployment behind
+M11 implemented and qualified the application boundary for the former internet-routable but
+non-public deployment behind
 Google IAP. IAP performs browser
 authentication and coarse allow-list admission; it is not the resource-authorization layer. FastAPI
 validates `x-goog-iap-jwt-assertion` for the configured audience and derives an immutable Application
@@ -391,6 +392,11 @@ remains Principal-and-Session scoped. Viewer live-provider access is denied unti
 decision explicitly permits that role. Local development uses the fixed, visibly labeled
 loopback-development owner Principal and cannot be enabled in production or on a non-loopback host.
 Both local and deployed browser navigation use `/finance_assistant`.
+
+This IAP flow remains the historical M11 design and evidence boundary. ADR-031 supersedes it as the
+active external deployment direction. The App Platform authentication and Finance authorization
+boundary for M12 is defined in §15; neither design permits unsigned headers, email, or platform
+admission alone to authorize Finance resources.
 
 Local persistence uses application schema version 4 in SQLite with foreign keys, WAL for
 file-backed databases, a five-second busy timeout, and transactional migrations. Version 2 adds
@@ -475,9 +481,12 @@ appear only in plans and historical delivery records. The current development to
 Vite, FastAPI, Qdrant, Redis, and ingestion commands/processes and remains the qualified local
 private-demo release.
 
-Accepted ADR-030 and M11 select the GCP/IAP/base-path direction, and the application-access boundary
-is implemented. Protected Terraform state, immutable Artifact Registry, environment-specific WIF,
-protected GitHub environments, and the budget remain provisioned. The earlier private staging
+ADR-030 and M11 selected and qualified the former GCP/IAP/base-path direction. That material is
+historical truth, not a claim that the former edge still serves or that its resources remain
+present. ADR-031 supersedes it only as the active external deployment direction. Protected
+Terraform state, immutable Artifact Registry, environment-specific WIF, protected GitHub
+environments, and the budget were recorded as provisioned by M11 evidence. Whether any of them
+remain is an M14 read-only audit question. The earlier private staging
 managed-state foundation was drift-free before teardown. Its digest-pinned non-HTTP Cloud Run jobs
 successfully executed migration, synthetic preparation, and retention/cleanup before the partial
 teardown removed them. Recovered-target verification and complete backup/PITR qualification remain
@@ -486,48 +495,38 @@ The separate-state frontend/backend workload and migration-first lifecycle were 
 verified before a reviewed teardown, then recreated for shared-knowledge qualification. Read-only
 reconciliation on 2026-11-12 found the `db-g1-small` Cloud SQL instance `RUNNABLE`, both services
 `Ready`, internal/load-balancer ingress, disabled default Cloud Run URLs, and no anonymous IAM. The
-repository-defined load balancer/IAP edge and its reviewed cutover procedure are live-qualified:
+repository-defined load balancer/IAP edge and its reviewed cutover procedure were live-qualified:
 the owner-only IAP policy, OAuth client, managed certificate, DNS record, exact base-path routing,
 and direct-origin denial have revision-scoped evidence. The assembled owner browser/API/SSE product
 journey passed for merged revision `e66751dc36ed1cd342b0480248ce772c64896834`, including the
 critical deployed experiences, final identity/boundary readback, accessibility checks, and cleanup.
 That evidence first qualified the owner-only `credential_free` private-demo MVP. The separate
-owner-approved live-provider contract uses reversible Terraform and Secret Manager operator paths.
+owner-approved live-provider contract used reversible Terraform and Secret Manager operator paths.
 Its merged-main run for revision `9f9c9c88b15139ebb19ed93dd76f8510ea5f9b20` subsequently qualified
 OpenAI measured usage, Massive provenance, Tavily attribution, readiness, owner-only IAP, and
 direct-origin denial without retaining provider payloads or prompts.
-The selected region is `us-west1`. The current billable staging runtime is active and disposable. Its VPC,
-private-service allocated range, and Service Networking connection remain the approved
-reproducibility foundation; a reviewed teardown intentionally discards application state. The
-runtime carries no MVP backup/PITR/RPO/RTO guarantee.
-It owns separate application, checkpoint, and provider-cache persistence boundaries. Local
-development remains SQLite, deployed response caching is disabled, and managed Redis is not part of
-the initial topology. Same-project staging uses separate state, identities, secrets, database roles,
-and synthetic data, with ephemeral restore infrastructure. The selected Qdrant Managed Cloud Free
-cluster is a documented private-demo exception in `us-central1`; it contains shared knowledge only
-and provides no production SLA. The owner-approved values are versioned in
-`contracts/deployment/managed-state.v1.json`. The adapter, workload destroy/recreate lifecycle, and
-live shared-knowledge release are qualified. The focused runtime-key rotation procedure now
-qualifies a replacement read-only credential, restricts Terraform to a secret-version-only backend
-update, preserves the old version for reviewed rollback, and retires it only after private-origin
-and provider-boundary readback. Its live staging run passed those controls and removed the revoked
-old credential. The private edge uses separate frontend and backend IAP-enabled backend services,
-an external managed HTTPS load balancer, a Google-managed certificate, exact base-path routes, an
-API-only rewrite from `/finance_assistant/api` to FastAPI's `/api` origin contract, an
-HTTP-to-HTTPS redirect, and an owner-only IAP binding. Only the IAP service agent may invoke the
-Cloud Run services. The backend service's generated numeric ID becomes the signed-JWT audience;
-the pre-edge sentinel stays fail-closed until that value is propagated through a reviewed workload
-plan. The OAuth client secret is entered directly into the regional Secret Manager secret and is
-consumed through Terraform's ephemeral/write-only path; it is never a repository, workflow, state,
-plan, or ordinary variable payload. The live edge and integrated owner-only `credential_free`
-security qualification are complete for the bounded private-demo MVP. The separately approved
-owner-only live-provider posture is also qualified with viewer admission still disabled. The
-deployed design keeps knowledge ingestion and
-activation separate from runtime, denies direct workload bypass, and retains explicitly selected
-credential-free versus entitlement-approved provider modes. Anonymous public access remains outside
-the accepted decision.
+The selected M11 region was `us-west1`; its billable staging runtime was active and disposable at
+the recorded qualification. The owner now reports that the cloud resources and DNS are destroyed,
+subject to M14 read-only verification. The M11 topology used separate application, checkpoint, and
+provider-cache persistence boundaries, kept deployed response caching disabled, and used a Qdrant
+Managed Cloud Free cluster in `us-central1` for shared knowledge only. Its approved values remain
+versioned in `contracts/deployment/managed-state.v1.json` as historical reproducibility input, not
+current resource inventory.
 
-The demo runtime is intentionally on demand. Reviewed Terraform must be able to create the empty
+M11 evidence qualified the adapter, workload destroy/recreate lifecycle, shared-knowledge release,
+and focused runtime-key rotation. The private edge used separate frontend and backend IAP-enabled
+backend services, an external managed HTTPS load balancer, a Google-managed certificate, exact
+base-path routes, an API-only rewrite from `/finance_assistant/api` to FastAPI's `/api` origin
+contract, an HTTP-to-HTTPS redirect, and an owner-only IAP binding. Only the IAP service agent could
+invoke the Cloud Run services. The backend service's generated numeric ID was the signed-JWT
+audience; the pre-edge sentinel remained fail-closed until that value was propagated. The OAuth
+client secret entered Secret Manager through Terraform's ephemeral/write-only path and was never a
+repository, workflow, state, plan, or ordinary variable payload. The owner-only
+`credential_free` and separate live-provider qualification results remain valid only for their
+recorded revisions and former deployment; they do not claim a current runtime. Anonymous public
+access remained outside the accepted decision.
+
+The M11 demo runtime was intentionally on demand. Its reviewed Terraform can create the empty
 Cloud SQL store and application/edge resources, run migration and readiness checks, and destroy the
 runtime after an explicit data-loss acknowledgement. Protected Terraform state, immutable images,
 short-lived delivery identity, non-secret reproducibility configuration, and private networking may
@@ -547,7 +546,7 @@ range, and Service Networking connection and an independent Cloud SQL inventory 
 residue fails closed. That acceptance path executed against the live staging teardown; its
 invalid empty-inventory filter and confusing expected-residue messaging are corrected. Schema/grant
 initialization and the browser-facing workload were also exercised before teardown and again during
-the current recreation.
+the final recorded recreation.
 
 Repository-side delivery controls are versioned in
 `contracts/deployment/delivery-policy.v1.json`. Pull requests and main-branch changes are configured
@@ -555,7 +554,7 @@ to run locked backend/frontend checks plus security scanning; main-branch image 
 configured to use Git-revision tags and build-provenance attestations. The deployable backend and
 frontend images use digest-pinned base
 images and non-root runtime identities. GCP authentication is limited to a manual,
-protected-environment, read-only Workload Identity Federation smoke. Slice 5 has provisioned the
+protected-environment, read-only Workload Identity Federation smoke. M11 Slice 5 provisioned the
 environment-specific trust, service accounts, environment variables, and reviewer gates. The trust
 uses GitHub's immutable `OWNER@OWNER-ID/REPO@REPO-ID` subject form in addition to independent
 repository-ID, owner-ID, branch, and environment checks. The initial staging smoke failed closed on
@@ -564,10 +563,10 @@ both the staging retry and production smoke passed short-lived exchange and read
 No automated cloud deployment is enabled by this contract, and repository files contain neither a
 service-account key nor another credential payload.
 
-The managed-state operator jobs connect from Cloud Run through Direct VPC egress to Cloud SQL's
-private address. A digest-pinned Cloud SQL Auth Proxy sidecar performs automatic IAM database
-authentication; the application container uses a loopback, passwordless DSN and does not require a
-database secret. All containers in each job resolve from the approved `us-west1` Artifact Registry;
+The M11 managed-state operator jobs connected from Cloud Run through Direct VPC egress to Cloud
+SQL's private address. A digest-pinned Cloud SQL Auth Proxy sidecar performed automatic IAM database
+authentication; the application container used a loopback, passwordless DSN and did not require a
+database secret. All containers in each job resolved from the approved `us-west1` Artifact Registry;
 source manifests from GHCR/GCR are mirrored without changing their reviewed digests because Cloud
 Run rejects mixed registry hosts in one multi-container job. Runtime, migration, and retention retain separate service-account/database-user
 identities. Temporary owner IAM database elevation may be used only to install the reviewed base
@@ -586,19 +585,19 @@ drift-free final Terraform plan, and a secret-free result artifact. These are ex
 not MVP gates or operational claims. If post-MVP recovery qualification resumes, the RTO measurement is conservative:
 it spans the start of backup restore through sequential validation of both temporary targets.
 
-The Qdrant runtime key and offline release key use separate standard Secret Manager resources whose
-user-managed replication has a single `us-west1` replica. Cloud Run can access only the runtime
-secret and injects a positive numeric version; `latest` is rejected. The release key is never
-injected into an application workload. Terraform owns only metadata and least-privilege runtime
-accessor IAM, never a payload or version. The secrets are part of the disposable runtime and must be
-re-entered directly in Secret Manager after clean recreation. The versioned knowledge-release
+The M11 Qdrant runtime key and offline release key used separate standard Secret Manager resources
+with one `us-west1` replica. Cloud Run could access only a positive numeric runtime-secret version;
+`latest` was rejected, and the release key was never injected into an application workload.
+Terraform owned only metadata and least-privilege runtime accessor IAM, never a payload or version.
+The secrets were part of the disposable runtime and required direct re-entry after clean recreation.
+The versioned knowledge-release
 contract transfers the current and rollback Finance/Tax collections by temporary snapshots,
 revalidates manifests, point counts, indexes, models, and fixed qrels, proves alias rollback and
 restoration, requires runtime writes to fail, and requires release-key revocation. Revision
 `a737f8e9e935f8afc05e16fc7148e3a185b32086` passed that live release: four snapshots and both fixed
 qrel suites qualified, runtime mutation returned HTTP 403, current aliases were restored after
 rollback, and the revoked release key plus Secret Manager version were removed. The Cloud SQL jobs
-continue to use passwordless IAM authentication and no DSN secrets. Neither secret pattern
+used passwordless IAM authentication and no DSN secrets. Neither secret pattern
 authorizes a live provider or broadens provider rights.
 
 Web-process startup verifies the application and checkpoint schemas without applying DDL. It also
@@ -609,3 +608,79 @@ silently fail work owned by another instance. Scheduled retention evaluates appl
 provider expiry against one observed timestamp, removes expired Session cascades and checkpoint
 threads, and is safe to rerun. These adapter guarantees do not constitute Cloud SQL backup/PITR or
 regional-disaster-recovery evidence.
+
+## 15. App Platform adoption topology
+
+M12 adopts App Platform staging for one `finance-assistant` Registered Application at
+`/finance_assistant`. This section is an accepted design and not an implementation or operational
+claim. No project, workload, registration, DNS record, or platform generation is created by this
+documentation change.
+
+### 15.1 Ownership and attachment routing
+
+Finance provisions a new Finance-owned project and retains Terraform state, images, service
+accounts, scaling, probes, secrets, Cloud SQL, Qdrant, provider configuration, data lifecycle,
+deployment, rollback, and destruction. App Platform owns the Shared VPC host and project
+connection, shared OAuth and Platform Sessions, Platform Member admission, shared edge and
+DNS/TLS, assertion signing and JWKS, target validation, routing metadata, Registration
+Generations, and Platform State. Neither side imports or mutates the other's state.
+
+One complete desired attachment set contains:
+
+| Attachment | Target | Mount | Forwarding behavior |
+|---|---|---|---|
+| Root `web` | Finance-owned `finance-frontend` Cloud Run service | `/` | Preserve the path below the application route |
+| Additional `api` | Finance-owned `finance-backend` Cloud Run service | `/api` | Strip the application prefix before forwarding to the existing `/api` origin contract |
+
+The Shared Edge selects the longest matching mount. App Platform validates both target postures and
+activates or restores them as one immutable generation. If either target is absent, stale,
+incorrectly owned, publicly invokable, on the wrong network/audience/stage, or otherwise invalid,
+neither activates. The frontend must therefore be a verifying runtime, not static Nginx alone.
+
+### 15.2 Identity and authorization flow
+
+The staging application is `restricted`, requires Identity Delivery, and is unlisted. App Platform
+authenticates a Platform Member, owns the Platform Session, strips visitor-controlled identity
+input, and sends a short-lived ES256 Verified Identity Context in
+`X-Comfforts-Verified-Identity`. Both `web` and `api` independently verify the exact issuer,
+application audience, contract version, subject, signature, key identifier, issued/expiry times,
+and clock bounds. JWKS is cached for at most 15 minutes; an unknown key causes one refresh and any
+unavailable or stale verification material fails closed.
+
+Finance derives the Application Principal from the verified platform issuer and subject. Platform
+Membership is coarse admission only; Finance remains authoritative for Principal status,
+owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
+Email is optional display metadata, never identity or authority. An empty Principal table permits
+one explicit atomic owner bootstrap and disables that path after readback. Later subjects are
+denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
+Session; Finance Session archive and deletion remain separate application operations.
+
+### 15.3 Handoff and lifecycle
+
+Finance consumes one application-scoped Platform Integration Bundle v3. Only after exact
+Terraform/provider readback validates both targets does Finance emit Application Handoff Request
+v1 containing the complete `web` and `api` set. Finance does not compile or edit the platform-owned
+Application Attachment Bundle v3 or Registration Intent v3. App Platform compiles those documents,
+requires equal unique attachment identifiers, canonicalizes the set, and projects it atomically
+into one Version 2 Registration Generation.
+
+Target destruction fails before Terraform initialization or mutation unless Finance receives
+current detachment evidence bound to the environment, application, generation, integration-bundle
+digest, and both resource references. Missing, active, stale, partial, or mismatched evidence is a
+hard refusal. Finance never reads Platform State as a substitute.
+
+### 15.4 Qualification and environment progression
+
+Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
+adapters, policies, identity verification, and lifecycle guards without registering Finance. A
+Finance Candidate deployment then creates the exact frozen revision and both unregistered targets
+in the new project. Candidate Source Qualification temporarily registers that revision through App
+Platform staging and exercises real shared-edge identity, routing, network, IAM, product, failure,
+rollback, and restoration behavior. After merge, Accepted Source Qualification reconciles the
+accepted revision to staging and repeats the entire gate. Candidate evidence does not qualify the
+Accepted Source.
+
+M13 separately gates greenfield production activation; staging evidence never qualifies production
+or authorizes production DNS. M14 separately begins with a read-only audit of former-project
+residue and permits deletion only from an exact owner-approved manifest. Neither M12 nor M13
+authorizes cleanup.

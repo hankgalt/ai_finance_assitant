@@ -1,8 +1,8 @@
 # Apps Platform update review — 2026-11-28
 
-Status: **primary-source findings for the proposed, inactive Finance M12 / PR-018 / ADR-031 /
-EVAL-21 planning slice; no Finance authority, implementation, registration, cloud operation, or
-cleanup is authorized by this review**
+Status: **Supporting primary-source findings that informed PR-018, ADR-031 through ADR-033, M12
+through M14, and EVAL-21; this review authorizes no implementation, registration, cloud operation,
+or cleanup**
 
 ## Baseline and method
 

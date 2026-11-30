@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.3 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 4.4 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 ## 1. Delivery rules
 
@@ -20,8 +20,8 @@ Every completed milestone plan's consolidated delivery record must include:
 Milestones sequence delivery; they no longer define repository ownership. New implementation,
 Terraform, workflow, contract, fixture, test, and evidence paths use the product capability or
 release/quality owner defined by [the repository layout](repository_layout.md). Milestone identifiers
-belong only in this index, the sequenced milestone plans, and historical evidence. Do not create `m10`, `m11`, or
-equivalent milestone-owned implementation directories.
+belong only in this index, the sequenced milestone plans, and historical evidence. Do not create
+`m10`, `m11`, `m12`, `m13`, `m14`, or equivalent milestone-owned implementation directories.
 
 Cash flow remains a planned enhancement: M2 reserves and tests its interface shape, and post-release M10 implements provider-independent CSV/JSON bank and credit-card imports. The initial release prioritizes investment portfolios and complete behavior for all six agents.
 
@@ -67,6 +67,9 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 013 | M9.1 | [Product-oriented repository layout maintenance](plans/012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | [Provider-independent bank and credit-card cash-flow import](plans/014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | [IAP-protected GCP private multi-user deployment](plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
+| 016 | M12 | [App Platform staging adoption](plans/016_M12_app_platform_staging_adoption.md) |
+| 017 | M13 | [App Platform production activation](plans/017_M13_app_platform_production_activation.md) |
+| 018 | M14 | [Former-project residual audit and authorized cleanup](plans/018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## 3. Dependency sequence
 
@@ -80,6 +83,9 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-033 authority → M12, independent of M10
+M12 → M13
+M12 → M14, independent of M13
 ~~~
 
 M1, M2, and provider-contract portions of M3 can proceed in parallel after M0 when staffing allows. M7 renders generic persisted RunEvents first. M6.1 later emits response-cache activity through that existing tool-event contract, and M8 independently qualifies both features for release. Evaluation fixtures begin with their owning milestone and are consolidated in M8. No milestone waits until M8 to add its critical tests. M9.1 changes repository ownership after the release without changing product behavior. M10 is a post-release planned enhancement; its provider-independent import path remains useful even if no live banking provider is ever approved.
@@ -87,6 +93,11 @@ M11 is a separate private-demo deployment track rooted in the M9.1 product-orien
 be delivered before or in parallel with M10. Security and isolation tests arrive with their owning
 M11 slice rather than being deferred to final qualification. Production-hardening depth beyond the
 corrected MVP remains explicitly deferred and separately gated.
+M12 replaces M11's unavailable IAP edge only as the active external deployment direction; it does
+not rewrite M11's historical qualification. M12 first qualifies staging App Platform adoption,
+M13 separately qualifies production activation, and M14 separately audits former-project residue.
+M13 and M14 may proceed independently after M12 unless the audit finds an explicit security,
+ownership, billing, or DNS conflict.
 
 ## 4. Mapping from the previous milestone plan
 
@@ -105,6 +116,7 @@ corrected MVP remains explicitly deferred and separately gated.
 | Old M9: documentation and demo | New M9 | Preserved and broadened into product release packaging |
 | Previously unsequenced PR-016 cash-flow implementation | New M10 | Adds a provider-independent JSON/CSV path after the initial/coursework release while preserving the M2 domain seam |
 | Previously unsequenced private multi-user GCP deployment | New M11 | Adds IAP identity, per-Principal authorization, managed infrastructure, deployed knowledge, CI/CD, and private-demo release qualification without depending on or reorganizing around M10 |
+| Previously inactive App Platform migration review | New M12, M13, and M14 | Separates staging adoption, production activation, and former-project cleanup; retains Finance ownership of workloads and Application State while adopting platform routing, identity delivery, and registration lifecycle |
 | Old M10: optional hybrid retrieval or voice | New M1 evaluation and future backlog | Hybrid retrieval is evaluated as a retrieval strategy, not bonus theater; voice remains out of initial scope |
 
 ## 5. Release sequencing and stop conditions
@@ -116,7 +128,8 @@ MCP under the stricter preserved rubric interpretation. Its acceptance baseline 
 are historical M9 evidence, not current work gates. M10 is the independent post-release cash-flow
 implementation and does not require a banking-data provider. M11 is the independent post-release
 private multi-user deployment track whose immediate release is the corrected owner-operated demo
-MVP; production-hardening depth remains later work. Neither M10 nor M11 delays the other;
-anonymous public availability remains out of scope unless separately approved.
+MVP and is now historical deployment truth. M12 is the current App Platform staging-adoption track;
+M13 and M14 are its separately gated production and cleanup successors. M10 remains independent
+of M11–M14. Anonymous public availability remains out of scope unless separately approved.
 
 Stop a milestone when a critical dependency, source-use right, data-integrity policy, security decision, or external authority is missing. Record the blocker rather than substituting invented data, bypassing a gate, or weakening the requirement. Near-complete work is not milestone completion.

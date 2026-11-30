@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.2 | Status: Product baseline plus qualified M11 credential-free MVP and owner-only live-provider posture | 2026-11-29
+Version 2.3 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-11-29
 
 ## 1. Evaluation principles
 
@@ -46,6 +46,13 @@ Maintain reviewable datasets with stable case IDs:
   audience, secret-manager-only OAuth handling, edge-before-DNS ordering, and an edge-only reviewed
   teardown. Live evidence must additionally show certificate readiness, anonymous and direct-origin
   denial, owner authentication, unmatched-path denial, and a drift-free applied configuration.
+- App Platform identity: signed assertion/JWKS fixtures for both attachments, issuer/audience/time/
+  algorithm/key failures, unknown-key refresh, stale/unavailable JWKS, stripped visitor headers,
+  single-use owner bootstrap, disabled and unknown identities, and Finance authorization matrices;
+- application adoption: Version 3 bundle/request fixtures, canonical complete attachment sets,
+  mismatched identifiers, fake target readback, atomic activation/refusal, longest-mount routing,
+  lifecycle guards, whole-generation rollback/restoration, and revision-scoped Candidate and
+  Accepted Source manifests.
 
 Dataset size targets can grow after difficulty and independence review. Do not inflate corpus or test counts with paraphrases that exercise the same behavior.
 
@@ -75,6 +82,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact-revision Candidate and Accepted Source staging qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; critical product journeys, rollback/restoration, and destruction refusal pass; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -109,6 +117,49 @@ configuration and readiness readback, owner-only IAP, direct-origin denial, meas
 Massive provenance, and Tavily attribution. The evidence contains no credential, prompt, provider
 response, application value, or browser authentication state. This result does not qualify viewer
 access, broader provider rights, or the production-hardening horizon.
+
+### EVAL-21 App Platform adoption gate
+
+EVAL-21 has three cumulative layers. Compatibility Qualification is credential-free and does not
+register Finance. Candidate Source Qualification runs only against one frozen integration revision
+temporarily registered through App Platform staging. Accepted Source Qualification repeats the
+entire joint gate after that revision is accepted and reconciled as staging. A tracked source,
+contract, target, image, platform generation, or material configuration change invalidates the
+affected evidence.
+
+The gate contains these required groups:
+
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-033, exact selected Finance and App
+   Platform revisions, Version 3 schema digests, integration bundle, request, and Version 2
+   generation projection are mutually consistent and secret-free.
+2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
+   canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
+   longest-mount routing, and invalid/stale/public target refusal pass.
+3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
+   assertion/JWKS contract, strip visitor input, fail closed, complete one owner bootstrap, reread
+   the retained Principal, and deny unknown, disabled, malformed, expired, wrong-issuer/audience,
+   and unauthorized resource cases.
+4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
+   VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
+   database path, service identities, and readiness match the reviewed plans and readback; direct
+   origin remains denied.
+5. **EVAL-21-05 — Product parity:** browser navigation, REST, SSE, uploads, Assistant, Portfolio,
+   Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
+   the registered base path without weakening existing product gates.
+6. **EVAL-21-06 — Knowledge, providers, privacy, and rights:** fresh ready Finance/Tax collections,
+   exact provenance, credential-free provider posture, log/trace redaction, secret exclusion, and
+   data cleanup pass; later live-provider rights remain unclaimed.
+7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** complete-generation failure isolation,
+   rollback and restoration pass; application suspension is distinct from target destruction; and
+   active, missing, stale, partial, or mismatched detachment evidence refuses before mutation.
+8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
+   environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
+   failures, warnings, skips, limitations, and cleanup. Candidate results are never labeled
+   Accepted Source, production, or former-project cleanup evidence.
+
+M13 extends these groups with separately selected production state, hardening, DNS/TLS publication,
+and production rollback gates. M14 begins with a read-only residual inventory and uses a separately
+approved exact deletion manifest; EVAL-21 staging success authorizes neither operation.
 
 ## 4. Retrieval evaluation and collection activation
 
@@ -198,7 +249,13 @@ Coverage is reported by backend/frontend suite and risk-critical module where po
 
 ## 10. Reports, regression, and release decision
 
-Continuous integration runs formatting, linting, type checks, unit/contract/integration tests with deterministic adapters, fast retrieval checks, and core frontend journeys. Scheduled/manual M8 evaluation runs the full datasets and produces machine-readable and human-readable reports, coverage, environment/configuration manifests, and failure samples. M11 adds capability-owned GitHub workflows for supply-chain and Terraform checks, staging/deployment qualification, and approval-gated promotion; the workflows and their evidence are not owned by a milestone directory.
+Continuous integration runs formatting, linting, type checks, unit/contract/integration tests with
+deterministic adapters, fast retrieval checks, and core frontend journeys. Scheduled/manual M8
+evaluation runs the full datasets and produces machine-readable and human-readable reports,
+coverage, environment/configuration manifests, and failure samples. M11 added capability-owned
+GitHub workflows for supply-chain and Terraform checks, staging/deployment qualification, and
+approval-gated promotion. M12 extends capability-owned contracts and evidence for Compatibility,
+Candidate, and Accepted Source qualification; workflows and evidence are not milestone-owned paths.
 
 Block release for any open critical defect involving:
 
@@ -214,12 +271,16 @@ Block release for any open critical defect involving:
 - an untested or failed deployed schema migration, empty-store recreation, or active-collection
   readiness check. Backup/restore and full infrastructure/application/collection rollback remain
   blocking only for a later production-readiness claim, not for the disposable private-demo MVP;
-- provider data displayed outside the recorded account rights or Principal entitlement.
+- provider data displayed outside the recorded account rights or Principal entitlement;
+- a partial App Platform attachment generation, invalid Platform Identity acceptance, public or
+  direct-origin target, unqualified target posture, or target destruction without current complete
+  detachment evidence;
 
 Noncritical threshold exceptions require a named owner, impact, mitigation, approval, and expiry.
 M8 produced the initial product release recommendation; M9 separately completed the coursework
-acceptance and packaging audit. M11 requires a new private multi-user deployment recommendation
-and cannot inherit the local release decision.
+acceptance and packaging audit. M11's qualified result remains historical. M12 requires a new
+Accepted Source staging recommendation and cannot inherit local, M11, Compatibility, or Candidate
+results; M13 and M14 require their own environment- and operation-specific decisions.
 
 ## 11. Evaluation risks
 

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Product requirements specification
 
-Version 1.11 | Status: Product baseline plus independent M10 and qualified owner-only private-demo M11 capability | 2026-11-29
+Version 1.12 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-11-29
 
 ## 1. Mission and product posture
 
@@ -17,7 +17,16 @@ acceptance or repository work.
 
 Primary users are individuals learning financial concepts, beginner-to-intermediate investors reviewing self-entered portfolios, and people exploring savings or investment goal scenarios. The product should explain terminology and uncertainty without assuming professional expertise.
 
-The **initial release** includes all six agents, persistent knowledge retrieval, portfolio analysis, goal projections, market and news integrations, the React application, FastAPI integration, and the Agent Execution Inspector. It is delivered as a **private demonstration release**: engineered with production-oriented boundaries and evidence, but operated only in a controlled local or private environment for the owner and approved viewers. It is not a public launch. Personal cash flow is a **planned enhancement** with a stable interface designed during the initial release but no required end-user implementation. M11 separately delivers an IAP-protected **private multi-user deployment** MVP at an internet-routable URL. Its immediate objective is owner-operated deployed feature parity for demonstrations, with strong identity and per-Principal authorization; it is neither an anonymous public launch nor a claim of production readiness. M10 and M11 are independent post-release tracks.
+The **initial release** includes all six agents, persistent knowledge retrieval, portfolio analysis,
+goal projections, market and news integrations, the React application, FastAPI integration, and the
+Agent Execution Inspector. It is delivered as a **private demonstration release**: engineered with
+production-oriented boundaries and evidence, but operated only in a controlled local or private
+environment for the owner and approved viewers. It is not a public launch. Personal cash flow is a
+**planned enhancement** with a stable interface designed during the initial release but no required
+end-user implementation. M11 records the completed qualification of the former IAP-protected
+**private multi-user deployment** MVP; that edge is no longer the active deployment direction. M12
+adopts App Platform staging, M13 separately gates production activation, and M14 separately gates
+former-project cleanup. M10 remains independent of those deployment tracks.
 
 ## 3. Product functional requirements
 
@@ -39,7 +48,8 @@ The **initial release** includes all six agents, persistent knowledge retrieval,
 | PR-014 | Initial | Provide sample datasets, reproducible local development, product documentation, evaluation artifacts, and private-demo release instructions | A clean-environment verification record identifies exact commands, versions, results, limitations, provider mode, and a quota-safe demonstration path |
 | PR-015 | Completed M9 release | Expose approved read-only capabilities through MCP using the same validation and deterministic modules as the web application | Protocol and external-client tests demonstrate no bypass of authorization, validation, or provenance |
 | PR-016 | Planned enhancement | Add personal cash flow analysis from user-controlled, versioned JSON or CSV bank and credit-card imports as a deterministic domain module available to authorized agents, not as a seventh LLM agent | Equivalent JSON/CSV inputs produce reproducible normalized transactions, reconciliation, summaries, and authorized goal context without requiring a financial-data provider or changing existing agent identities |
-| PR-017 | Private deployment MVP | Deploy the existing product at `https://apps.comfforts.com/finance_assistant` behind Google IAP for the owner and later approved Google accounts, with per-Principal isolation, managed protected state, offline-promoted RAG collections, reproducible Terraform, short-lived CI/CD identity, and an explicit on-demand create/destroy lifecycle | The owner can use the deployed application with local feature parity; IAP bypass, direct workload access, and cross-Principal access fail; the base path, clean empty-store creation, schema migration, Qdrant readiness, provider gates, and reviewed destroy/recreate path are evidenced. Backup/PITR, HA, disaster recovery, load/soak, SLO/alert rehearsal, and production-readiness claims are deferred |
+| PR-017 | Completed M11 private deployment MVP | Deploy the existing product at `https://apps.comfforts.com/finance_assistant` behind Google IAP for the owner and later approved Google accounts, with per-Principal isolation, managed protected state, offline-promoted RAG collections, reproducible Terraform, short-lived CI/CD identity, and an explicit on-demand create/destroy lifecycle | Historical M11 evidence records owner feature parity, denied IAP and direct-origin bypass, isolation, base-path behavior, empty-store creation, schema migration, Qdrant readiness, provider gates, and reviewed destroy/recreate behavior. It does not establish a currently serving edge or production readiness |
+| PR-018 | App Platform adoption | Adopt Finance Assistant through App Platform as one restricted, unlisted application with required Identity Delivery and one atomic attachment set: Finance-owned `web` at `/` and `api` at `/api`. App Platform owns shared edge, Platform Identity, member admission, project connection, and registration lifecycle; Finance owns workloads, Application State, Principal authorization, deployment, rollback, and destruction | Credential-free compatibility passes first; the exact Candidate and then Accepted Source pass joint EVAL-21 staging qualification with both attachments, independent identity verification, owner bootstrap, longest-mount routing, direct-origin denial, product parity, complete-generation rollback/restoration, and active-registration destruction refusal. Production activation and former-project cleanup remain separate M13 and M14 gates |
 
 ## 4. Six-agent product contract
 
@@ -191,7 +201,8 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 | PR-015 | ADR-010; historical M9 coursework baseline | M9 | MCP protocol/client and completed coursework evidence |
 | PR-016 | ADR-020/022; design §13 | Interface in M2; provider-independent implementation in M10 | cash-flow import, reconciliation, lifecycle, and summary suites |
 | PR-017 | ADR-019/029/030; design §12/14 | M11, independent of M10 | EVAL-13/18–20 plus identity, private-deployment MVP, and deferred hardening suites |
-| QR-001–QR-015 | ADR-011/012/019/028/030; design §12 | Every milestone, including M6.1 and M11; consolidated M8 for the initial release and M11 qualification for deployment | security, quality, reliability, response-cache, deployment, and benchmark suites |
+| PR-018 | ADR-031/032/033; design §15 | M12 staging, M13 production, M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
+| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
 
 ## 12. Resolved conflicts and open decisions
 
@@ -203,12 +214,19 @@ Resolved architectural conflicts:
 - Goal Planning and Market Analysis remain separate agent responsibilities.
 - Cash flow is a deterministic module and planned enhancement, not a seventh agent.
 - React/FastAPI and the Inspector remain product requirements even though the rubric names Streamlit.
+- Platform Membership is coarse route admission, not a Finance Principal, role, Feature
+  Entitlement, provider right, or resource grant.
+- App Platform adoption is greenfield Finance Application State; former Principals, product data,
+  IAP edge resources, DNS, and Terraform ownership are not migration inputs.
 
 Open decisions that require implementation research or owner approval:
 
-- viewer admission, broader live-provider entitlements, authenticated public-member access, and the
-  post-MVP backup/PITR, HA, disaster recovery, load/soak, SLO/alert rehearsal, and
-  broader-availability posture beyond accepted ADR-030's owner-only `credential_free` MVP;
+- M12 destination project and billing inputs, private-connectivity validation, fresh Qdrant
+  destination, exact platform contract and qualification digests, minimum predecessor retention,
+  and least-data detachment evidence;
+- later Finance Principal admission, broader live-provider entitlements, authenticated public-member
+  access, and the post-MVP backup/PITR, HA, disaster recovery, load/soak, SLO/alert rehearsal, and
+  broader-availability posture;
 - authoritative market and news providers, licensing, entitlements, cache terms, and fallback ordering;
 - Qdrant hosting mode, embedding and sparse models, distance metric, chunk policy, and relevance thresholds, chosen through M1 evaluation;
 - production FX-provider/conversion behavior and any future short-position model beyond the conservative ADR-021 initial policy;

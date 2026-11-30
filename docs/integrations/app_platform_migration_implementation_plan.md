@@ -1,31 +1,37 @@
 # App Platform migration implementation plan
 
-Status: **Proposed Finance-owned post-M11 plan — inactive; no implementation, cleanup, project
-creation, registration, or external operation is authorized**
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-033,
+M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
 
 ## 1. Purpose, authority, and changed assumptions
 
-This plan reviews the inactive Finance migration packet against current Finance authority, the
-current canonical App Platform, and the owner's 2026-11-27 and 2026-11-28 direction. It recommends
-a staged Finance Assistant Application Adoption, but it does not amend a requirement, accept an
-ADR, select Finance in platform authority, or authorize a cloud operation.
+This review reconciled the Finance migration packet with the then-current Finance and App Platform
+baselines and the owner's 2026-11-27 and 2026-11-28 direction. Its analysis informed the adopted
+Finance authority, but this file no longer owns implementation sequencing or acceptance. Use
+[M12](../plans/016_M12_app_platform_staging_adoption.md) for staging adoption,
+[M13](../plans/017_M13_app_platform_production_activation.md) for production activation, and
+[M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md) for former-project audit and
+separately authorized cleanup. No cloud operation is authorized by this review.
 
 The governing Finance source baseline is revision
 `697257933b46db121b05dcd9df29a396fb6d0249`. Existing `PR-017`, `ADR-030`, `M11`, `EVAL-19`, and
-`EVAL-20` remain historical truth for the formerly qualified IAP deployment. The proposed adoption
-authority is:
+`EVAL-20` remain historical truth for the formerly qualified IAP deployment. The subsequently
+adopted authority is:
 
 - `PR-018` — Finance Assistant Application Adoption;
-- `ADR-031` — App Platform identity, multi-attachment, project, ownership, and lifecycle decision;
-- `M12` — new-project staging adoption, qualification, production activation, and old-project
-  cleanup; and
+- `ADR-031` — App Platform shared edge and complete attachment set;
+- `ADR-032` — Platform Identity authentication and Finance authorization;
+- `ADR-033` — greenfield Finance Application State;
+- `M12` — new-project staging adoption and qualification;
+- `M13` — separately qualified production activation;
+- `M14` — former-project residual audit and separately authorized cleanup; and
 - `EVAL-21` — App Platform adoption and migration gate.
 
-Those identifiers are reservations for an owner-reviewed authority change, not adopted identifiers.
 Existing `QR-001` through `QR-015` continue to apply. Completed M11 delivery reports and evidence
-remain immutable historical evidence and must not be rewritten as current deployment evidence.
+remain immutable historical evidence and must not be rewritten as current deployment evidence. Any
+later conflict or stale identifier in this review is resolved by the adopted documents above.
 
 The current platform documentation review is pinned to
 [`b408bdfbc496de9d992c75b1e3f983748b7d573f`](https://github.com/comfforts/apps-platform/tree/b408bdfbc496de9d992c75b1e3f983748b7d573f)

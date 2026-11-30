@@ -28,8 +28,9 @@ The Finance-side
 [`app_platform_migration_handoff.md`](app_platform_migration_handoff.md),
 [`app_platform_migration_assets.md`](app_platform_migration_assets.md), and
 [`app_platform_migration_starting_prompt.md`](app_platform_migration_starting_prompt.md) were read
-only to identify adoption questions. They are inactive Finance planning inputs and are not used as
-evidence for a platform claim. In particular, they pin platform revision `22f32da...`, which is
+only to identify adoption questions. They are supporting or historical Finance review inputs and
+are not used as evidence for a platform claim. In particular, they pin platform revision
+`22f32da...`, which is
 older than this review baseline; their proposed field mappings and readiness findings must be
 revalidated rather than carried forward.
 
