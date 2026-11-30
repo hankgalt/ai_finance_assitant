@@ -284,7 +284,10 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert "Status: **In progress — Finance authority adopted" in m12_plan
+    assert (
+        "Status: **In progress — Slice 0 authority is complete and Slice 1 credential-free "
+        "implementation is in progress" in normalized_m12_plan
+    )
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan

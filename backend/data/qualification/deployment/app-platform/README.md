@@ -1,0 +1,15 @@
+# App Platform adoption fixtures
+
+These files are deterministic, credential-free M12 Slice 1 inputs and expected outputs. They test
+Finance Assistant's consumption of the App Platform Version 3 integration bundle, construction of
+one complete Application Handoff Request v1, canonical digest rules, and fail-before-mutation
+detachment guard.
+
+Every project number, service reference, revision, digest binding, and timestamp in this directory
+is synthetic. The fixtures do not describe a selected GCP project, deployed Cloud Run service,
+active Registration Generation, accepted detachment, Candidate Qualification, or Release
+Qualification.
+
+The external App Platform schema digests and Finance-owned detachment schemas are pinned by
+`contracts/deployment/app-platform-compatibility.v1.json`. The Finance-owned adoption and ownership
+boundary is in `contracts/deployment/app-platform-adoption.v1.json`.

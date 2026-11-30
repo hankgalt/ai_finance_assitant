@@ -12,6 +12,7 @@ DEPLOYMENT_ENVIRONMENT ?= staging
 	mcp-stdio m9-check managed-state-migrate managed-state-status managed-state-retention \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-check container-build \
+	app-platform-contracts-check \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
 	live-providers-staging-up live-providers-staging-down
@@ -50,7 +51,10 @@ managed-state-postgres-check: ## Run managed-persistence integration tests again
 	cd backend && AIFA_TEST_POSTGRES_DSN=postgresql://aifa_qualification@127.0.0.1:55432/aifa_qualification uv run pytest -q -m postgres tests/test_managed_persistence.py
 
 delivery-check: ## Verify delivery workflows, release-bundle contracts, and pinned build policy.
-	cd backend && uv run pytest -q tests/test_delivery_workflows.py tests/test_release_bundle.py
+	cd backend && uv run pytest -q tests/test_delivery_workflows.py tests/test_release_bundle.py tests/test_app_platform_handoff.py
+
+app-platform-contracts-check: ## Verify credential-free App Platform handoff and destruction guards.
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py
 
 infrastructure-check: ## Format and validate all Terraform roots and run infrastructure contract tests.
 	terraform fmt -check -recursive infrastructure/terraform

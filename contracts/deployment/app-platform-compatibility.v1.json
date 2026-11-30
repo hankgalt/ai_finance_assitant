@@ -1,0 +1,51 @@
+{
+  "schema_version": "1",
+  "status": "slice_1_credential_free_contract_implementation",
+  "application_id": "finance-assistant",
+  "platform": {
+    "repository": "comfforts/apps-platform",
+    "review_revision": "b408bdfbc496de9d992c75b1e3f983748b7d573f",
+    "qualified_contract_revision": "366c7bfe4a126869a867498acc282da834958ec1",
+    "handoff_family": 3,
+    "registration_generation": 2
+  },
+  "schemas": {
+    "platform_integration_bundle_v3": "sha256:2d7b225688baa2b9be5e5c71bd1cc3340bf6ec7a9e6ec3d2853d1f6d96bbc844",
+    "application_handoff_request_v1": "sha256:5689c0eee50861f11cb61edd3d3b7d81822507f2dbdb3531c2e06af8731c9c2b",
+    "application_attachment_bundle_v3": "sha256:16557c7d67e1174f28a8f11bd0da2e76e938d932cb6ced899cd5f17cf4bc2266",
+    "registration_intent_v3": "sha256:103eb0dd40a371a01a187eef453828d2276d6386c9ebad93b3e3bcaca90ec774",
+    "registration_generation_v2": "sha256:45edc3e97b409e6bf98deefb965a34d41dc2e9bfc98390fc6c23f14b0dbccea0"
+  },
+  "finance_schemas": {
+    "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
+    "destruction_expectation_v1": "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
+  },
+  "finance_inputs": [
+    "platform-integration-bundle.v3",
+    "exact-finance-target-readback"
+  ],
+  "finance_outputs": [
+    "application-handoff-request.v1"
+  ],
+  "platform_outputs_not_generated_by_finance": [
+    "application-attachment-bundle.v3",
+    "registration-intent.v3",
+    "registration-generation.v2"
+  ],
+  "canonical_json": {
+    "encoding": "utf-8",
+    "object_keys": "sorted",
+    "separators": [",", ":"],
+    "non_ascii_escaping": false,
+    "non_finite_numbers": "rejected",
+    "digest": "sha256"
+  },
+  "fixtures": [
+    "backend/data/qualification/deployment/app-platform/platform-integration-bundle.staging.synthetic.v3.json",
+    "backend/data/qualification/deployment/app-platform/handoff-selection.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/application-handoff-request.staging.expected.v1.json",
+    "backend/data/qualification/deployment/app-platform/detachment-evidence.staging.synthetic.v1.json"
+  ],
+  "qualification_claim": "none_credential_free_implementation_only",
+  "external_mutation_authorized": false
+}

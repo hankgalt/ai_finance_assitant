@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:app-platform-detachment-evidence:v1",
+  "title": "Finance Assistant App Platform Detachment Evidence Version 1",
+  "description": "Short-lived least-data readback required before Finance-owned registered targets may be destroyed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "document_kind",
+    "environment",
+    "application_id",
+    "platform_source_revision",
+    "generation",
+    "generation_digest",
+    "integration_bundle_digest",
+    "registration_lifecycle",
+    "routing_active",
+    "readback_complete",
+    "attachments",
+    "observed_at",
+    "expires_at"
+  ],
+  "properties": {
+    "contract_version": {"const": 1},
+    "document_kind": {"const": "finance-detachment-evidence"},
+    "environment": {"enum": ["staging", "production"]},
+    "application_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+    },
+    "platform_source_revision": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "generation_digest": {"$ref": "#/$defs/digest"},
+    "integration_bundle_digest": {"$ref": "#/$defs/digest"},
+    "registration_lifecycle": {"const": "suspended"},
+    "routing_active": {"const": false},
+    "readback_complete": {"const": true},
+    "attachments": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "prefixItems": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attachment_id", "resource_reference"],
+          "properties": {
+            "attachment_id": {"const": "api"},
+            "resource_reference": {"$ref": "#/$defs/resourceReference"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attachment_id", "resource_reference"],
+          "properties": {
+            "attachment_id": {"const": "web"},
+            "resource_reference": {"$ref": "#/$defs/resourceReference"}
+          }
+        }
+      ],
+      "items": false
+    },
+    "observed_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resourceReference": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 324,
+      "pattern": "^urn:comfforts:app-platform:gcp:cloud-run:[1-9][0-9]{5,18}:[a-z][a-z0-9-]{1,61}[a-z0-9]:[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+    }
+  }
+}
