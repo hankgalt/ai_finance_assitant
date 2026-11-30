@@ -1,0 +1,261 @@
+{
+  "schema_version": "1",
+  "audit_id": "former-project-residual-audit-2026-11-30",
+  "observed_at": "2026-11-30T00:48:18Z",
+  "status": "read_only_inventory_complete_cleanup_not_authorized",
+  "authority": {
+    "requirement": "PR-018",
+    "decisions": ["ADR-031", "ADR-033"],
+    "milestone": "M14",
+    "source_revision": "d5d424436dd54005f954fe1e665d48d6f02ae5df"
+  },
+  "operators": {
+    "gcp": "vtalwar.w@comfforts.com",
+    "github": "hankgalt"
+  },
+  "tools": {
+    "gcloud": "594.0.1",
+    "terraform": "1.17.1",
+    "dns": "dig"
+  },
+  "scope": {
+    "project_id": "comfforts-369117",
+    "project_number": "730340912967",
+    "project_lifecycle_state": "ACTIVE",
+    "primary_region": "us-west1",
+    "github_repository": "hankgalt/ai_finance_assitant",
+    "former_hostname": "apps.comfforts.com",
+    "cloud_resources_mutated": false,
+    "github_settings_mutated": false,
+    "secret_payloads_read": false,
+    "terraform_state_values_recorded": false
+  },
+  "project_boundary": {
+    "classification": "shared_non_finance_project",
+    "whole_project_deletion_permitted": false,
+    "rationale": [
+      "Cloud Asset Inventory includes non-Finance billing-export, Maps, storage, Pub/Sub, IAM, and logging resources.",
+      "The only live VPC is the project default network; the former Finance VPC is absent.",
+      "Project services and Google-managed service identities are shared project controls and are not cleanup targets."
+    ]
+  },
+  "terraform_comparison": {
+    "state_values_read": false,
+    "resource_addresses_only": true,
+    "lineages": [
+      {
+        "bucket": "comfforts-369117-aifa-tf-bootstrap",
+        "prefix": "bootstrap",
+        "resource_address_count": 3,
+        "comparison": "The three state buckets exist live and match the three bucket addresses."
+      },
+      {
+        "bucket": "comfforts-369117-aifa-tf-bootstrap",
+        "prefix": "shared",
+        "resource_address_count": 36,
+        "comparison": "Finance repository, budget, IAP secret, delivery identities, Workload Identity Federation, and bucket access remain live. Project-service addresses are excluded from cleanup because the project is shared."
+      },
+      {
+        "bucket": "comfforts-369117-aifa-tf-staging",
+        "prefix": "foundation",
+        "resource_address_count": 4,
+        "comparison": "Stale state: the Finance VPC, subnetwork, private-services address, and Service Networking connection remain in state but are absent live."
+      },
+      {
+        "bucket": "comfforts-369117-aifa-tf-staging",
+        "prefix": "workloads",
+        "resource_address_count": 0,
+        "comparison": "Empty state agrees with the absence of Cloud Run services and workload identities."
+      },
+      {
+        "bucket": "comfforts-369117-aifa-tf-staging",
+        "prefix": "edge",
+        "resource_address_count": 0,
+        "comparison": "Empty state agrees with the absence of load-balancer and serverless NEG resources."
+      }
+    ],
+    "object_version_inventory": {
+      "bootstrap_bucket": {
+        "current_state_objects": 2,
+        "all_version_objects_including_deleted_locks": 73,
+        "all_version_bytes": 836362
+      },
+      "staging_bucket": {
+        "current_state_objects": 3,
+        "all_version_objects_including_deleted_locks": 167,
+        "all_version_bytes": 2487664
+      },
+      "production_bucket": {
+        "current_state_objects": 0
+      },
+      "versioning": true,
+      "soft_delete_seconds": 604800,
+      "live_lock_objects_observed": false
+    }
+  },
+  "classifications": {
+    "safe_to_delete_finance_residue_pending_exact_approval": [
+      {
+        "target_id": "github-former-gcp-variables",
+        "type": "github_environment_variables",
+        "resources": {
+          "staging": [
+            "GCP_BACKEND_IMAGE",
+            "GCP_DEPLOY_SERVICE_ACCOUNT",
+            "GCP_FRONTEND_IMAGE",
+            "GCP_IAP_AUDIENCE",
+            "GCP_IAP_OAUTH_CLIENT_ID",
+            "GCP_IAP_OAUTH_SECRET_VERSION",
+            "GCP_LIVE_PROVIDER_MODE",
+            "GCP_MASSIVE_SECRET_VERSION",
+            "GCP_OPENAI_SECRET_VERSION",
+            "GCP_PROJECT_ID",
+            "GCP_QDRANT_SECRET_VERSION",
+            "GCP_TAVILY_SECRET_VERSION",
+            "GCP_WORKLOAD_IDENTITY_PROVIDER"
+          ],
+          "production": [
+            "GCP_DEPLOY_SERVICE_ACCOUNT",
+            "GCP_PROJECT_ID",
+            "GCP_WORKLOAD_IDENTITY_PROVIDER"
+          ]
+        },
+        "rationale": "The values reference the former project, its deleted workloads, or surviving Finance-only residue. The environments and their protection rules are retained for later migration configuration."
+      },
+      {
+        "target_id": "finance-delivery-identities",
+        "type": "gcp_identity",
+        "resources": [
+          "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github/providers/github",
+          "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github",
+          "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github/providers/github",
+          "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github",
+          "aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com",
+          "aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com"
+        ],
+        "rationale": "Both pools and service accounts are Finance-named, Terraform-owned, repository-bound, and referenced only by the stale Finance GitHub environment variables.",
+        "user_managed_service_account_keys_observed": false
+      },
+      {
+        "target_id": "finance-iap-oauth-client",
+        "type": "iap_oauth_client",
+        "resources": [
+          "projects/730340912967/brands/730340912967/identityAwareProxyClients/730340912967-3mmv7ritucn7uq4e6pd6em4q74d647a3.apps.googleusercontent.com"
+        ],
+        "rationale": "The sole listed IAP client is named Finance Assistant IAP, its load-balancer consumers are absent, and its client ID is referenced only by stale Finance GitHub configuration."
+      },
+      {
+        "target_id": "finance-iap-oauth-secret",
+        "type": "secret_manager_secret",
+        "resources": [
+          "projects/730340912967/secrets/aifa-staging-iap-oauth-client-secret/versions/1"
+        ],
+        "rationale": "The secret is Finance-labelled and its only IAM accessor is the old staging delivery identity.",
+        "payload_read": false,
+        "version_state": "enabled"
+      },
+      {
+        "target_id": "finance-container-repository",
+        "type": "artifact_registry_repository",
+        "resources": [
+          "projects/comfforts-369117/locations/us-west1/repositories/aifa-containers"
+        ],
+        "rationale": "The repository is Finance-labelled and contains only Finance backend, frontend, and dedicated Cloud SQL proxy packages.",
+        "image_digest_count": 19,
+        "reported_size_bytes_approximate": 1533290000
+      },
+      {
+        "target_id": "finance-budget",
+        "type": "billing_budget",
+        "resources": [
+          "billingAccounts/01AE75-65D2E6-A725FE/budgets/b4b6cd85-fdfe-4d5b-8cf2-a03dc6fa4c02"
+        ],
+        "rationale": "The budget display name is Finance Assistant private demo and its filter contains only project 730340912967."
+      },
+      {
+        "target_id": "finance-terraform-state-buckets",
+        "type": "cloud_storage_buckets",
+        "resources": [
+          "gs://comfforts-369117-aifa-tf-bootstrap",
+          "gs://comfforts-369117-aifa-tf-staging",
+          "gs://comfforts-369117-aifa-tf-production"
+        ],
+        "rationale": "All three buckets are Finance-labelled Terraform-state stores. No live locks exist, the workloads and edge states are empty, and the remaining foundation state is stale.",
+        "recovery": "Recursive deletion retains the provider-configured seven-day Cloud Storage soft-delete window. Historical qualification evidence remains committed in Git."
+      }
+    ],
+    "absent": [
+      "Cloud Run services in us-west1",
+      "Cloud Run jobs in us-west1",
+      "Cloud Run domain mappings in us-west1",
+      "Cloud SQL instances project-wide",
+      "Finance VPC, subnet, private-services range, and Finance firewall rules",
+      "Finance forwarding rules, backend services, URL maps, HTTP/HTTPS proxies, SSL certificates, and serverless NEGs",
+      "Finance workload service accounts",
+      "Finance Qdrant, provider, and database Secret Manager resources",
+      "Cloud DNS managed zones in the former project"
+    ],
+    "retained_evidence": [
+      "Committed M11 deployment and qualification evidence under backend/artifacts/release/deployment/",
+      "Git source revisions and recorded image digests",
+      "GitHub staging and production environments and their protection settings"
+    ],
+    "shared_non_finance": [
+      "project comfforts-369117",
+      "default VPC and default project logging resources",
+      "enabled project APIs and Google-managed service identities",
+      "billing export, Maps, storage, Pub/Sub, IAM, and other resources not owned by Finance Assistant"
+    ],
+    "unresolved_excluded_from_cleanup": [
+      {
+        "target": "projects/730340912967/brands/730340912967",
+        "type": "iap_oauth_brand",
+        "reason": "The brand is Finance-titled, but the legacy IAP API exposes no delete operation and the project is shared. Retain pending Google Auth Platform control-plane review."
+      },
+      {
+        "target": "finance-assistant-demo",
+        "type": "external_qdrant_cluster_and_keys",
+        "reason": "Qdrant Cloud is outside GCP and no Qdrant control-plane credential was used during this audit."
+      },
+      {
+        "target": "registrar_control_plane_for_apps.comfforts.com",
+        "type": "external_dns_control_plane",
+        "reason": "Public A, AAAA, and CNAME queries returned NXDOMAIN, but the registrar account was not inspected."
+      }
+    ]
+  },
+  "external_readback": {
+    "dns": {
+      "name": "apps.comfforts.com",
+      "record_types": ["A", "AAAA", "CNAME"],
+      "result": "NXDOMAIN"
+    },
+    "github": {
+      "staging_variable_count": 13,
+      "production_variable_count": 3,
+      "repository_variable_count": 0,
+      "environment_secret_count": 0,
+      "repository_secret_count": 0
+    }
+  },
+  "billing_assessment": {
+    "known_billable_residue": [
+      "Approximately 1.533 GB in Artifact Registry",
+      "Approximately 3.17 MB of versioned Terraform state and lock history before provider soft-delete overhead",
+      "One enabled Secret Manager version"
+    ],
+    "non_billable_or_negligible_controls": [
+      "Workload Identity Federation pools and providers",
+      "service accounts and IAM bindings",
+      "IAP OAuth client",
+      "billing budget"
+    ]
+  },
+  "limitations": [
+    "Cloud Asset Inventory and service-specific APIs are eventually consistent; every destructive target requires immediate pre-action readback.",
+    "The disabled Serverless VPC Access API was not enabled for this audit; Terraform never declared a VPC Access connector and Cloud Asset Inventory returned none for the Finance query.",
+    "No secret payload, Terraform state value, application data, or Qdrant credential was read.",
+    "Hard-coded former-project references remain in repository Terraform workflow and infrastructure sources until the M12 migration changes them; deleting the old backends intentionally makes an accidental old-project deployment fail closed."
+  ],
+  "cleanup_manifest": "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json"
+}

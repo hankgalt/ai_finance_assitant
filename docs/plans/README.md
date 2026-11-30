@@ -20,9 +20,11 @@ Status snapshot: 2026-11-29
   mutation lifecycle guards after the Finance authority gate passes. Destination-project,
   private-connectivity, Qdrant, contract-digest, detachment-evidence, and retention decisions remain
   entry gates for the external Candidate operation.
+- **Parallel work in progress:** M14 has explicit authority for a read-only inventory of former
+  project `comfforts-369117`. No resource deletion is approved until the resulting exact classified
+  manifest receives separate owner approval.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
-  M14 audits and, only with separate exact approval, cleans former-project residue after M12; it
-  does not otherwise wait for or block M13.
+  M14 proceeds independently and does not otherwise wait for or block M12 or M13.
 - **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
   milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
   v1 contract/parser/fixture foundation.
@@ -97,7 +99,7 @@ locations and are linked rather than copied.
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
 | 016 | M12 | In progress — authority adopted; implementation not started | **Current** | App Platform staging adoption. Land the authority gate and resolve entry decisions before Slice 1. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
-| 018 | M14 | Planned — not implemented | After M12; independent of M13 | Audit former-project residue and delete only an exact separately approved manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
+| 018 | M14 | In progress — read-only audit complete; cleanup manifest awaiting owner approval | Parallel; independent of M12 and M13 | Review the exact Finance-only cleanup manifest, acknowledge its data-loss and fail-closed effects, then either approve it unchanged or request revisions. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## Adopted App Platform migration authority
 
