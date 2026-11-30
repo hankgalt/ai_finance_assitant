@@ -1,5 +1,7 @@
 QDRANT_URL ?= http://127.0.0.1:6333
 DEPLOYMENT_ENVIRONMENT ?= staging
+INTEGRATION_BUNDLE ?=
+INTEGRATION_BUNDLE_DIGEST ?=
 
 .PHONY: backend-sync backend-dev backend-check frontend-install frontend-dev frontend-check \
 	qdrant-up qdrant-status qdrant-stop qdrant-check knowledge-finance knowledge-tax \
@@ -10,6 +12,7 @@ DEPLOYMENT_ENVIRONMENT ?= staging
 	observability-stop response-cache-up response-cache-status response-cache-stop \
 	response-cache-check response-cache-calibrate response-cache-benchmark m6-1-check m8-check \
 	mcp-stdio m9-check managed-state-migrate managed-state-status managed-state-retention \
+	bootstrap-owner \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-check container-build \
 	app-platform-contracts-check \
@@ -37,6 +40,11 @@ managed-state-status: ## Report configured managed-state schema compatibility wi
 
 managed-state-retention: ## Apply the configured Session, RunEvent, Portfolio, and cache retention policy.
 	cd backend && uv run python -m ai_finance_assistant.persistence.cli retention
+
+bootstrap-owner: ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
+	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
+	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
+	cd backend && uv run python -m ai_finance_assistant.identity.operator bootstrap-owner --integration-bundle "$(INTEGRATION_BUNDLE)" --expected-bundle-digest "$(INTEGRATION_BUNDLE_DIGEST)"
 
 managed-state-postgres-up: ## Start the disposable loopback PostgreSQL qualification fixture.
 	docker compose --profile managed-state up -d postgres-managed-state

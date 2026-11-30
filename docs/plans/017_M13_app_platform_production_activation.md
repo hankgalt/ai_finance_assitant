@@ -8,7 +8,7 @@ Sequence: `017`
 
 Status: **Planned — not implemented**
 
-Scope: PR-018; QR-001–QR-015; ADR-031 through ADR-033; EVAL-21 production extension
+Scope: PR-018; QR-001–QR-015; ADR-031 through ADR-034; EVAL-21 production extension
 
 ## Outcome
 

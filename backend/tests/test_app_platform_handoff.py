@@ -90,6 +90,14 @@ def test_valid_readbacks_build_one_canonical_finance_handoff_request() -> None:
     )
 
 
+def test_handoff_selection_excludes_post_registration_owner_bootstrap_state() -> None:
+    invalid = _fixture("handoff-selection.staging.synthetic.v1.json")
+    invalid["owner_bootstrap"] = {"bootstrap": "consumed"}
+
+    with pytest.raises(ValueError):
+        HandoffSelection.model_validate(invalid)
+
+
 def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
     bundle_document = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     bundle = _consume_bundle(bundle_document)
@@ -273,6 +281,9 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
         "registration_intent_v3": (
             "sha256:103eb0dd40a371a01a187eef453828d2276d6386c9ebad93b3e3bcaca90ec774"
         ),
+        "verified_identity_context_v2": (
+            "sha256:76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
+        ),
     }
     assert compatibility["finance_schemas"] == {
         "detachment_evidence_v1": (
@@ -283,6 +294,13 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
         ),
     }
     assert compatibility["finance_outputs"] == ["application-handoff-request.v1"]
+    assert compatibility["finance_inputs"] == [
+        "platform-integration-bundle.v3",
+        "exact-finance-target-readback",
+    ]
+    assert compatibility["finance_candidate_qualification_inputs"] == [
+        "exact-owner-bootstrap-readback"
+    ]
     assert compatibility["platform_outputs_not_generated_by_finance"] == [
         "application-attachment-bundle.v3",
         "registration-intent.v3",

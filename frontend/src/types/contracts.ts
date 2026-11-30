@@ -26,10 +26,10 @@ export interface HealthSummary {
 
 export interface PrincipalView {
   principal_id: string;
-  email: string;
+  email: string | null;
   role: "owner" | "viewer";
   status: "active" | "disabled";
-  identity_mode: "loopback_development" | "iap";
+  identity_mode: "loopback_development" | "iap" | "app_platform";
 }
 
 export type EventType =

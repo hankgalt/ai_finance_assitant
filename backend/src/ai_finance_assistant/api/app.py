@@ -14,10 +14,12 @@ from ai_finance_assistant.api.middleware import (
     RequestCorrelationMiddleware,
 )
 from ai_finance_assistant.api.routes.health import router as health_router
+from ai_finance_assistant.api.routes.owner_bootstrap import router as owner_bootstrap_router
 from ai_finance_assistant.api.routes.v1 import router as v1_router
 from ai_finance_assistant.api.services import ApplicationServices
 from ai_finance_assistant.core.config import Settings, get_settings
 from ai_finance_assistant.core.logging import configure_logging
+from ai_finance_assistant.identity.platform import PlatformAssertionVerifier
 from ai_finance_assistant.identity.verification import IAPAssertionVerifier
 from ai_finance_assistant.observability.factory import telemetry_runtime_from_settings
 
@@ -28,6 +30,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     iap_assertion_verifier: IAPAssertionVerifier | None = None,
+    platform_assertion_verifier: PlatformAssertionVerifier | None = None,
 ) -> FastAPI:
     global _httpx_instrumented
     resolved_settings = settings or get_settings()
@@ -40,6 +43,7 @@ def create_app(
             resolved_settings,
             telemetry=telemetry,
             iap_assertion_verifier=iap_assertion_verifier,
+            platform_assertion_verifier=platform_assertion_verifier,
         )
         application.state.services = services
         try:
@@ -79,6 +83,7 @@ def create_app(
         ],
     )
     app.include_router(health_router, prefix="/api")
+    app.include_router(owner_bootstrap_router, prefix="/api")
     app.include_router(v1_router, prefix="/api")
     if telemetry.tracer_provider is not None and telemetry.meter_provider is not None:
         FastAPIInstrumentor.instrument_app(

@@ -201,8 +201,8 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 | PR-015 | ADR-010; historical M9 coursework baseline | M9 | MCP protocol/client and completed coursework evidence |
 | PR-016 | ADR-020/022; design §13 | Interface in M2; provider-independent implementation in M10 | cash-flow import, reconciliation, lifecycle, and summary suites |
 | PR-017 | ADR-019/029/030; design §12/14 | M11, independent of M10 | EVAL-13/18–20 plus identity, private-deployment MVP, and deferred hardening suites |
-| PR-018 | ADR-031/032/033; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
-| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
+| PR-018 | ADR-031/032/033/034; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
+| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033/034; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
 
 ## 12. Resolved conflicts and open decisions
 

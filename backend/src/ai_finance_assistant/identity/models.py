@@ -29,25 +29,41 @@ class PrincipalStatus(StrEnum):
 class VerifiedIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    issuer: str = Field(min_length=1, max_length=256)
+    issuer: str = Field(min_length=1, max_length=512)
     subject: str = Field(min_length=1, max_length=256)
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
 
 
 class ApplicationPrincipal(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     principal_id: Identifier
-    issuer: str = Field(min_length=1, max_length=256)
+    issuer: str = Field(min_length=1, max_length=512)
     subject: str = Field(min_length=1, max_length=256)
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
     role: PrincipalRole
     status: PrincipalStatus
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
 
-IdentityMode = Literal["loopback_development", "iap"]
+class OwnerBootstrapReadback(BaseModel):
+    """Durable, bounded provenance for the one consumed owner bootstrap."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    owner_principal_id: Identifier
+    consumed_at: AwareDatetime
+    bootstrap_method: Literal["app_platform_authenticated_login"]
+    platform_integration_bundle_digest: str = Field(
+        min_length=71,
+        max_length=71,
+        pattern=r"^sha256:[0-9a-f]{64}$",
+    )
+    identity_contract_version: Literal[2]
+
+
+IdentityMode = Literal["loopback_development", "iap", "app_platform"]
 
 
 class PrincipalView(BaseModel):
@@ -56,7 +72,7 @@ class PrincipalView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     principal_id: Identifier
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
     role: PrincipalRole
     status: PrincipalStatus
     identity_mode: IdentityMode

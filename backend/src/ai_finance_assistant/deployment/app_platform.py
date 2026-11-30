@@ -413,10 +413,12 @@ def build_application_handoff_request(
 ) -> ApplicationHandoffRequest:
     """Build one complete canonical Finance handoff request from exact target readbacks.
 
-    Both Finance attachments must be present with their accepted mounts and forwarding modes.
-    Every target is matched to the bundle's application, project, region, network, caller, audience,
+    A consumed, active-owner operator readback must already be part of the validated selection.
+    Both Finance attachments must be present with their accepted mounts and forwarding modes. Every
+    target is matched to the bundle's application, project, region, network, caller, audience,
     stage, readiness, and non-public posture. Invalid or partial input raises ``ValueError`` before
-    a request exists; the function performs no external interaction.
+    a request exists; the function performs no external interaction and does not emit the owner
+    readback to App Platform.
     """
 
     _reject_prohibited_material(selection.model_dump(mode="json"))

@@ -14,7 +14,8 @@
     "application_handoff_request_v1": "sha256:5689c0eee50861f11cb61edd3d3b7d81822507f2dbdb3531c2e06af8731c9c2b",
     "application_attachment_bundle_v3": "sha256:16557c7d67e1174f28a8f11bd0da2e76e938d932cb6ced899cd5f17cf4bc2266",
     "registration_intent_v3": "sha256:103eb0dd40a371a01a187eef453828d2276d6386c9ebad93b3e3bcaca90ec774",
-    "registration_generation_v2": "sha256:45edc3e97b409e6bf98deefb965a34d41dc2e9bfc98390fc6c23f14b0dbccea0"
+    "registration_generation_v2": "sha256:45edc3e97b409e6bf98deefb965a34d41dc2e9bfc98390fc6c23f14b0dbccea0",
+    "verified_identity_context_v2": "sha256:76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
   },
   "finance_schemas": {
     "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
@@ -23,6 +24,9 @@
   "finance_inputs": [
     "platform-integration-bundle.v3",
     "exact-finance-target-readback"
+  ],
+  "finance_candidate_qualification_inputs": [
+    "exact-owner-bootstrap-readback"
   ],
   "finance_outputs": [
     "application-handoff-request.v1"

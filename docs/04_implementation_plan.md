@@ -83,7 +83,7 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
-M9.1 + accepted PR-018/ADR-031–ADR-033 authority → M12, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-034 authority → M12, independent of M10
 M12 → M13 → M14
 ~~~
 
@@ -116,7 +116,7 @@ retained during M12 as supporting planning input, but it is not M14 execution or
 | Previously unsequenced PR-016 cash-flow implementation | New M10 | Adds a provider-independent JSON/CSV path after the initial/coursework release while preserving the M2 domain seam |
 | Previously unsequenced private multi-user GCP deployment | New M11 | Adds IAP identity, per-Principal authorization, managed infrastructure, deployed knowledge, CI/CD, and private-demo release qualification without depending on or reorganizing around M10 |
 | Previously inactive App Platform migration review | New M12, M13, and M14 | Separates staging adoption, production activation, and former-project cleanup; retains Finance ownership of workloads and Application State while adopting platform routing, identity delivery, and registration lifecycle |
-| Old M10: optional hybrid retrieval or voice | New M1 evaluation and future backlog | Hybrid retrieval is evaluated as a retrieval strategy, not bonus theater; voice remains out of initial scope |
+| Old M10: optional hybrid retrieval or voice | New M1 evaluation and [future backlog](06_backlog.md) | Hybrid retrieval is evaluated as a retrieval strategy, not bonus theater; voice remains out of initial scope |
 
 ## 5. Release sequencing and stop conditions
 

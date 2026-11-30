@@ -188,6 +188,38 @@ test("keeps browser session pointers isolated by Application Principal", async (
   );
 });
 
+test("renders App Platform identity without requiring email and uses platform logout", async () => {
+  const platformPrincipalId = "principal-platform-owner";
+  stubFetch((url) =>
+    url.endsWith("/api/v1/identity")
+      ? response({
+          principal_id: platformPrincipalId,
+          email: null,
+          role: "owner",
+          status: "active",
+          identity_mode: "app_platform",
+        })
+      : undefined,
+  );
+
+  renderApp();
+  await ready();
+
+  expect(screen.getByText("App Platform member · owner")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Access verified through App Platform. Finance Assistant controls your application Principal and data access.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Sign out" })).toHaveAttribute(
+    "href",
+    "/_platform/logout?return_to=/finance_assistant/",
+  );
+  expect(localStorage.getItem(`aifa.session.${platformPrincipalId}`)).toBe(
+    "session-new",
+  );
+});
+
 test("replaces a stored session that was archived elsewhere", async () => {
   localStorage.setItem("aifa.local-session-id", "session-archived");
   stubFetch((url, method) =>

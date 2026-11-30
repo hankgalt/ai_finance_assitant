@@ -134,16 +134,20 @@ completed main-revision result; they do not run or inherit Release Qualification
 
 The gate contains these required groups:
 
-1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-033, exact selected Finance and App
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-034, exact selected Finance and App
    Platform revisions, Version 3 schema digests, integration bundle, request, and Version 2
    generation projection are mutually consistent and secret-free.
 2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.
 3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
-   assertion/JWKS contract, strip visitor input, fail closed, complete one owner bootstrap, reread
-   the retained Principal, and deny unknown, disabled, malformed, expired, wrong-issuer/audience,
-   and unauthorized resource cases.
+   assertion/JWKS contract, strip visitor input, and fail closed; after candidate route activation,
+   the explicit operator command consumes the exact bundle, opens the logout/login ceremony, and
+   uses one short-lived challenge to bootstrap and read back one owner with exact method, time,
+   bundle-digest, and identity-version provenance. Ordinary runtime requests cannot bootstrap;
+   later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
+   unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
+   are denied.
 4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
    VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
    database path, service identities, and readiness match the reviewed plans and readback; direct

@@ -398,19 +398,22 @@ active external deployment direction. The App Platform authentication and Financ
 boundary for M12 is defined in §15; neither design permits unsigned headers, email, or platform
 admission alone to authorize Finance resources.
 
-Local persistence uses application schema version 4 in SQLite with foreign keys, WAL for
+Local persistence uses application schema version 6 in SQLite with foreign keys, WAL for
 file-backed databases, a five-second busy timeout, and transactional migrations. Version 2 adds
 nullable `archived_at` state to Sessions; version 3 adds nullable `request_message` to Runs; version
 4 adds Application Principals and Principal ownership to Sessions, Runs, privacy-filtered RunEvents,
 Portfolios, Snapshots, authorized agent contexts, and idempotency. Legacy local rows and checkpoint
-threads migrate only to the fixed loopback-development Principal. This local upgrade is not a
-cloud-data migration: the deployed store starts empty. The official LangGraph SQLite saver uses a
+threads migrate only to the fixed loopback-development Principal. Version 5 separates optional
+display email from immutable issuer/subject identity and adds the durable single-use App Platform
+owner-bootstrap marker; upgrading a populated version-4 store permanently consumes that bootstrap
+path. This local upgrade is not a cloud-data migration: the App Platform store starts empty. The
+official LangGraph SQLite saver uses a
 dedicated connection to the same local file and strict allow-listed checkpoint deserialization.
 Startup rejects a newer schema, purges expired application/cache records, and removes expired
 Principal/Session checkpoint threads. Archiving preserves Principal-owned records and checkpoints;
 permanent Archived Session deletion cascades user artifacts, including submitted Run messages, and
 explicitly deletes its checkpoint thread. Local provider-cache purge remains token-protected; under
-IAP, administrative purge additionally requires the owner role.
+a strong deployed identity adapter, administrative purge additionally requires the owner role.
 
 Default local retention is 30 days for Sessions and RunEvents and 365 days for saved Portfolios. Historical cache retention is at most 3,650 days, with a seven-day recent tail revalidated after six hours and a 128-entry/five-minute memory tier. These are private-demo defaults, not public legal-policy approval. The M11 private-demo store requires ADR-030, authentication/authorization, protected storage, explicit retention jobs, and migration qualification. Backup/recovery and availability qualification remain required before a later production-readiness claim, not before the disposable private-demo MVP.
 
@@ -650,19 +653,30 @@ unavailable or stale verification material fails closed.
 Finance derives the Application Principal from the verified platform issuer and subject. Platform
 Membership is coarse admission only; Finance remains authoritative for Principal status,
 owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
-Email is optional display metadata, never identity or authority. An empty Principal table permits
-one explicit atomic owner bootstrap and disables that path after readback. Later subjects are
-denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
+Email is optional display metadata, never identity or authority. Finance first emits the complete
+Application Handoff Request from bundle-bound target readback and App Platform activates the
+candidate route. Finance then runs one explicit `bootstrap-owner` operator command with the exact
+integration bundle and digest. The command writes a short-lived one-use challenge, opens an App
+Platform logout journey returning to the Finance bootstrap route, and waits while the intended
+owner completes login. Finance independently verifies the resulting assertion, requires an empty
+Principal table and unused durable marker, atomically creates the owner, consumes the challenge and
+marker, and reads back the owner Principal plus method, time, integration-bundle digest, and
+identity-contract version. It stores no assertion, email, session material, or durable copy of
+current Platform Membership. Ordinary runtime requests never bootstrap a Principal; later subjects
+are denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
 Session; Finance Session archive and deletion remain separate application operations.
 
 ### 15.3 Handoff and lifecycle
 
-Finance consumes one application-scoped Platform Integration Bundle v3. Only after exact
-Terraform/provider readback validates both targets does Finance emit Application Handoff Request
-v1 containing the complete `web` and `api` set. Finance does not compile or edit the platform-owned
-Application Attachment Bundle v3 or Registration Intent v3. App Platform compiles those documents,
+Finance consumes one application-scoped Platform Integration Bundle v3. After exact
+Terraform/provider readback validates both targets, Finance emits Application Handoff Request v1
+containing the complete `web` and `api` set. It contains no owner-bootstrap state. Finance does not
+compile or edit the platform-owned Application Attachment Bundle v3 or Registration Intent v3. App
+Platform compiles those documents,
 requires equal unique attachment identifiers, canonicalizes the set, and projects it atomically
-into one Version 2 Registration Generation.
+into one Version 2 Registration Generation. Candidate route activation then enables the
+browser-authenticated owner-bootstrap ceremony, whose exact Finance readback gates Candidate
+Qualification rather than request construction.
 
 Target destruction fails before Terraform initialization or mutation unless Finance receives
 current detachment evidence bound to the environment, application, generation, integration-bundle

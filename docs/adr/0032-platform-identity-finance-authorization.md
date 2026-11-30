@@ -1,8 +1,12 @@
 ---
 status: accepted
+owner_bootstrap_lifecycle: superseded by ADR-034
 ---
 
 # ADR-032: Platform Identity authenticates; Finance Principals authorize
+
+ADR-034 supersedes the owner-bootstrap lifecycle described below. The Platform Identity and
+Finance authorization boundary remains accepted.
 
 For the App Platform route, use the platform's required Verified Identity Context as the
 authentication input while retaining Finance-owned Application Principals, roles, status, Feature

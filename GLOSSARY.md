@@ -71,6 +71,15 @@ and retains all application authorization.
 **Platform Member:** A person admitted by App Platform to restricted platform routes. Platform
 Membership is coarse admission, not a Finance role, Principal, entitlement, or resource grant.
 
+**Owner bootstrap:** The one-time, operator-armed App Platform login ceremony that creates the
+initial owner **Application Principal** in new, empty **Application State** and permanently consumes
+its durable marker. It is distinct from ordinary login, **Platform Member** administration, and
+later Principal administration.
+
+**Owner bootstrap challenge:** A short-lived, one-use Finance value that binds an explicit
+**Owner bootstrap** command to its browser completion. It authorizes only the initial-owner
+ceremony and is not a **Platform Session** or reusable application credential.
+
 **Platform Session:** The App Platform-owned authenticated browser session used for shared login and
 logout. It is distinct from a Finance Session.
 
