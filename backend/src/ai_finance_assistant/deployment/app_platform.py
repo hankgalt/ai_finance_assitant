@@ -64,6 +64,14 @@ CatalogueText = Annotated[
     str,
     StringConstraints(pattern=r"^[^<>\x00-\x1F\x7F]+$", min_length=1),
 ]
+PrincipalIdentifier = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^principal-[0-9a-f]{64}$",
+        min_length=74,
+        max_length=74,
+    ),
+]
 
 _RESOURCE_REFERENCE = re.compile(
     r"^urn:comfforts:app-platform:gcp:cloud-run:"
@@ -258,6 +266,17 @@ class TargetReadback(_ClosedModel):
     public_invoker: StrictBool
 
 
+class OwnerBootstrapReadback(_ClosedModel):
+    """Bounded Finance operator result required before handoff request construction."""
+
+    backend: Literal["sqlite", "postgres"]
+    bootstrap: Literal["consumed"]
+    display_email_present: StrictBool
+    principal_id: PrincipalIdentifier
+    role: Literal["owner"]
+    status: Literal["active"]
+
+
 class HandoffSelection(_ClosedModel):
     """Finance-owned catalogue, revision, route, and target-readback choices."""
 
@@ -267,6 +286,7 @@ class HandoffSelection(_ClosedModel):
     catalogue_visibility: CatalogueVisibility
     catalogue_title: CatalogueText = Field(max_length=80)
     catalogue_summary: CatalogueText = Field(max_length=240)
+    owner_bootstrap: OwnerBootstrapReadback
     targets: tuple[TargetReadback, ...] = Field(min_length=2, max_length=2)
 
     @model_validator(mode="after")
@@ -413,10 +433,12 @@ def build_application_handoff_request(
 ) -> ApplicationHandoffRequest:
     """Build one complete canonical Finance handoff request from exact target readbacks.
 
-    Both Finance attachments must be present with their accepted mounts and forwarding modes.
-    Every target is matched to the bundle's application, project, region, network, caller, audience,
+    A consumed, active-owner operator readback must already be part of the validated selection.
+    Both Finance attachments must be present with their accepted mounts and forwarding modes. Every
+    target is matched to the bundle's application, project, region, network, caller, audience,
     stage, readiness, and non-public posture. Invalid or partial input raises ``ValueError`` before
-    a request exists; the function performs no external interaction.
+    a request exists; the function performs no external interaction and does not emit the owner
+    readback to App Platform.
     """
 
     _reject_prohibited_material(selection.model_dump(mode="json"))

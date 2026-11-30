@@ -101,7 +101,7 @@ resource "google_cloud_run_v2_job" "operator" {
 
         env {
           name  = "AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"
-          value = "4"
+          value = "5"
         }
 
         env {

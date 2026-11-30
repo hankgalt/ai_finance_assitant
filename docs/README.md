@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.22 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 3.24 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-30
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,7 +10,7 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-033, M12
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-034, M12
 through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
 external inputs: they take effect for Finance only through those Finance-owned requirements,
 decisions, designs, plans, contracts, and evidence gates. For migration work, read the
@@ -53,6 +53,8 @@ boundary and must not imply implementation progress.
   release sequencing, and links to each detailed milestone plan.
 - [Evaluation strategy](05_evaluation_strategy.md) owns current product release gates and identifies
   completed coursework evaluation as historical evidence.
+- [Product backlog](06_backlog.md) records unscheduled candidate work. A backlog item is not
+  implementation authority and does not change the current milestone or next work item.
 - [Domain glossary](../GLOSSARY.md) owns canonical product terminology.
 - [Repository layout](repository_layout.md) owns capability placement for committed data,
   artifacts, contracts, tests, infrastructure, and cross-product evidence.

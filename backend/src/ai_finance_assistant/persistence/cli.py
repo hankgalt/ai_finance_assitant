@@ -37,7 +37,7 @@ def migrate(
 ) -> dict[str, Any]:
     if (runtime_role is None) != (retention_role is None):
         raise ValueError("Runtime and retention roles must be configured together.")
-    database = _database(settings)
+    database = configured_database(settings)
     checkpoint_resource: Closeable | None = None
     try:
         if settings.storage_backend == "postgres" and runtime_role is not None:
@@ -75,7 +75,7 @@ def migrate(
 
 
 def status(settings: PersistenceConfiguration) -> dict[str, Any]:
-    database = _database(settings)
+    database = configured_database(settings)
     try:
         checkpoint_ready = settings.storage_backend == "sqlite"
         if settings.storage_backend == "postgres":
@@ -99,7 +99,7 @@ def run_retention(
         raise RuntimeError("Scheduled retention is reserved for managed PostgreSQL storage.")
     if settings.response_cache_adapter != "disabled":
         raise RuntimeError("Managed retention requires the approved disabled response cache.")
-    database = _database(settings)
+    database = configured_database(settings)
     checkpoint_resource: Closeable | None = None
     try:
         if database.schema_version() != database.expected_version:
@@ -155,7 +155,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _database(settings: PersistenceConfiguration) -> ApplicationDatabase:
+def configured_database(settings: PersistenceConfiguration) -> ApplicationDatabase:
+    """Open the application database selected by validated operator settings."""
+
     if settings.storage_backend == "sqlite":
         return SQLiteDatabase(
             settings.storage_path,

@@ -24,13 +24,24 @@ CREATE TABLE application_principals (
     principal_id TEXT PRIMARY KEY,
     issuer TEXT NOT NULL,
     subject TEXT NOT NULL,
-    email TEXT NOT NULL,
+    legacy_email TEXT NOT NULL,
+    display_email TEXT,
     role TEXT NOT NULL,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     UNIQUE (issuer, subject)
 );
+
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT
+);
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at
+) VALUES (1, 0, NULL, NULL);
 
 CREATE TABLE sessions (
     session_id TEXT PRIMARY KEY,
@@ -188,6 +199,31 @@ CREATE INDEX market_coverage_lookup_idx ON market_coverage(
 CREATE INDEX market_coverage_expiry_idx ON market_coverage(expires_at);
 """
 
+_POSTGRES_MIGRATION_5 = """
+ALTER TABLE application_principals RENAME COLUMN email TO legacy_email;
+ALTER TABLE application_principals ADD COLUMN display_email TEXT;
+UPDATE application_principals
+SET display_email = NULLIF(BTRIM(legacy_email), '');
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT
+);
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at
+)
+SELECT
+    1,
+    CASE WHEN EXISTS (SELECT 1 FROM application_principals) THEN 1 ELSE 0 END,
+    NULL,
+    CASE
+        WHEN EXISTS (SELECT 1 FROM application_principals)
+        THEN CURRENT_TIMESTAMP::TEXT
+        ELSE NULL
+    END;
+"""
+
 
 class _PostgresConnection:
     def __init__(self, connection: psycopg.Connection[dict[str, Any]]) -> None:
@@ -248,7 +284,7 @@ class PostgresDatabase:
                 current = int(row["schema_version"] if row is not None else 0)
                 if current > self.expected_version:
                     raise MigrationError("Storage schema is newer than this application supports.")
-                if current not in {0, self.expected_version}:
+                if current not in {0, 4, self.expected_version}:
                     raise MigrationError(
                         "PostgreSQL schema requires an explicit versioned migration path."
                     )
@@ -262,6 +298,19 @@ class PostgresDatabase:
                         (
                             self.expected_version,
                             "principal_owned_managed_application_state",
+                            datetime.now(UTC).isoformat(),
+                        ),
+                    )
+                elif current == 4 and self.expected_version == 5:
+                    for statement in _POSTGRES_MIGRATION_5.split(";"):
+                        if statement.strip():
+                            connection.execute(statement)
+                    connection.execute(
+                        "INSERT INTO schema_migrations(version, name, applied_at) "
+                        "VALUES (%s, %s, %s)",
+                        (
+                            5,
+                            "optional_principal_display_metadata_and_owner_bootstrap",
                             datetime.now(UTC).isoformat(),
                         ),
                     )

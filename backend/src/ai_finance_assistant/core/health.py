@@ -231,6 +231,20 @@ def _postgres_storage_check(settings: Settings) -> DependencyCheck:
 
 
 def _bind_check(settings: Settings) -> DependencyCheck:
+    if settings.identity_mode == "app_platform":
+        return DependencyCheck(
+            name="security.app_platform_identity",
+            status=CheckStatus.READY,
+            detail=(
+                "The application requires independently verified App Platform identity "
+                "assertions; direct-target denial remains an infrastructure qualification gate."
+            ),
+            expected={
+                "identity_mode": "app_platform",
+                "issuer": settings.app_platform_issuer,
+                "audience": settings.app_platform_audience,
+            },
+        )
     if settings.identity_mode == "iap":
         return DependencyCheck(
             name="security.iap_identity",

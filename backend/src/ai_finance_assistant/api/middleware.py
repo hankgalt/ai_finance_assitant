@@ -27,7 +27,7 @@ class PrincipalIdentityMiddleware(BaseHTTPMiddleware):
         if services is None:
             return await call_next(request)
         try:
-            principal = services.identity_access.resolve(request.headers)
+            principal = await services.identity_access.resolve(request.headers)
         except IdentityAccessError as error:
             body = ApiError(
                 error=SafeError(

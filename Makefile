@@ -10,6 +10,7 @@ DEPLOYMENT_ENVIRONMENT ?= staging
 	observability-stop response-cache-up response-cache-status response-cache-stop \
 	response-cache-check response-cache-calibrate response-cache-benchmark m6-1-check m8-check \
 	mcp-stdio m9-check managed-state-migrate managed-state-status managed-state-retention \
+	bootstrap-owner \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-check container-build \
 	app-platform-contracts-check \
@@ -37,6 +38,9 @@ managed-state-status: ## Report configured managed-state schema compatibility wi
 
 managed-state-retention: ## Apply the configured Session, RunEvent, Portfolio, and cache retention policy.
 	cd backend && uv run python -m ai_finance_assistant.persistence.cli retention
+
+bootstrap-owner: ## Create and read back the initial App Platform owner exactly once.
+	cd backend && uv run python -m ai_finance_assistant.identity.operator bootstrap-owner
 
 managed-state-postgres-up: ## Start the disposable loopback PostgreSQL qualification fixture.
 	docker compose --profile managed-state up -d postgres-managed-state

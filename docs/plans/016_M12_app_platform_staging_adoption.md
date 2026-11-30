@@ -6,11 +6,12 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Slice 0 authority is complete and Slice 1 credential-free implementation is
-in progress; external mutations have not started. M12 exits only after Accepted Source
+Status: **In progress — Slices 0 and 1 are complete on the protected integration branch; Slice 2 is
+implemented on its named branch and awaits review and merge. External mutations have not started.
+M12 exits only after Accepted Source
 qualification evidence is accepted on Finance `main`.**
 
-Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033; EVAL-21
+Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034; EVAL-21
 
 ## Outcome
 
@@ -71,8 +72,10 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
   assertion. Both attachments independently verify it using the exact issuer, audience, time,
   algorithm, contract-version, key, and JWKS rules in ADR-032.
 - The frontend is a verifying runtime; static Nginx alone is not a valid protected attachment.
-- The empty store uses one single-use owner bootstrap. Unknown later subjects remain denied until
-  Finance explicitly provisions them.
+- After Finance deploys the new database and runtimes, a separate `bootstrap-owner` operator step
+  creates and reads back the initial owner before Application Handoff Request generation. Normal
+  runtime requests never bootstrap a Principal. Unknown later subjects remain denied until Finance
+  explicitly provisions them.
 - The Candidate-created owner Principal is retained into Accepted Source staging while
   qualification-created product data is deleted.
 - Platform logout owns Platform Session termination. Finance Session archive/delete behavior
@@ -81,9 +84,11 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
 ## Handoff and lifecycle contract
 
 Finance consumes Platform Integration Bundle v3 and creates one Application Handoff Request v1
-only from exact Terraform/provider readback of both targets. The request always contains root
-`web` and the complete desired additional set containing `api`; it is never a patch. Finance does
-not generate the platform-owned Application Attachment Bundle v3 or Registration Intent v3.
+only from a consumed exact owner-bootstrap readback plus exact Terraform/provider readback of both
+targets. The Finance-only owner readback is required input but is not included in the request. The
+request always contains root `web` and the complete desired additional set containing `api`; it is
+never a patch. Finance does not generate the platform-owned Application Attachment Bundle v3 or
+Registration Intent v3.
 
 App Platform compiles the Version 3 family and projects it atomically into one Version 2
 Registration Generation. It reads back every target and activates neither if either is missing,
@@ -108,9 +113,10 @@ handoff compiler. It does not register Finance and is not Candidate evidence.
 
 Finance deploys one exact, committed, clean, and pushed integration-branch revision to the new
 project with `environment=qualification`, an empty database, fresh knowledge collections, and both
-targets passing Finance provider readback. Neither target is registered yet. App Platform may have
-connected the project and supplied the validated integration bundle; runtime ownership remains
-Finance-owned.
+targets passing Finance provider readback. Finance then invokes the explicit owner-bootstrap
+operator against that deployed store, records its bounded readback, and only afterward generates
+the Application Handoff Request. Neither target is registered yet. App Platform may have connected
+the project and supplied the validated integration bundle; runtime ownership remains Finance-owned.
 
 ### Candidate Source Qualification
 
@@ -177,22 +183,73 @@ Implement the integration-bundle consumer, Application Handoff Request builder, 
 manifest/schema digests, synthetic fixtures, ownership/adoption manifests, accepted detachment
 evidence adapter, and fail-before-mutation destruction guards.
 
-Current delivery state: **implementation in progress on the named Slice 1 branch**. The repository
-now has a credential-free digest-bound consumer and complete-request builder, pinned compatibility
-and ownership contracts, synthetic `web`/`api` and detachment fixtures, Finance-normalized
+Current delivery state: **complete on the protected integration branch**. The repository has a
+credential-free digest-bound consumer and complete-request builder, pinned compatibility and
+ownership contracts, synthetic `web`/`api` and detachment fixtures, Finance-normalized
 detachment/expectation schemas, and a guard that refuses before a substituted Terraform command.
-The platform-to-Finance producer mapping for the normalized detachment evidence remains an external
+The platform-to-Finance producer mapping for normalized detachment evidence remains an external
 Candidate-operation entry decision; the guard does not read Platform State or authorize external
-destruction. Slice 1 exits only after its required checks and review pass and the branch merges into
-the protected integration branch.
+destruction.
 
 ### Slice 2 — Platform Identity and empty-store Principal
 
 Branch: `feat/platform-identity-bootstrap`
 
 Implement the platform assertion adapter, shared verifier, verifying frontend runtime, schema v5
-optional display metadata, single-use owner bootstrap, explicit later-Principal provisioning seam,
-and the complete identity/authorization negative matrix.
+optional display metadata, explicit single-use owner-bootstrap operator, resolution-only runtime,
+explicit later-Principal provisioning seam, and the complete identity/authorization negative
+matrix.
+
+Current delivery state: **implemented on `feat/platform-identity-bootstrap`; awaiting review and
+merge into the protected integration branch**.
+
+Delivered in this slice:
+
+- one shared Version 2 ES256 assertion verifier with exact issuer/audience, positive restricted
+  membership, time/lifetime/skew, canonical JWS, bounded same-origin JWKS, 15-minute cache, and one
+  unknown-key refresh rules;
+- independent verification at the backend and a replacement non-root frontend ASGI runtime before
+  React shell or asset service, with an unauthenticated health probe and no missed-API SPA fallback;
+- Application Principal schema v5 with optional display email, immutable issuer/subject identity,
+  an explicit `make bootstrap-owner` operator command, atomic single-use empty-store creation, a
+  durable consumed marker, resolution-only runtime requests, explicit later-Principal provisioning,
+  and upgrade refusal against reopening a populated legacy store;
+- current application-access v2 and pinned Verified Identity Context v2 compatibility contracts,
+  App Platform logout UI, nullable browser display metadata, and updated runtime/container policy;
+- negative coverage for malformed/non-canonical assertions, invalid signature, wrong
+  issuer/audience/version/membership/time/lifetime, unavailable and rotating keys, missing identity,
+  unknown and disabled Principals, concurrent operator bootstrap, replay, populated-store refusal,
+  and provisioning collisions.
+
+Verification performed on 2026-11-30:
+
+| Command or check | Actual result |
+|---|---|
+| `.venv/bin/ruff format --check src tests` and `.venv/bin/ruff check src tests` from `backend/` | passed; 179 Python files formatted and no lint findings |
+| `.venv/bin/mypy src` from `backend/` | passed; 119 source files checked |
+| `.venv/bin/pytest --cov=ai_finance_assistant --cov-report=term-missing` from `backend/` | 539 passed, 10 skipped, 4 deselected; 87% aggregate coverage |
+| PostgreSQL-marked `tests/test_managed_persistence.py` against the disposable loopback PostgreSQL 17 fixture | 9 passed, 4 deselected; includes schema 4-to-5 preservation, explicit owner bootstrap, and replay refusal |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` | passed; 14 test files and 73 tests passed; production build succeeded |
+| `pnpm test:coverage` | passed; 93.14% statements and 94% lines |
+| `terraform fmt -check -recursive infrastructure/terraform` | passed |
+| frontend `docker build` with the digest-pinned Node/Python bases and dedicated locked verifier environment | passed; final image installed 28 third-party runtime packages and used non-root UID/GID 10001 |
+| local container smoke: `/finance_assistant/healthz`, missing-assertion `/finance_assistant/`, and outside-mount `/` | returned 200, generic 401, and 404 respectively |
+
+Security and privacy impact: the frontend no longer relies on an unauthenticated static origin;
+both attachments fail closed independently and return generic client errors. Email is removed from
+the identity/authorization key, JWKS retrieval is HTTPS-only, same-origin, redirect-free, streamed,
+and size bounded, and no assertion, key, Principal subject, credential, or user data is committed in
+the contracts or image configuration. Owner creation cannot be triggered by visitor traffic, and
+the bootstrap cannot reopen after successful use or after upgrading a populated schema-v4 store.
+
+Limitations and next permitted work: this is Compatibility Qualification only. It did not select or
+create a project, fetch live platform keys, deploy either target, register Finance, exercise the
+Shared Edge, or establish Candidate/Accepted Source evidence. Live key rotation, visitor-header
+replacement, execution of `bootstrap-owner` against the deployed store before handoff-request
+generation, first-login resolution of that exact owner through the real restricted route,
+direct-origin denial, and retained Principal readback remain Candidate and Accepted Source gates.
+After review and merge, Slice 3 may implement only the Finance-owned new-project foundation and its
+unresolved entry decisions.
 
 ### Slice 3 — new-project foundation
 
@@ -208,7 +265,9 @@ Branch: `feat/platform-application-attachments`
 
 Build and deploy separate frontend/backend definitions with exact network, audience, caller grants,
 identity verification, base-path/API behavior, migrations, policy tests, and provider readback.
-Emit the request only when both targets pass. Neither target is registered at this slice's exit.
+The deployment workflow must run and read back `bootstrap-owner` before it can emit the request.
+Emit the request only when the owner and both targets pass. Neither target is registered at this
+slice's exit.
 
 ### Slice 5 — knowledge and Candidate Source Qualification
 

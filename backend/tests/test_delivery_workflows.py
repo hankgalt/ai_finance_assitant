@@ -101,15 +101,47 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
         r"node:24\.\d+\.\d+-alpine3\.24",
         "build",
     )
-    _pinned_stage_image(
+    frontend_builder = _pinned_stage_image(
         frontend,
-        r"nginx/nginx-unprivileged:1\.30\.\d+-alpine3\.24-slim",
+        r"python:3\.12\.\d+-slim-bookworm",
+        "verifier-builder",
+    )
+    frontend_runtime = _pinned_stage_image(
+        frontend,
+        r"python:3\.12\.\d+-slim-bookworm",
         "runtime",
     )
-    assert "nginxinc/nginx-unprivileged" not in frontend
-    assert len(re.findall(r"^FROM [^\n]+@sha256:[0-9a-f]{64}", frontend, re.MULTILINE)) == 2
-    assert "USER 101:101" in frontend
+    assert frontend_builder == frontend_runtime
+    assert len(re.findall(r"^FROM [^\n]+@sha256:[0-9a-f]{64}", frontend, re.MULTILINE)) == 3
+    frontend_runtime_stage = frontend.split(f"FROM {frontend_runtime} AS runtime", maxsplit=1)[1]
+    assert "pip install" not in frontend_runtime_stage
+    assert "uv sync" not in frontend_runtime_stage
+    assert "COPY --from=verifier-builder --chown=10001:10001 /app /app" in frontend
+    assert "COPY --from=build --chown=10001:10001 /workspace/frontend/dist /app/frontend" in (
+        frontend
+    )
+    assert "USER 10001:10001" in frontend
+    assert "ai_finance_assistant.frontend_runtime:create_live_frontend_runtime" in frontend
+    assert "infrastructure/container/frontend/runtime/uv.lock" in frontend
+    assert "COPY backend/pyproject.toml" not in frontend
     assert "COPY contracts/ /workspace/contracts/" in frontend
+
+
+def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
+    runtime_root = REPO_ROOT / "infrastructure/container/frontend/runtime"
+    project = tomllib.loads((runtime_root / "pyproject.toml").read_text(encoding="utf-8"))
+    lock = (runtime_root / "uv.lock").read_text(encoding="utf-8")
+
+    assert set(project["project"]["dependencies"]) == {
+        "fastapi==0.162.0",
+        "httpx==0.28.1",
+        "pydantic==2.14.1",
+        "pydantic-settings==2.16.1",
+        "pyjwt[crypto]==2.15.1",
+        "uvicorn[standard]==0.54.0",
+    }
+    for prohibited in ("fastembed", "langgraph", "openai", "qdrant-client", "redisvl"):
+        assert f'name = "{prohibited}"' not in lock
 
 
 def test_delivery_contract_records_activated_identity_and_remaining_gates() -> None:
@@ -285,8 +317,9 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
     assert (
-        "Status: **In progress — Slice 0 authority is complete and Slice 1 credential-free "
-        "implementation is in progress" in normalized_m12_plan
+        "Status: **In progress — Slices 0 and 1 are complete on the protected integration branch; "
+        "Slice 2 is implemented on its named branch and awaits review and merge"
+        in normalized_m12_plan
     )
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
@@ -442,20 +475,14 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     frontend = (REPO_ROOT / "infrastructure/container/frontend/Dockerfile").read_text(
         encoding="utf-8"
     )
-    nginx = (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").read_text(encoding="utf-8")
-
     _assert_container_image_policy(backend, frontend)
     workspace_copy = (
         "COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./"
     )
     assert workspace_copy in frontend
     assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
-    assert "absolute_redirect off;" in nginx
-    assert "location = /finance_assistant/api" in nginx
-    assert "location /finance_assistant/api/" in nginx
-    assert "location /finance_assistant/" in nginx
-    assert "location / {" in nginx
-    assert "return 404" in nginx
+    assert "AIFA_FRONTEND_STATIC_ROOT=/app/frontend" in frontend
+    assert not (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").exists()
 
     compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
     image_references = re.findall(r"^\s+image:\s+(\S+)$", compose, re.MULTILINE)
@@ -481,13 +508,13 @@ def test_container_policy_accepts_supported_runtime_patch_updates() -> None:
         f"node:24.23.0-alpine3.24@sha256:{'2' * 64}",
         frontend,
     )
-    updated_frontend, nginx_updates = re.subn(
-        r"nginx/nginx-unprivileged:1\.30\.\d+-alpine3\.24-slim@sha256:[0-9a-f]{64}",
-        f"nginx/nginx-unprivileged:1.30.7-alpine3.24-slim@sha256:{'3' * 64}",
+    updated_frontend, frontend_python_updates = re.subn(
+        r"python:3\.12\.\d+-slim-bookworm@sha256:[0-9a-f]{64}",
+        f"python:3.12.17-slim-bookworm@sha256:{'3' * 64}",
         updated_frontend,
     )
 
-    assert (backend_updates, node_updates, nginx_updates) == (2, 1, 1)
+    assert (backend_updates, node_updates, frontend_python_updates) == (2, 1, 2)
     _assert_container_image_policy(updated_backend, updated_frontend)
 
 
@@ -505,6 +532,12 @@ def test_container_policy_accepts_supported_runtime_patch_updates() -> None:
             r"node:24\.\d+\.\d+-alpine3\.24@sha256:[0-9a-f]{64}",
             f"node:26.13.0-alpine3.24@sha256:{'5' * 64}",
             1,
+        ),
+        (
+            "frontend",
+            r"python:3\.12\.\d+-slim-bookworm@sha256:[0-9a-f]{64}",
+            f"python:3.15.0-slim-bookworm@sha256:{'6' * 64}",
+            2,
         ),
     ],
 )
@@ -534,7 +567,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     codeowners = (REPO_ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
 
-    assert dependabot.count("package-ecosystem:") == 5
+    assert dependabot.count("package-ecosystem:") == 6
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
     github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
@@ -548,12 +581,13 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     frontend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/frontend"', maxsplit=1
     )[1]
+    assert 'directory: "/infrastructure/container/frontend/runtime"' in dependabot
     assert "dependency-name: python" in backend_docker_updates
     assert "version-update:semver-major" in backend_docker_updates
     assert "version-update:semver-minor" in backend_docker_updates
     assert "dependency-name: node" in frontend_docker_updates
     assert "version-update:semver-major" in frontend_docker_updates
-    assert "dependency-name: nginx/nginx-unprivileged" in frontend_docker_updates
+    assert "dependency-name: python" in frontend_docker_updates
     assert "version-update:semver-minor" in frontend_docker_updates
     for path in ("/.github/workflows/", "/contracts/deployment/", "/infrastructure/"):
         assert f"{path} @hankgalt" in codeowners

@@ -2,6 +2,18 @@
 
 FastAPI versioned resources, durable local or managed persistence, the offline knowledge pipeline, deterministic finance modules, provider ports/adapters, the six-agent LangGraph workflow, conditional OpenAI adapter, historical and response caches, operational telemetry, and the read-only MCP adapter for AI Finance Assistant.
 
+M12 adds an `app_platform` identity mode for the restricted Finance route. The backend and the
+separate frontend runtime both use `ai_finance_assistant.identity.platform` to independently verify
+the closed Version 2 ES256 assertion contract against the exact platform issuer, Finance audience,
+and same-origin JWKS endpoint. Finance derives Application Principals only from immutable issuer and
+subject; email is optional display metadata. Schema version 5 provides a durable, atomic,
+single-use empty-store owner bootstrap through the separate `make bootstrap-owner` operator step.
+Normal requests never create Principals, and unknown later identities remain denied until explicit
+Finance-owned provisioning. `contracts/deployment/application-access.v2.json` is the current
+compatibility contract; the Version 1 IAP contract remains historical M11 compatibility. These
+repository controls do not claim a deployed target, active registration, Candidate qualification,
+or Accepted Source staging release.
+
 Runtime code performs read-only Qdrant compatibility checks and retrieval. Collection creation, source fetching, embedding, evaluation, activation, and rollback are available only through `python -m ai_finance_assistant.knowledge.cli` and the repository Make targets.
 
 `ai_finance_assistant.finance` exposes the M2 PortfolioImport, PortfolioAnalysis, and GoalProjection interfaces plus the reserved CashFlowAnalysisService contract. M5 exposes Portfolio import/validation, saved Portfolio/Snapshot, and goal-projection routes while preserving deterministic numerical authority. The future cash-flow module remains M10 work.
@@ -19,7 +31,11 @@ managed PostgreSQL application repository plus the official LangGraph PostgreSQL
 production web process uses `AIFA_STORAGE_MIGRATION_MODE=verify_only`; schema DDL is an explicit
 operator action through `make managed-state-migrate`. Retention is an independent scheduled command
 through `make managed-state-retention`, and `make managed-state-status` reports only non-secret
-schema compatibility. The opt-in PostgreSQL integration test uses
+schema compatibility. After the deployed schema and runtimes are ready, `make bootstrap-owner`
+requires `AIFA_APP_PLATFORM_ISSUER` and `AIFA_APP_PLATFORM_OWNER_SUBJECT`, accepts optional
+`AIFA_APP_PLATFORM_OWNER_DISPLAY_EMAIL`, and must complete before Application Handoff Request
+generation. Its result omits the raw subject and database configuration. The opt-in PostgreSQL
+integration test uses
 `AIFA_TEST_POSTGRES_DSN`; `make managed-state-postgres-up` starts the disposable loopback fixture and
 `make managed-state-postgres-check` runs that test. The fixture uses trust authentication only on
 its loopback-bound qualification port, its data directory is a temporary filesystem, and the

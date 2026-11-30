@@ -223,10 +223,10 @@ authority.
    and repeat the complete release gate
    ([Slice 7 and Slice 8](https://github.com/comfforts/apps-platform/blob/b408bdfbc496de9d992c75b1e3f983748b7d573f/docs/plans/ap_m9/w12_real_application_staging_adoption.md#L308-L370)).
 
-6. **First-owner bootstrap follows route activation.** The plan puts verified bootstrap inside the
-   activated, jointly authorized candidate journey rather than before registration. The exact
-   authority must still decide and prove whether that Principal/state is retained into the
-   Accepted Source release or reset under a separately safe rule.
+6. **Historical review conclusion — superseded by ADR-034.** This review originally placed
+   first-owner bootstrap after route activation. Current Finance authority instead requires the
+   explicit operator bootstrap after Finance runtime deployment and before handoff-request
+   generation, followed by first-login resolution through the restricted route.
 
 7. **The former label blocker is closed.** `environment=qualification` is required posture for the
    candidate stage and `environment=staging` for release; neither label is itself qualification

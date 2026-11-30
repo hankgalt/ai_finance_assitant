@@ -4,6 +4,14 @@
   "catalogue_summary": "Private multi-agent financial education and portfolio analysis.",
   "catalogue_title": "Finance Assistant",
   "catalogue_visibility": "unlisted",
+  "owner_bootstrap": {
+    "backend": "postgres",
+    "bootstrap": "consumed",
+    "display_email_present": false,
+    "principal_id": "principal-7e55ea0344b801b990ff3020d860d5d1f89f147cae14a902f58ef23b903787a8",
+    "role": "owner",
+    "status": "active"
+  },
   "previous_attachment_revision": null,
   "targets": [
     {

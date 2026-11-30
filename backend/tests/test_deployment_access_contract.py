@@ -4,7 +4,6 @@ from pathlib import Path
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
 from ai_finance_assistant.identity.models import (
-    IAP_ISSUER,
     LOOPBACK_EMAIL,
     LOOPBACK_ISSUER,
     LOOPBACK_SUBJECT,
@@ -15,7 +14,7 @@ from ai_finance_assistant.persistence.database import APPLICATION_SCHEMA_VERSION
 def test_application_access_manifest_matches_runtime_and_frontend_contracts() -> None:
     root = Path(__file__).parents[2]
     manifest = json.loads(
-        (root / "contracts/deployment/application-access.v1.json").read_text(encoding="utf-8")
+        (root / "contracts/deployment/application-access.v2.json").read_text(encoding="utf-8")
     )
     settings = Settings(mode="test")
     openapi = create_app(settings).openapi()
@@ -26,8 +25,26 @@ def test_application_access_manifest_matches_runtime_and_frontend_contracts() ->
     assert openapi["servers"] == [{"url": manifest["external_base_path"]}]
     assert 'base: "/finance_assistant/"' in vite_config
     assert "aifa.session.${principalId}" in session_hook
-    assert manifest["iap"]["issuer"] == IAP_ISSUER
-    assert manifest["iap"]["principal_claims"] == ["iss", "sub"]
+    assert manifest["schema_version"] == "2"
+    assert manifest["app_platform"]["principal_claims"] == ["issuer", "subject"]
+    assert manifest["app_platform"]["context_contract_version"] == 2
+    assert manifest["app_platform"]["context_schema_sha256"] == (
+        "76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
+    )
+    assert manifest["app_platform"]["platform_member_required"] is True
+    assert manifest["finance_principals"]["owner_bootstrap"] == {
+        "atomic": True,
+        "empty_principal_store_required": True,
+        "must_precede_application_handoff_request": True,
+        "operator_command_required": True,
+        "readback_required": True,
+        "runtime_request_bootstrap": False,
+        "single_use": True,
+    }
+    assert manifest["historical_iap_compatibility"]["contract"] == (
+        "contracts/deployment/application-access.v1.json"
+    )
+    assert manifest["historical_iap_compatibility"]["runtime_adapter_retained"] is True
     assert manifest["local_development"] == {
         "mode": "loopback_development",
         "allowed_hosts": ["127.0.0.1", "::1", "localhost"],

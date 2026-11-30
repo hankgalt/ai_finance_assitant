@@ -1,6 +1,6 @@
 # App Platform migration implementation plan
 
-Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-033,
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-034,
 M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
@@ -24,6 +24,7 @@ adopted authority is:
 - `ADR-031` — App Platform shared edge and complete attachment set;
 - `ADR-032` — Platform Identity authentication and Finance authorization;
 - `ADR-033` — greenfield Finance Application State;
+- `ADR-034` — explicit pre-handoff Finance owner bootstrap;
 - `M12` — new-project staging adoption and qualification;
 - `M13` — separately qualified production activation;
 - `M14` — post-M13 former-project residual audit and separately authorized cleanup; and
@@ -305,6 +306,11 @@ attachment trusts the other to perform verification, and neither calls the other
 identity.
 
 ### 6.3 New owner Principal
+
+Current authority note: ADR-034 supersedes this supporting review's route-triggered bootstrap
+recommendation. The accepted flow now uses the explicit Finance operator command after runtime
+deployment and before handoff-request generation, followed by first-login resolution through the
+restricted route.
 
 No identity-link or retained-data migration is required. The new store starts empty. Schema version
 5 makes display email optional and separates immutable issuer/subject identity from display

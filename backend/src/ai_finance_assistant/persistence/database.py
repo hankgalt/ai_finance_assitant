@@ -19,7 +19,7 @@ from ai_finance_assistant.identity.models import (
 from ai_finance_assistant.observability.ports import NoOpObservability, Observability
 from ai_finance_assistant.persistence.ports import DatabaseConnection
 
-APPLICATION_SCHEMA_VERSION = 4
+APPLICATION_SCHEMA_VERSION = 5
 LOCAL_DEVELOPMENT_PRINCIPAL_ID = derive_principal_id(LOOPBACK_ISSUER, LOOPBACK_SUBJECT)
 
 _MIGRATION_1 = """
@@ -341,11 +341,38 @@ CREATE INDEX snapshots_portfolio_idx
     ON portfolio_snapshots(principal_id, portfolio_id, created_at DESC);
 """
 
+_MIGRATION_5 = """
+ALTER TABLE application_principals RENAME COLUMN email TO legacy_email;
+ALTER TABLE application_principals ADD COLUMN display_email TEXT;
+UPDATE application_principals
+SET display_email = NULLIF(TRIM(legacy_email), '');
+
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT
+);
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at
+)
+SELECT
+    1,
+    CASE WHEN EXISTS (SELECT 1 FROM application_principals) THEN 1 ELSE 0 END,
+    NULL,
+    CASE
+        WHEN EXISTS (SELECT 1 FROM application_principals)
+        THEN strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+        ELSE NULL
+    END;
+"""
+
 MIGRATIONS: tuple[tuple[int, str, str], ...] = (
     (1, "m5_initial_application_and_provider_cache", _MIGRATION_1),
     (2, "m5_session_archive_lifecycle", _MIGRATION_2),
     (3, "m5_run_request_message", _MIGRATION_3),
     (4, "principal_owned_application_resources", _MIGRATION_4),
+    (5, "optional_principal_display_metadata_and_owner_bootstrap", _MIGRATION_5),
 )
 
 

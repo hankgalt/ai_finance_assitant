@@ -6,6 +6,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, cast
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_core import PydanticUndefined
@@ -36,10 +37,13 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     base_path: str = Field(default="/finance_assistant", pattern=r"^/[A-Za-z0-9_-]+$")
-    identity_mode: Literal["loopback_development", "iap"] = "loopback_development"
+    identity_mode: Literal["loopback_development", "iap", "app_platform"] = "loopback_development"
     iap_audience: str | None = Field(default=None, min_length=1, max_length=512)
     iap_owner_email: str | None = Field(default=None, min_length=3, max_length=320)
     iap_viewer_emails: list[str] = Field(default_factory=list)
+    app_platform_issuer: str | None = Field(default=None, min_length=1, max_length=512)
+    app_platform_audience: str | None = Field(default=None, min_length=1, max_length=512)
+    app_platform_jwks_uri: str | None = Field(default=None, min_length=1, max_length=512)
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     log_level: str = "INFO"
     qdrant_url: str | None = None
@@ -109,7 +113,7 @@ class Settings(BaseSettings):
     postgres_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     storage_migration_mode: Literal["auto", "verify_only"] = "auto"
     retention_execution_mode: Literal["startup", "scheduled"] = "startup"
-    storage_expected_schema_version: int = Field(default=4, ge=1, le=1000)
+    storage_expected_schema_version: int = Field(default=5, ge=1, le=1000)
     local_deployment_audience: Literal["owner_only", "shared_demo", "public"] = "owner_only"
     local_admin_token: SecretStr | None = None
     session_retention_days: int = Field(default=30, ge=1, le=3650)
@@ -198,8 +202,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_identity_mode(self) -> Settings:
-        if self.storage_expected_schema_version != 4:
-            raise ValueError("runtime storage schema version must be 4")
+        if self.storage_expected_schema_version != 5:
+            raise ValueError("runtime storage schema version must be 5")
         if self.postgres_pool_min_size > self.postgres_pool_max_size:
             raise ValueError("PostgreSQL pool minimum cannot exceed its maximum")
         if self.storage_backend == "postgres":
@@ -223,12 +227,42 @@ class Settings(BaseSettings):
         loopback_hosts = {"127.0.0.1", "::1", "localhost"}
         if self.identity_mode == "loopback_development":
             if self.mode == "production":
-                raise ValueError("production mode requires IAP identity")
+                raise ValueError("production mode requires strong deployed identity")
             if self.host not in loopback_hosts:
                 raise ValueError("loopback development identity requires a loopback host")
-        else:
+        elif self.identity_mode == "iap":
             if self.iap_audience is None or self.iap_owner_email is None:
                 raise ValueError("IAP identity requires its audience and owner email")
+        else:
+            if (
+                self.app_platform_issuer is None
+                or self.app_platform_audience is None
+                or self.app_platform_jwks_uri is None
+            ):
+                raise ValueError("App Platform identity requires issuer, audience, and JWKS URI")
+            issuer = urlsplit(self.app_platform_issuer)
+            jwks = urlsplit(self.app_platform_jwks_uri)
+            if (
+                issuer.scheme != "https"
+                or not issuer.netloc
+                or issuer.username is not None
+                or issuer.password is not None
+                or issuer.path != "/_platform"
+                or issuer.query
+                or issuer.fragment
+                or jwks.scheme != "https"
+                or jwks.netloc != issuer.netloc
+                or jwks.username is not None
+                or jwks.password is not None
+                or jwks.path != "/.well-known/jwks.json"
+                or jwks.query
+                or jwks.fragment
+            ):
+                raise ValueError("App Platform identity endpoints must use one exact HTTPS origin")
+            if self.app_platform_audience != (
+                "urn:comfforts:app-platform:audience:finance-assistant"
+            ):
+                raise ValueError("App Platform identity requires the Finance application audience")
         normalized = [email.strip().lower() for email in self.iap_viewer_emails]
         if any("@" not in email for email in normalized):
             raise ValueError("IAP viewer emails must be valid email-like identifiers")

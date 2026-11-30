@@ -23,7 +23,12 @@ from pydantic import SecretStr
 from ai_finance_assistant.agents.context import GoalAgentContext
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
-from ai_finance_assistant.identity.models import PrincipalRole, VerifiedIdentity
+from ai_finance_assistant.identity.models import (
+    PrincipalRole,
+    VerifiedIdentity,
+    derive_principal_id,
+)
+from ai_finance_assistant.identity.operator import PrincipalBootstrapSettings, bootstrap_owner
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.identity.verification import IAPAssertionVerifier
 from ai_finance_assistant.persistence.checkpoints import (
@@ -307,6 +312,92 @@ def test_postgres_placeholder_translation_preserves_repository_sql() -> None:
     assert _postgres_placeholders("SELECT * FROM sessions WHERE principal_id = ?") == (
         "SELECT * FROM sessions WHERE principal_id = %s"
     )
+
+
+@pytest.mark.postgres
+def test_postgres_schema_four_principal_metadata_upgrades_in_place(
+    managed_postgres_dsn: str,
+) -> None:
+    observed = datetime.now(UTC).isoformat()
+    with psycopg.connect(managed_postgres_dsn, autocommit=True) as connection:
+        connection.execute(
+            "CREATE TABLE schema_migrations ("
+            "version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE application_principals ("
+            "principal_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, "
+            "email TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, "
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (issuer, subject))"
+        )
+        connection.execute(
+            "INSERT INTO schema_migrations(version, name, applied_at) VALUES (%s, %s, %s)",
+            (4, "principal_owned_application_resources", observed),
+        )
+        connection.execute(
+            "INSERT INTO application_principals("
+            "principal_id, issuer, subject, email, role, status, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                "principal-upgrade-test",
+                IAP_ISSUER,
+                "legacy-subject",
+                OWNER_EMAIL,
+                "owner",
+                "active",
+                observed,
+                observed,
+            ),
+        )
+
+    database = PostgresDatabase(managed_postgres_dsn, pool_min_size=1, pool_max_size=2)
+    try:
+        database.migrate()
+        with database.read() as connection:
+            principal = connection.execute(
+                "SELECT legacy_email, display_email, role, status "
+                "FROM application_principals WHERE principal_id = ?",
+                ("principal-upgrade-test",),
+            ).fetchone()
+            bootstrap = connection.execute(
+                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at "
+                "FROM principal_bootstrap_state WHERE singleton = 1"
+            ).fetchone()
+
+        assert database.schema_version() == 5
+        assert principal is not None
+        assert principal["legacy_email"] == OWNER_EMAIL
+        assert principal["display_email"] == OWNER_EMAIL
+        assert principal["role"] == "owner"
+        assert principal["status"] == "active"
+        assert bootstrap is not None
+        assert int(bootstrap["owner_bootstrap_consumed"]) == 1
+        assert bootstrap["owner_principal_id"] is None
+        assert bootstrap["consumed_at"] is not None
+    finally:
+        database.close()
+
+
+@pytest.mark.postgres
+def test_postgres_explicit_owner_bootstrap_is_single_use(
+    managed_postgres_dsn: str,
+) -> None:
+    issuer = "https://apps-staging.comfforts.com/_platform"
+    subject = "postgres-platform-owner"
+    settings = PrincipalBootstrapSettings(
+        storage_backend="postgres",
+        postgres_dsn=managed_postgres_dsn,
+        app_platform_issuer=issuer,
+        app_platform_owner_subject=subject,
+    )
+    migrate(settings)
+
+    result = bootstrap_owner(settings)
+
+    assert result["principal_id"] == derive_principal_id(issuer, subject)
+    assert result["bootstrap"] == "consumed"
+    with pytest.raises(RuntimeError, match="already been consumed"):
+        bootstrap_owner(settings)
 
 
 def test_persistence_operator_commands_preserve_local_sqlite_mode(tmp_path: Path) -> None:

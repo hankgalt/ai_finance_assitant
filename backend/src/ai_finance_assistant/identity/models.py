@@ -29,25 +29,25 @@ class PrincipalStatus(StrEnum):
 class VerifiedIdentity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    issuer: str = Field(min_length=1, max_length=256)
+    issuer: str = Field(min_length=1, max_length=512)
     subject: str = Field(min_length=1, max_length=256)
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
 
 
 class ApplicationPrincipal(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     principal_id: Identifier
-    issuer: str = Field(min_length=1, max_length=256)
+    issuer: str = Field(min_length=1, max_length=512)
     subject: str = Field(min_length=1, max_length=256)
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
     role: PrincipalRole
     status: PrincipalStatus
     created_at: AwareDatetime
     updated_at: AwareDatetime
 
 
-IdentityMode = Literal["loopback_development", "iap"]
+IdentityMode = Literal["loopback_development", "iap", "app_platform"]
 
 
 class PrincipalView(BaseModel):
@@ -56,7 +56,7 @@ class PrincipalView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     principal_id: Identifier
-    email: str = Field(min_length=3, max_length=320)
+    email: str | None = Field(default=None, min_length=3, max_length=320)
     role: PrincipalRole
     status: PrincipalStatus
     identity_mode: IdentityMode
