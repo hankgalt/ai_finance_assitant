@@ -709,6 +709,7 @@ def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
 
 def test_browser_bootstrap_hides_invalid_challenge_and_identity_details(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     signed = SignedPlatformFixture()
     verifier = PlatformAssertionVerifier(
@@ -754,11 +755,26 @@ def test_browser_bootstrap_hides_invalid_challenge_and_identity_details(
             headers={"X-Comfforts-Verified-Identity": signed.assertion()},
             follow_redirects=False,
         )
+        monkeypatch.setattr(
+            app.state.services.principal_repository,
+            "validate_platform_owner_bootstrap_challenge",
+            lambda _: None,
+        )
+        cookie_attribute_injection = client.get(
+            "/api/v1/identity/bootstrap-owner",
+            params={
+                "bootstrap_token": ("attacker-controlled-bootstrap-token; Path=/; SameSite=None")
+            },
+            headers={"X-Comfforts-Verified-Identity": signed.assertion()},
+            follow_redirects=False,
+        )
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "OWNER_BOOTSTRAP_UNAVAILABLE"
     assert malformed.status_code == 409
     assert malformed.json()["error"]["code"] == "OWNER_BOOTSTRAP_UNAVAILABLE"
+    assert cookie_attribute_injection.status_code == 409
+    assert "set-cookie" not in cookie_attribute_injection.headers
     assert "platform-subject-1" not in response.text
     assert BOOTSTRAP_TOKEN not in response.text
 

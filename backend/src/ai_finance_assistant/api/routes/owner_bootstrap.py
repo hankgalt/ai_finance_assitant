@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Query, Request
@@ -16,6 +17,7 @@ from ai_finance_assistant.identity.models import VerifiedIdentity
 router = APIRouter(prefix="/v1/identity", tags=["identity"])
 
 _COOKIE_NAME = "__Secure-aifa-owner-bootstrap"
+_BOOTSTRAP_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _CONFIRMATION_HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Finance owner bootstrap</title></head>
@@ -69,6 +71,24 @@ def _cookie_path(request: Request) -> str:
     return f"{request.app.state.settings.base_path}{request.url.path}"
 
 
+def _canonical_bootstrap_token(token: str) -> str:
+    """Return an unchanged canonical token or raise the generic bootstrap refusal.
+
+    Cookie-bound values must be 32-128 ASCII URL-safe characters. The function performs no
+    trimming or normalization, so alternate encodings and cookie syntax cannot become aliases for
+    the operator-created challenge.
+    """
+
+    if _BOOTSTRAP_TOKEN_PATTERN.fullmatch(token) is None:
+        raise ApiProblem(
+            409,
+            "OWNER_BOOTSTRAP_UNAVAILABLE",
+            ErrorCategory.CONFLICT,
+            "Owner bootstrap is unavailable.",
+        )
+    return token
+
+
 def _require_challenge(request: Request, challenge: str) -> None:
     """Validate a pending challenge and collapse syntax, expiry, and mismatch failures."""
 
@@ -103,12 +123,13 @@ async def confirm_owner_bootstrap(
 
     await _verified_identity(request)
     if bootstrap_token is not None:
-        _require_challenge(request, bootstrap_token)
+        canonical_token = _canonical_bootstrap_token(bootstrap_token)
+        _require_challenge(request, canonical_token)
         clean_path = _cookie_path(request)
         response = RedirectResponse(clean_path, status_code=303)
         response.set_cookie(
             _COOKIE_NAME,
-            bootstrap_token,
+            canonical_token,
             max_age=600,
             secure=True,
             httponly=True,
@@ -123,7 +144,8 @@ async def confirm_owner_bootstrap(
             ErrorCategory.CONFLICT,
             "Owner bootstrap is unavailable.",
         )
-    _require_challenge(request, aifa_owner_bootstrap)
+    canonical_token = _canonical_bootstrap_token(aifa_owner_bootstrap)
+    _require_challenge(request, canonical_token)
     return _harden(HTMLResponse(_CONFIRMATION_HTML))
 
 
@@ -150,10 +172,11 @@ async def complete_owner_bootstrap(
             ErrorCategory.CONFLICT,
             "Owner bootstrap is unavailable.",
         )
+    canonical_token = _canonical_bootstrap_token(aifa_owner_bootstrap)
     try:
         _services(request).principal_repository.bootstrap_platform_owner(
             identity,
-            challenge=aifa_owner_bootstrap,
+            challenge=canonical_token,
         )
     except (RuntimeError, ValueError) as error:
         raise ApiProblem(

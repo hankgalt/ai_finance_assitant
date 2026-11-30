@@ -10,20 +10,18 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-11-29
+Status snapshot: 2026-11-30
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 and 1 are complete on the
-  protected integration branch. Slice 2 is implemented and verified on
-  `feat/platform-identity-bootstrap` and awaits review and merge; registration, deployment, and
-  external mutation have not started.
-- **Current work item:** Review the Slice 2 Platform Identity, schema-v6 Principal,
-  independently verifying frontend runtime, and post-registration browser-authenticated owner
-  bootstrap implementation, then merge it into `feat/app-platform-migration` only if its recorded
-  compatibility and security checks remain green.
-- **Next implementation item:** M12 Slice 3 — select and implement the new Finance-owned project
-  foundation after Slice 2 merges. Destination project, private-connectivity, Qdrant,
-  jointly mapped detachment evidence, and retention decisions remain entry gates for the external
-  Candidate operation.
+- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 2 are complete on
+  the protected integration branch. Slice 3 is current; registration, deployment, and external
+  mutation have not started.
+- **Current work item:** M12 Slice 3 — select and implement the project-parameterized,
+  Finance-owned foundation for state, WIF, registry, service identities, budget, secrets, Cloud
+  SQL, migrations, retention, and the selected private-connectivity topology. Destination project,
+  Qdrant, jointly mapped detachment evidence, and retention decisions must be resolved before the
+  external Candidate operation.
+- **Next implementation item:** M12 Slice 4 — implement the separate Finance-owned `web` and `api`
+  attachment definitions after the Slice 3 foundation is complete.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
@@ -99,7 +97,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–1 complete; Slice 2 implemented and awaiting review/merge | **Current** | App Platform staging adoption. Review and merge the identity/bootstrap slice, then begin the new-project foundation. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–2 complete; Slice 3 current | **Current** | App Platform staging adoption. Implement the Finance-owned new-project foundation, then proceed to the two attachment definitions. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

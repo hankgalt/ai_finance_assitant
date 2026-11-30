@@ -6,9 +6,8 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Slices 0 and 1 are complete on the protected integration branch; Slice 2 is
-implemented on its named branch and awaits review and merge. External mutations have not started.
-M12 exits only after Accepted Source
+Status: **In progress — Slices 0 through 2 are complete on the protected integration branch; Slice
+3 is current. External mutations have not started. M12 exits only after Accepted Source
 qualification evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034; EVAL-21
@@ -204,8 +203,7 @@ optional display metadata and bootstrap provenance, explicit browser-authenticat
 owner-bootstrap operator, resolution-only ordinary runtime, explicit later-Principal provisioning
 seam, and the complete identity/authorization negative matrix.
 
-Current delivery state: **implemented and verified on `feat/platform-identity-bootstrap`; awaiting
-review and merge into the protected integration branch**.
+Current delivery state: **complete on the protected integration branch**.
 
 Delivered in this slice:
 
@@ -256,7 +254,9 @@ Security and privacy impact: the frontend no longer relies on an unauthenticated
 both attachments fail closed independently and return generic client errors. Email is removed from
 the identity/authorization key, JWKS retrieval is HTTPS-only, same-origin, redirect-free, streamed,
 and size bounded, and no assertion, key, Principal subject, credential, or user data is committed in
-the contracts or image configuration. Ordinary visitor traffic cannot create an owner; only the
+the contracts or image configuration. The bootstrap route independently constrains a cookie-bound
+challenge to its exact URL-safe alphabet and length before cookie construction, then the repository
+revalidates the pending digest. Ordinary visitor traffic cannot create an owner; only the
 operator-armed bootstrap route can consume the challenge. The bootstrap cannot reopen after
 successful use or after upgrading a populated schema-v4 store, and Finance does not cache current
 Platform Membership as application authority.
@@ -267,12 +267,14 @@ Shared Edge, or establish Candidate/Accepted Source evidence. Live key rotation,
 replacement, candidate route activation followed by execution of `bootstrap-owner` and exact
 provenance readback, later-login resolution of that same owner through the real restricted route,
 direct-origin denial, and retained Principal readback remain Candidate and Accepted Source gates.
-After review and merge, Slice 3 may implement only the Finance-owned new-project foundation and its
-unresolved entry decisions.
+Slice 3 may now implement only the Finance-owned new-project foundation and its unresolved entry
+decisions.
 
 ### Slice 3 — new-project foundation
 
 Branch: `feat/platform-project-foundation`
+
+Current delivery state: **current — not implemented**.
 
 Implement project-parameterized bootstrap/state/WIF/registry/identity/budget/secret/Cloud SQL/
 migration/retention modules and the selected private-connectivity topology. Reviewed plans must
