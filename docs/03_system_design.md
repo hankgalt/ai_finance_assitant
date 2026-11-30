@@ -677,11 +677,15 @@ Finance Candidate deployment then creates both unregistered targets from one exa
 clean, pushed integration-branch revision. Candidate Source Qualification temporarily registers
 that revision through App Platform staging and exercises real shared-edge identity, routing,
 network, IAM, product, failure, rollback, and restoration behavior. Candidate success is a
-prerequisite for Finance release qualification and merge. After that revision merges, Accepted
-Source Qualification binds the exact accepted `main` revision, reconciles it to staging, and repeats
-the entire gate. Candidate evidence does not qualify the Accepted Source.
+prerequisite for merge but is not release qualification. Any non-`main` revision can produce only
+Candidate evidence for its exact latest SHA. After the cumulative Candidate-qualified revision
+merges, staging Release Qualification binds the distinct exact accepted `main` revision, reconciles
+it to staging, and repeats the entire gate. Candidate evidence does not qualify the Accepted Source.
 
-M13 separately gates greenfield production activation; staging evidence never qualifies production
-or authorizes production DNS. M14 separately begins with a read-only audit of former-project
-residue and permits deletion only from an exact owner-approved manifest. Neither M12 nor M13
-authorizes cleanup.
+M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
+production activation. Non-`main` M13 revisions can produce only production Candidate evidence;
+production Release Qualification binds an exact Finance `main` revision. Staging or Candidate
+evidence never qualifies production or authorizes production DNS.
+M14 begins only after M13 completes, refreshes any preliminary former-project inventory recorded
+during M12, and permits deletion only from an exact owner-approved manifest. A preliminary inventory
+or M13 completion does not itself authorize cleanup.

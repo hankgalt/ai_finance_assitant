@@ -2,11 +2,12 @@
   "schema_version": "1",
   "manifest_id": "former-project-cleanup-2026-11-30",
   "created_at": "2026-11-30T00:48:18Z",
-  "status": "awaiting_explicit_owner_approval_no_commands_authorized",
+  "status": "inactive_m12_draft_m14_not_started_no_commands_authorized",
   "authority": {
     "requirement": "PR-018",
     "decisions": ["ADR-031", "ADR-033"],
-    "milestone": "M14",
+    "preparation_milestone": "M12",
+    "future_execution_milestone": "M14",
     "audit": "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
   },
   "approval": {
@@ -16,6 +17,8 @@
     "approved_manifest_id": null
   },
   "guardrails": {
+    "m13_completion_required": true,
+    "fresh_m14_inventory_required": true,
     "abort_on_drift": true,
     "whole_project_deletion": false,
     "disable_project_apis": false,
@@ -36,6 +39,8 @@
     "The Finance-titled IAP OAuth brand, external Qdrant cluster, and registrar control plane are excluded and remain unresolved."
   ],
   "preconditions": [
+    "Confirm M13 production activation is complete at exact accepted Finance and platform revisions.",
+    "Replace this inactive draft with a fresh M14 manifest compiled from post-M13 provider and external-system readback.",
     "Re-read every target and confirm its identifier, Finance ownership, labels, and dependency posture match the audit.",
     "Confirm no accepted App Platform Registration Generation and no M12 or M13 candidate references project comfforts-369117.",
     "Confirm the Terraform state buckets contain no live lock object.",

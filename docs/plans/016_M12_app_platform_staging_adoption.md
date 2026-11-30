@@ -6,8 +6,9 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Finance authority adopted; implementation and external operations have not
-started. Acceptance of this authority on Finance `main` is the Slice 0 exit gate.**
+Status: **In progress — Finance authority adopted; implementation and external mutations have not
+started. Slice 0 exits on the protected integration branch; M12 exits only after Accepted Source
+qualification evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033; EVAL-21
 
@@ -33,10 +34,10 @@ Principal-owned data, or authorize former-project cleanup.
 
 ## Dependencies and entry decisions
 
-Before Finance implementation begins, this authority must be merged to `main` and the integration
-branch must be resynchronized from that accepted revision. Slice 0 requires no App Platform source,
-plan, selection, registration, or infrastructure change. The current accepted platform interfaces
-and qualification evidence are external inputs that Finance implements against.
+Before Slice 1 begins, this authority must pass the required checks and be accepted into the
+protected `feat/app-platform-migration` integration branch. Slice 0 requires no App Platform source,
+plan, selection, registration, deployment, or infrastructure change. The current accepted platform
+interfaces and qualification evidence are external inputs that Finance implements against.
 
 Before Candidate Source Qualification or another external operation:
 
@@ -55,6 +56,10 @@ Before Candidate Source Qualification or another external operation:
 
 Missing or stale inputs block external work. They do not block credential-free contract,
 identity, policy, or Terraform-prototype implementation.
+
+The preliminary former-project inventory and draft cleanup manifest committed with this authority
+are M12 supporting documents only. They record a reviewable future cleanup boundary, do not start
+M14, and must be refreshed after M13 before any M14 action can be proposed or approved.
 
 ## Identity and access contract
 
@@ -110,37 +115,47 @@ Finance-owned.
 ### Candidate Source Qualification
 
 Under separately approved joint operator authority, App Platform compiles and registers the exact
-Candidate request at the staging route. EVAL-21 exercises real Platform login/session/membership,
-assertion/JWKS verification, Shared VPC and caller IAM, longest-mount routing, direct-origin denial,
-product journeys, failure isolation, complete-generation rollback, and restoration. This is the
-first gate that may claim App Platform Candidate compatibility. Passing it is a prerequisite for
-Finance release qualification and for merging that Candidate revision to `main`; it is not a Slice
-0 prerequisite.
+Candidate request at the staging route. Any clean, pushed non-`main` branch may qualify only its
+latest exact revision; work-branch evidence does not transfer to a later integration revision.
+EVAL-21 exercises real Platform login/session/membership, assertion/JWKS verification, Shared VPC
+and caller IAM, longest-mount routing, direct-origin denial, product journeys, failure isolation,
+complete-generation rollback, and restoration. This gate may claim App Platform Candidate
+compatibility only. Passing it is a prerequisite for merging that exact revision toward `main`, but
+it is neither staging release qualification nor a Slice 0 prerequisite. Candidate evidence is
+never release evidence.
 
 ### Accepted Source Qualification
 
-After the qualified integration revision merges to `main`, Finance reconciles both targets to
-`environment=staging`, emits a monotonic request bound to the accepted Finance revision, and repeats
-the complete joint gate. Application adoption is qualified only by this revision-scoped result.
+After the Candidate-qualified cumulative integration revision merges to `main`, the merge result is
+a distinct Accepted Source revision with no inherited release claim. Finance reconciles both
+targets to `environment=staging`, emits a monotonic request bound to that exact `main` revision, and
+repeats the complete joint gate. Staging Release Qualification and application adoption are
+established only by this revision-scoped `main` result.
 
 ## Integration-branch workflow
 
 The protected integration branch is `feat/app-platform-migration`.
 
 1. `docs/app-platform-adoption-authority` targets the integration branch.
-2. The authority-only integration revision targets `main` before any cloud or registration action.
-3. Resynchronize the integration branch from that accepted authority.
-4. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
+2. Required checks and review pass, the authority revision merges into the protected integration
+   branch, and Slice 0 exits without a deployment, registration, or cloud mutation.
+3. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
    request; each preceding slice merges before the next branch is created.
-5. Commit and push one exact clean integration revision after the implementation slices and
+4. Commit and push one exact clean integration revision after the implementation slices and
    Compatibility Qualification pass.
-6. Candidate Source Qualification runs only against that committed revision. A tracked source
-   change invalidates the affected qualification and blocks Finance release qualification.
-7. Only the Candidate-qualified integration revision may target `main`; the main ruleset reruns its
-   required checks and produces the accepted Finance release revision.
-8. Slice 6 starts from that clean accepted `main` revision and records Accepted Source staging
-   evidence without changing implementation. The exact main revision is mandatory Slice 6 evidence.
-   A defect returns to a new implementation slice and invalidates the affected evidence.
+5. Any clean pushed non-`main` revision may run Candidate Qualification for only its exact latest
+   SHA. This remains true for a work branch targeting the integration branch and for the integration
+   branch or another work branch targeting `main`; a pull request's base branch does not make its
+   head revision a `main` revision. The cumulative pre-merge gate runs against the latest committed
+   integration revision; a source change invalidates the affected Candidate evidence.
+6. After that exact integration revision passes Candidate Qualification, its pull request may merge
+   to `main`. The merge and main ruleset produce a distinct Accepted Source SHA; Candidate evidence
+   does not qualify it for release.
+7. Slice 6 invokes staging Release Qualification from that exact clean `main` revision—not from an
+   evidence branch. After the run completes, an evidence-only branch based on that revision records
+   the Accepted Source result. Its branch SHA is not release-qualified. A defect returns to a new
+   implementation slice and invalidates the affected evidence. M12 exits only when the resulting
+   evidence is accepted on `main`.
 
 ## Ordered Finance slices
 
@@ -150,8 +165,9 @@ Branch: `docs/app-platform-adoption-authority`
 
 Adopt PR-018, ADR-031 through ADR-033, M12 through M14, and EVAL-21; preserve M11 as historical
 truth; establish the access, ownership, staging, production, and cleanup boundaries; and record the
-remaining entry decisions above. Exit requires this authority on Finance `main`. It requires no App
-Platform repository or external-system change, and no cloud operation occurs.
+remaining entry decisions above. Exit requires this authority to pass required checks and merge into
+the protected integration branch. It requires no App Platform repository change, registration,
+deployment, cleanup, or cloud mutation.
 
 ### Slice 1 — handoff contracts and lifecycle guards
 
@@ -191,18 +207,20 @@ Branch: `feat/platform-adoption-qualification`
 
 Release fresh knowledge, deploy the exact committed Candidate revision, execute joint registration
 and EVAL-21, exercise failure cases and whole-generation rollback/restoration, and retain separate
-secret-free Finance and platform Candidate evidence. Candidate success is required before Finance
-release qualification or merge to `main`.
+secret-free Finance and platform Candidate evidence. Candidate success permits that exact revision
+to proceed toward `main`; it is not staging Release Qualification.
 
 ### Slice 6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
 From the exact accepted Finance `main` revision produced after Candidate qualification, reconcile
-the staging labels, publish a new monotonic request, repeat EVAL-21, and record exact Finance and
-platform revisions, bundle/request/target/image digests, generation, results, failures, warnings,
-skips, and limitations. Slice 6 cannot exit without evidence bound to that main revision. No
-implementation changes are permitted.
+the staging labels, publish a new monotonic request, and run staging Release Qualification by
+repeating EVAL-21. Only after that main-revision run completes, create the evidence branch from the
+qualified revision and record exact Finance and platform revisions, bundle/request/target/image
+digests, generation, results, failures, warnings, skips, and limitations. The evidence-branch SHA
+is not release-qualified and cannot substitute for the recorded `main` SHA. Slice 6 cannot exit
+without evidence bound to that main revision. No implementation changes are permitted.
 
 ## Acceptance and evidence
 

@@ -84,8 +84,7 @@ M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
 M9.1 + accepted PR-018/ADR-031–ADR-033 authority → M12, independent of M10
-M12 → M13
-accepted ADR-033 cleanup boundary → M14, independent of M12 and M13
+M12 → M13 → M14
 ~~~
 
 M1, M2, and provider-contract portions of M3 can proceed in parallel after M0 when staffing allows. M7 renders generic persisted RunEvents first. M6.1 later emits response-cache activity through that existing tool-event contract, and M8 independently qualifies both features for release. Evaluation fixtures begin with their owning milestone and are consolidated in M8. No milestone waits until M8 to add its critical tests. M9.1 changes repository ownership after the release without changing product behavior. M10 is a post-release planned enhancement; its provider-independent import path remains useful even if no live banking provider is ever approved.
@@ -95,10 +94,9 @@ M11 slice rather than being deferred to final qualification. Production-hardenin
 corrected MVP remains explicitly deferred and separately gated.
 M12 replaces M11's unavailable IAP edge only as the active external deployment direction; it does
 not rewrite M11's historical qualification. M12 first qualifies staging App Platform adoption,
-M13 separately qualifies production activation, and M14 separately audits former-project residue.
-M14 may proceed before, during, or after M12 and M13 because the former project is not their runtime
-or rollback dependency. A discovered security, ownership, billing, or DNS conflict may still block
-the affected migration or production operation.
+M13 then separately qualifies production activation, and only after M13 completes does M14 refresh
+the former-project inventory and consider exact authorized cleanup. A preliminary inventory may be
+retained during M12 as supporting planning input, but it is not M14 execution or cleanup authority.
 
 ## 4. Mapping from the previous milestone plan
 
@@ -130,8 +128,8 @@ are historical M9 evidence, not current work gates. M10 is the independent post-
 implementation and does not require a banking-data provider. M11 is the independent post-release
 private multi-user deployment track whose immediate release is the corrected owner-operated demo
 MVP and is now historical deployment truth. M12 is the current App Platform staging-adoption track;
-M13 is its separately gated production successor. M14 is the independent former-project audit and
-cleanup track. M10 remains independent of M11–M14. Anonymous public availability remains out of
-scope unless separately approved.
+M13 is its separately gated production successor, and M14 follows completed M13 for former-project
+audit and possible cleanup. M10 remains independent of M11–M14. Anonymous public availability
+remains out of scope unless separately approved.
 
 Stop a milestone when a critical dependency, source-use right, data-integrity policy, security decision, or external authority is missing. Record the blocker rather than substituting invented data, bypassing a gate, or weakening the requirement. Near-complete work is not milestone completion.

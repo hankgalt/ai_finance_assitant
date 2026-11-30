@@ -2,11 +2,12 @@
   "schema_version": "1",
   "audit_id": "former-project-residual-audit-2026-11-30",
   "observed_at": "2026-11-30T00:48:18Z",
-  "status": "read_only_inventory_complete_cleanup_not_authorized",
+  "status": "preliminary_m12_supporting_snapshot_m14_not_started",
   "authority": {
     "requirement": "PR-018",
     "decisions": ["ADR-031", "ADR-033"],
-    "milestone": "M14",
+    "preparation_milestone": "M12",
+    "future_execution_milestone": "M14",
     "source_revision": "d5d424436dd54005f954fe1e665d48d6f02ae5df"
   },
   "operators": {
@@ -252,6 +253,7 @@
     ]
   },
   "limitations": [
+    "This preliminary M12 snapshot is not M14 execution evidence and must be refreshed after M13 completes.",
     "Cloud Asset Inventory and service-specific APIs are eventually consistent; every destructive target requires immediate pre-action readback.",
     "The disabled Serverless VPC Access API was not enabled for this audit; Terraform never declared a VPC Access connector and Cloud Asset Inventory returned none for the Finance query.",
     "No secret payload, Terraform state value, application data, or Qdrant credential was read.",

@@ -62,5 +62,6 @@ retention; ADR-028 resolves only the bounded private-demo response-cache policy;
 capability ownership durable. ADR-030 records the qualified former IAP deployment. ADRs 031–033
 replace it only as the active deployment direction and resolve the App Platform ownership,
 identity/authorization, attachment-set, and greenfield-state boundaries. M12, M13, and M14 retain
-separate staging, production, and former-project gates. Remaining decisions require evidence in
-their owning capability and milestone acceptance gate.
+separate ordered staging, production, and former-project gates: M12 completion gates M13, and M13
+completion gates M14. Remaining decisions require evidence in their owning capability and milestone
+acceptance gate.

@@ -17,11 +17,12 @@
   interface is `contracts/deployment/private-demo-qualification.v1.json`.
 - `private-demo-e66751dc36ed1cd342b0480248ce772c64896834.v1.json` is the reviewed qualified
   owner-only `credential_free` private-demo MVP record.
-- `former-project-residual-audit-2026-11-30.v1.json` records M14's read-only comparison of
-  former-project provider state, Terraform address state, GitHub configuration, and public DNS.
-- `former-project-cleanup-manifest-2026-11-30.v1.json` is the exact Finance-only deletion manifest.
-  Its `awaiting_explicit_owner_approval_no_commands_authorized` status means that it is evidence and
-  a proposal only; it does not authorize any command.
+- `former-project-residual-audit-2026-11-30.v1.json` records a preliminary M12 supporting snapshot
+  of former-project GCP state, Terraform address state, GitHub configuration, and public DNS. M14
+  must refresh it after M13 and inspect the unresolved external control planes.
+- `former-project-cleanup-manifest-2026-11-30.v1.json` is an inactive draft of possible
+  Finance-only deletion commands. Its status means it is neither approved nor executable; M14 must
+  compile a fresh exact manifest after its post-M13 inventory.
 
 Published image digests, attestations, Terraform plans, staging results, deployment records, and
 rollback evidence belong here when their owning capability runs. Runtime credentials, browser

@@ -13,18 +13,17 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 Status snapshot: 2026-11-29
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slice 0 has adopted Finance-owned
-  authority; implementation and external operations have not started.
-- **Current work item:** Merge the authority-only integration revision to Finance `main`, then
-  resynchronize the integration branch. No App Platform change is required to complete Slice 0.
+  authority; implementation, registration, deployment, and external mutation have not started.
+- **Current work item:** Pass the required checks and merge the Slice 0 authority into the protected
+  `feat/app-platform-migration` integration branch. No App Platform change or `main` merge is
+  required to complete Slice 0.
 - **Next implementation item:** M12 Slice 1 — implement the handoff contracts and fail-before-
-  mutation lifecycle guards after the Finance authority gate passes. Destination-project,
+  mutation lifecycle guards from the accepted integration branch. Destination-project,
   private-connectivity, Qdrant, contract-digest, detachment-evidence, and retention decisions remain
   entry gates for the external Candidate operation.
-- **Parallel work in progress:** M14 has explicit authority for a read-only inventory of former
-  project `comfforts-369117`. No resource deletion is approved until the resulting exact classified
-  manifest receives separate owner approval.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
-  M14 proceeds independently and does not otherwise wait for or block M12 or M13.
+  M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
+  clean only a newly validated and separately approved exact manifest.
 - **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
   milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
   v1 contract/parser/fixture foundation.
@@ -97,9 +96,9 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — authority adopted; implementation not started | **Current** | App Platform staging adoption. Land the authority gate and resolve entry decisions before Slice 1. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — authority adopted; implementation not started | **Current** | App Platform staging adoption. Merge Slice 0 into the protected integration branch, then begin Slice 1 there. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
-| 018 | M14 | In progress — read-only audit complete; cleanup manifest awaiting owner approval | Parallel; independent of M12 and M13 | Review the exact Finance-only cleanup manifest, acknowledge its data-loss and fail-closed effects, then either approve it unchanged or request revisions. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
+| 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## Adopted App Platform migration authority
 

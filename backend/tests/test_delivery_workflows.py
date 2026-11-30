@@ -20,6 +20,18 @@ APP_PLATFORM_STARTING_PROMPT = (
     REPO_ROOT / "docs/integrations/app_platform_migration_starting_prompt.md"
 )
 APP_PLATFORM_M12_PLAN = REPO_ROOT / "docs/plans/016_M12_app_platform_staging_adoption.md"
+APP_PLATFORM_M13_PLAN = REPO_ROOT / "docs/plans/017_M13_app_platform_production_activation.md"
+APP_PLATFORM_M14_PLAN = (
+    REPO_ROOT / "docs/plans/018_M14_former_project_residual_audit_and_cleanup.md"
+)
+FORMER_PROJECT_AUDIT = (
+    REPO_ROOT
+    / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
+)
+FORMER_PROJECT_CLEANUP_DRAFT = (
+    REPO_ROOT
+    / "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json"
+)
 APP_PLATFORM_REVIEW_REVISION = "22f32da94854bbc265d40c8125f56b4efbbe7558"
 ACTION_REF = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)(?:\s+#.*)?$", re.MULTILINE)
 IMMUTABLE_ACTION_REF = re.compile(r"^[^@]+@[0-9a-f]{40}$")
@@ -237,6 +249,10 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assets = APP_PLATFORM_ASSETS.read_text(encoding="utf-8")
     starting_prompt = APP_PLATFORM_STARTING_PROMPT.read_text(encoding="utf-8")
     m12_plan = APP_PLATFORM_M12_PLAN.read_text(encoding="utf-8")
+    m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
+    m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
+    former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
+    cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
     normalized_handoff = " ".join(handoff.split())
     normalized_assets = " ".join(assets.split())
     normalized_prompt = " ".join(starting_prompt.split())
@@ -269,18 +285,26 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
     assert "Status: **In progress — Finance authority adopted" in m12_plan
-    assert "Before Finance implementation begins" in m12_plan
-    assert "this authority must be merged to `main`" in normalized_m12_plan
+    assert "Before Slice 1 begins" in m12_plan
+    assert "accepted into the protected" in normalized_m12_plan
+    assert "integration branch" in normalized_m12_plan
     assert "Slice 0 requires no App Platform source" in normalized_m12_plan
     assert "fail-before-mutation destruction guards" in normalized_m12_plan
-    assert "no cloud operation occurs." in normalized_m12_plan
+    assert "cloud mutation" in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan
-    assert (
-        "Candidate success is required before Finance release qualification" in normalized_m12_plan
-    )
-    assert (
-        "Slice 6 cannot exit without evidence bound to that main revision." in normalized_m12_plan
-    )
+    assert "Candidate evidence is never release evidence" in normalized_m12_plan
+    assert "a pull request's base branch does not make its head revision" in normalized_m12_plan
+    assert "staging Release Qualification" in normalized_m12_plan
+    assert "Its branch SHA is not release-qualified" in normalized_m12_plan
+    assert "production Release Qualification" in " ".join(m13_plan.split())
+    assert "Required predecessor:" in m14_plan
+    assert "M13" in m14_plan
+    assert "Planned — not implemented; M13 is the required predecessor" in m14_plan
+    assert former_project_audit["status"] == "preliminary_m12_supporting_snapshot_m14_not_started"
+    assert former_project_audit["authority"]["preparation_milestone"] == "M12"
+    assert cleanup_draft["status"] == ("inactive_m12_draft_m14_not_started_no_commands_authorized")
+    assert cleanup_draft["guardrails"]["m13_completion_required"] is True
+    assert cleanup_draft["approval"]["approved"] is False
     assert not (REPO_ROOT / "apps-platform").exists()
     assert not (WORKFLOW_ROOT / "apps-platform-ci.yml").exists()
 

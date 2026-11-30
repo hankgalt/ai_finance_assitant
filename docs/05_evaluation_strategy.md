@@ -82,7 +82,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
-| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact-revision Candidate and Accepted Source staging qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; critical product journeys, rollback/restoration, and destruction refusal pass; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact non-`main` Candidate Qualification and main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; critical product journeys, rollback/restoration, and destruction refusal pass; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -121,12 +121,16 @@ access, broader provider rights, or the production-hardening horizon.
 ### EVAL-21 App Platform adoption gate
 
 EVAL-21 has three cumulative layers. Compatibility Qualification is credential-free and does not
-register Finance. Candidate Source Qualification runs only against one committed, clean, pushed
-integration-branch revision temporarily registered through App Platform staging. Passing Candidate
-Qualification is a prerequisite for Finance release qualification and merge to `main`. Accepted
-Source Qualification repeats the entire joint gate against the exact accepted `main` revision after
-it is reconciled as staging. A tracked source, contract, target, image, platform generation, or
-material configuration change invalidates the affected evidence.
+register Finance. Any committed, clean, pushed non-`main` revision may run Candidate Source
+Qualification only for its exact latest SHA; the cumulative M12 pre-merge gate uses the integration
+revision temporarily registered through App Platform staging. A pull request targeting the
+integration branch or `main` remains non-`main` and Candidate-only until its revision is merged.
+Passing Candidate Qualification is a prerequisite for merge but is not release qualification.
+Accepted Source staging Release
+Qualification repeats the entire joint gate against the distinct exact accepted `main` revision
+after it is reconciled as staging. A tracked source, contract, target, image, platform generation,
+or material configuration change invalidates the affected evidence. Evidence-only branches record a
+completed main-revision result; they do not run or inherit Release Qualification for their own SHA.
 
 The gate contains these required groups:
 
@@ -159,9 +163,12 @@ The gate contains these required groups:
    Accepted Source, production, or former-project cleanup evidence; Slice 6 requires a distinct
    record bound to the exact accepted Finance `main` revision.
 
-M13 extends these groups with separately selected production state, hardening, DNS/TLS publication,
-and production rollback gates. M14 begins with a read-only residual inventory and uses a separately
-approved exact deletion manifest; EVAL-21 staging success authorizes neither operation.
+M13 begins after M12 completes and extends these groups with separately selected production state,
+hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce
+only Candidate evidence; production Release Qualification requires an exact accepted Finance
+`main` revision. M14 begins only after M13 completes, refreshes any preliminary residual snapshot,
+and uses a separately approved exact deletion manifest; EVAL-21 staging success and M13 completion
+authorize no cleanup by themselves.
 
 ## 4. Retrieval evaluation and collection activation
 
@@ -282,7 +289,8 @@ Noncritical threshold exceptions require a named owner, impact, mitigation, appr
 M8 produced the initial product release recommendation; M9 separately completed the coursework
 acceptance and packaging audit. M11's qualified result remains historical. M12 requires a new
 Accepted Source staging recommendation and cannot inherit local, M11, Compatibility, or Candidate
-results; M13 and M14 require their own environment- and operation-specific decisions.
+results; M13 requires its own production decision after M12, and M14 requires a fresh
+operation-specific decision after M13.
 
 ## 11. Evaluation risks
 

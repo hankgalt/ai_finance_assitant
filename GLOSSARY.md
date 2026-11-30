@@ -5,9 +5,9 @@
 **Application Principal:** The immutable product identity of one authenticated person, derived from a verified identity-provider issuer and subject. Email is mutable admission and display metadata, not the Principal's identity or a financial Account.
 _Avoid_: User email, login account, tenant email
 
-**Accepted Source:** The exact Finance revision on the accepted branch that is reconciled and
-qualified in its declared environment. Candidate evidence does not automatically qualify the
-Accepted Source.
+**Accepted Source:** The exact Finance `main` revision reconciled and release-qualified in its
+declared staging or production environment. Candidate evidence from any non-`main` branch does not
+qualify the Accepted Source.
 
 **App Platform:** The separately governed Comfforts platform that owns shared edge routing,
 Platform Identity, project connection, and application-registration lifecycle. It does not own
@@ -33,8 +33,10 @@ registration records.
 
 **Cash-flow import profile:** A versioned mapping from a bank or credit-card export's columns and date, amount, sign, and category conventions to canonical cash-flow transaction fields. It does not imply a live connection to the financial institution.
 
-**Candidate Source:** An exact frozen Finance integration revision used for joint qualification
-before acceptance. A source change invalidates affected Candidate evidence.
+**Candidate Source:** An exact frozen Finance revision on a branch other than `main`, including a
+work branch or the integration branch, used for Candidate Qualification before acceptance. A source
+change invalidates affected Candidate evidence, and Candidate evidence is never release evidence.
+The branch targeted by a pull request does not change this classification.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
@@ -94,6 +96,10 @@ _Avoid_: Answer database, agent memory
 **Registration Generation:** An immutable App Platform projection of one application's complete
 active attachment and route configuration. Activation and rollback operate on the generation as a
 whole.
+
+**Release Qualification:** Qualification bound to an exact Finance `main` revision in its declared
+staging or production environment. A revision that exists only on a work or integration branch can
+run Candidate Qualification only, even when its pull request targets `main`.
 
 **Production hardening:** Controls required before operating as a public multi-user financial product, beyond the initial local release.
 
