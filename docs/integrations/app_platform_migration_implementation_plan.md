@@ -24,7 +24,8 @@ adopted authority is:
 - `ADR-031` — App Platform shared edge and complete attachment set;
 - `ADR-032` — Platform Identity authentication and Finance authorization;
 - `ADR-033` — greenfield Finance Application State;
-- `ADR-034` — explicit pre-handoff Finance owner bootstrap;
+- `ADR-034` — operator-armed, browser-authenticated Finance owner bootstrap after candidate route
+  activation;
 - `M12` — new-project staging adoption and qualification;
 - `M13` — separately qualified production activation;
 - `M14` — post-M13 former-project residual audit and separately authorized cleanup; and
@@ -308,21 +309,26 @@ identity.
 ### 6.3 New owner Principal
 
 Current authority note: ADR-034 supersedes this supporting review's route-triggered bootstrap
-recommendation. The accepted flow now uses the explicit Finance operator command after runtime
-deployment and before handoff-request generation, followed by first-login resolution through the
-restricted route.
+recommendation. The accepted flow now emits the handoff request without owner state, activates the
+candidate route, and then uses an explicit Finance operator command to arm a short-lived challenge
+and open a Platform logout/login journey. The immutable issuer and subject come only from the
+signed Platform assertion presented to the dedicated Finance bootstrap route.
 
 No identity-link or retained-data migration is required. The new store starts empty. Schema version
-5 makes display email optional and separates immutable issuer/subject identity from display
-metadata.
+6 makes display email optional, separates immutable issuer/subject identity from display metadata,
+and records bounded bootstrap provenance without storing an assertion, session, challenge value,
+subject, or email in bootstrap state.
 
 The first-owner bootstrap must:
 
-1. run only for a verified platform identity on the `restricted` route;
-2. require the platform's reviewed owner-only member baseline;
-3. require an empty Principal table and an explicit single-use Finance bootstrap setting;
-4. atomically create the owner Principal from the verified platform issuer/subject; and
-5. disable bootstrap after readback.
+1. run only after the candidate route is active and only for a verified Platform identity;
+2. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
+3. force a Platform logout/login ceremony before the dedicated Finance route can consume the
+   challenge;
+4. atomically create the owner Principal from the assertion's verified issuer/subject and consume
+   the durable marker; and
+5. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
+   bundle digest, and identity-contract version.
 
 Unknown later subjects are denied until Finance explicitly provisions them. Email remains optional
 display metadata and never selects or transfers a Principal.
@@ -483,8 +489,10 @@ Branch: `feat/platform-identity-bootstrap`
 
 - implement the platform assertion Adapter and shared verifier;
 - add the verifying frontend runtime;
-- update backend identity access and schema version 5 for optional display metadata;
-- implement single-use empty-store owner bootstrap; and
+- update backend identity access and schema version 6 for optional display metadata and bounded
+  bootstrap provenance;
+- implement the short-lived, browser-authenticated, single-use empty-store owner bootstrap after
+  candidate route activation; and
 - retain the complete EVAL-19 authorization matrix with new platform fixtures.
 
 **Exit:** both targets independently reject invalid identity; the new owner has a fresh Principal
@@ -573,8 +581,9 @@ candidate/release evidence.
 7. The Platform Operator runs `application-handoff-check`, then `application-handoff`, inspects the
    compiled Version 3 attachment bundle and registration intent, and runs `platform-register`.
    Registration independently reads both targets and activates neither mapping unless both pass.
-8. Use the first verified platform request to perform and read back the controlled single-use owner
-   bootstrap, then qualify login, restricted admission, both application-side verifiers,
+8. Run the explicit Finance owner-bootstrap command, complete its Platform logout/login ceremony,
+   consume the short-lived challenge through the dedicated route, and read back the atomically
+   created owner, then qualify login, restricted admission, both application-side verifiers,
    longest-mount routing, product parity, direct-origin denial, data isolation, provider gates,
    failure isolation, accessibility, redaction, and application permissions.
 9. Exercise whole-generation rollback and restore the reviewed predecessor. Preserve separate

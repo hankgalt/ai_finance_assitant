@@ -12,7 +12,7 @@ PLATFORM_JWKS_URI = "https://apps-staging.comfforts.com/.well-known/jwks.json"
 
 
 def test_runtime_rejects_a_stale_application_schema_pin() -> None:
-    with pytest.raises(ValidationError, match="runtime storage schema version must be 5"):
+    with pytest.raises(ValidationError, match="runtime storage schema version must be 6"):
         Settings(storage_expected_schema_version=3)
 
 

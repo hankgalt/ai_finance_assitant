@@ -13,11 +13,13 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 Status snapshot: 2026-11-29
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 and 1 are complete on the
-  protected integration branch. Slice 2 is implemented on `feat/platform-identity-bootstrap` and
-  awaits review and merge; registration, deployment, and external mutation have not started.
-- **Current work item:** Review the Slice 2 Platform Identity, schema-v5 Principal, and independently
-  verifying frontend-runtime implementation, then merge it into `feat/app-platform-migration` if
-  its recorded compatibility and security checks remain green.
+  protected integration branch. Slice 2 is implemented and verified on
+  `feat/platform-identity-bootstrap` and awaits review and merge; registration, deployment, and
+  external mutation have not started.
+- **Current work item:** Review the Slice 2 Platform Identity, schema-v6 Principal,
+  independently verifying frontend runtime, and post-registration browser-authenticated owner
+  bootstrap implementation, then merge it into `feat/app-platform-migration` only if its recorded
+  compatibility and security checks remain green.
 - **Next implementation item:** M12 Slice 3 — select and implement the new Finance-owned project
   foundation after Slice 2 merges. Destination project, private-connectivity, Qdrant,
   jointly mapped detachment evidence, and retention decisions remain entry gates for the external

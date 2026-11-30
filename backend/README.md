@@ -6,10 +6,12 @@ M12 adds an `app_platform` identity mode for the restricted Finance route. The b
 separate frontend runtime both use `ai_finance_assistant.identity.platform` to independently verify
 the closed Version 2 ES256 assertion contract against the exact platform issuer, Finance audience,
 and same-origin JWKS endpoint. Finance derives Application Principals only from immutable issuer and
-subject; email is optional display metadata. Schema version 5 provides a durable, atomic,
-single-use empty-store owner bootstrap through the separate `make bootstrap-owner` operator step.
-Normal requests never create Principals, and unknown later identities remain denied until explicit
-Finance-owned provisioning. `contracts/deployment/application-access.v2.json` is the current
+subject; email is optional display metadata. Schema version 6 provides durable bootstrap provenance
+and a short-lived one-use browser challenge. After candidate route activation, the separate
+`make bootstrap-owner` operator step consumes the exact integration bundle and digest, opens the
+App Platform logout/login ceremony, and creates the owner only from the independently verified
+assertion. Ordinary requests never create Principals, and unknown later identities remain denied
+until explicit Finance-owned provisioning. `contracts/deployment/application-access.v2.json` is the current
 compatibility contract; the Version 1 IAP contract remains historical M11 compatibility. These
 repository controls do not claim a deployed target, active registration, Candidate qualification,
 or Accepted Source staging release.
@@ -31,10 +33,10 @@ managed PostgreSQL application repository plus the official LangGraph PostgreSQL
 production web process uses `AIFA_STORAGE_MIGRATION_MODE=verify_only`; schema DDL is an explicit
 operator action through `make managed-state-migrate`. Retention is an independent scheduled command
 through `make managed-state-retention`, and `make managed-state-status` reports only non-secret
-schema compatibility. After the deployed schema and runtimes are ready, `make bootstrap-owner`
-requires `AIFA_APP_PLATFORM_ISSUER` and `AIFA_APP_PLATFORM_OWNER_SUBJECT`, accepts optional
-`AIFA_APP_PLATFORM_OWNER_DISPLAY_EMAIL`, and must complete before Application Handoff Request
-generation. Its result omits the raw subject and database configuration. The opt-in PostgreSQL
+schema compatibility. After App Platform activates the candidate route, run `make bootstrap-owner
+INTEGRATION_BUNDLE=<path> INTEGRATION_BUNDLE_DIGEST=<sha256:...>`. It opens the browser journey and
+waits for bounded readback; it does not accept owner subject or email configuration. Its result
+omits the raw subject, assertion, challenge, and database configuration. The opt-in PostgreSQL
 integration test uses
 `AIFA_TEST_POSTGRES_DSN`; `make managed-state-postgres-up` starts the disposable loopback fixture and
 `make managed-state-postgres-check` runs that test. The fixture uses trust authentication only on

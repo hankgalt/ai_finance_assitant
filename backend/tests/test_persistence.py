@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
-from ai_finance_assistant.identity.models import VerifiedIdentity
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.persistence.checkpoints import create_sqlite_checkpointer
 from ai_finance_assistant.persistence.database import (
@@ -177,7 +176,7 @@ def test_newer_storage_schema_blocks_startup(tmp_path: Path) -> None:
     database.close()
     connection = sqlite3.connect(path)
     connection.execute(
-        "INSERT INTO schema_migrations(version, name, applied_at) VALUES (6, 'future', 'now')"
+        "INSERT INTO schema_migrations(version, name, applied_at) VALUES (7, 'future', 'now')"
     )
     connection.commit()
     connection.close()
@@ -235,7 +234,7 @@ def test_schema_one_database_migrates_sessions_and_run_question_contract(tmp_pat
     principal_id = principal_row["principal_id"]
     run_principal_id = run_principal_row["principal_id"]
 
-    assert upgraded.schema_version() == 5
+    assert upgraded.schema_version() == 6
     assert "archived_at" in columns
     assert "principal_id" in columns
     assert "request_message" in run_columns
@@ -282,11 +281,12 @@ def test_schema_four_principal_metadata_and_owner_bootstrap_upgrade_in_place(
             ("principal-upgrade-test",),
         ).fetchone()
         bootstrap = connection.execute(
-            "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at "
+            "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+            "bootstrap_method, platform_integration_bundle_digest, identity_contract_version "
             "FROM principal_bootstrap_state WHERE singleton = 1"
         ).fetchone()
 
-    assert upgraded.schema_version() == 5
+    assert upgraded.schema_version() == 6
     assert columns >= {"legacy_email", "display_email"}
     assert "email" not in columns
     assert principal is not None
@@ -298,17 +298,19 @@ def test_schema_four_principal_metadata_and_owner_bootstrap_upgrade_in_place(
     assert int(bootstrap["owner_bootstrap_consumed"]) == 1
     assert bootstrap["owner_principal_id"] is None
     assert bootstrap["consumed_at"] is not None
+    assert bootstrap["bootstrap_method"] is None
+    assert bootstrap["platform_integration_bundle_digest"] is None
+    assert bootstrap["identity_contract_version"] is None
     with upgraded.transaction() as connection:
         connection.execute(
             "DELETE FROM application_principals WHERE principal_id = ?",
             ("principal-upgrade-test",),
         )
     with pytest.raises(RuntimeError, match="already been consumed"):
-        PrincipalRepository(upgraded).bootstrap_platform_owner(
-            VerifiedIdentity(
-                issuer="https://apps-staging.comfforts.com/_platform",
-                subject="must-not-reopen-owner-bootstrap",
-            ),
+        PrincipalRepository(upgraded).begin_platform_owner_bootstrap(
+            challenge="must-not-reopen-owner-bootstrap-0123456789",
+            integration_bundle_digest="sha256:" + "e" * 64,
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
         )
     upgraded.close()
 

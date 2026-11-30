@@ -17,11 +17,15 @@ from ai_finance_assistant.identity.models import ApplicationPrincipal
 
 logger = logging.getLogger(__name__)
 SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+OWNER_BOOTSTRAP_PATH = "/api/v1/identity/bootstrap-owner"
 
 
 class PrincipalIdentityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.url.path.endswith("/api/health/live"):
+        if (
+            request.url.path.endswith("/api/health/live")
+            or request.url.path == OWNER_BOOTSTRAP_PATH
+        ):
             return await call_next(request)
         services = getattr(request.app.state, "services", None)
         if services is None:

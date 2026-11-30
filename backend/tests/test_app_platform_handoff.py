@@ -90,17 +90,12 @@ def test_valid_readbacks_build_one_canonical_finance_handoff_request() -> None:
     )
 
 
-def test_handoff_selection_requires_consumed_owner_bootstrap_readback() -> None:
-    missing = _fixture("handoff-selection.staging.synthetic.v1.json")
-    missing.pop("owner_bootstrap", None)
-    wrong_role = _fixture("handoff-selection.staging.synthetic.v1.json")
-    wrong_role["owner_bootstrap"]["role"] = "viewer"
-    unconsumed = _fixture("handoff-selection.staging.synthetic.v1.json")
-    unconsumed["owner_bootstrap"]["bootstrap"] = "available"
+def test_handoff_selection_excludes_post_registration_owner_bootstrap_state() -> None:
+    invalid = _fixture("handoff-selection.staging.synthetic.v1.json")
+    invalid["owner_bootstrap"] = {"bootstrap": "consumed"}
 
-    for invalid in (missing, wrong_role, unconsumed):
-        with pytest.raises(ValueError):
-            HandoffSelection.model_validate(invalid)
+    with pytest.raises(ValueError):
+        HandoffSelection.model_validate(invalid)
 
 
 def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
@@ -301,8 +296,10 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert compatibility["finance_outputs"] == ["application-handoff-request.v1"]
     assert compatibility["finance_inputs"] == [
         "platform-integration-bundle.v3",
-        "exact-owner-bootstrap-readback",
         "exact-finance-target-readback",
+    ]
+    assert compatibility["finance_candidate_qualification_inputs"] == [
+        "exact-owner-bootstrap-readback"
     ]
     assert compatibility["platform_outputs_not_generated_by_finance"] == [
         "application-attachment-bundle.v3",

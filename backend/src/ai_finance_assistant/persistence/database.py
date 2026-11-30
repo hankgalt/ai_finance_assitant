@@ -19,7 +19,7 @@ from ai_finance_assistant.identity.models import (
 from ai_finance_assistant.observability.ports import NoOpObservability, Observability
 from ai_finance_assistant.persistence.ports import DatabaseConnection
 
-APPLICATION_SCHEMA_VERSION = 5
+APPLICATION_SCHEMA_VERSION = 6
 LOCAL_DEVELOPMENT_PRINCIPAL_ID = derive_principal_id(LOOPBACK_ISSUER, LOOPBACK_SUBJECT)
 
 _MIGRATION_1 = """
@@ -367,12 +367,49 @@ SELECT
     END;
 """
 
+_MIGRATION_6 = """
+ALTER TABLE principal_bootstrap_state RENAME TO principal_bootstrap_state_v5;
+
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT,
+    bootstrap_method TEXT CHECK (
+        bootstrap_method IS NULL OR bootstrap_method = 'app_platform_authenticated_login'
+    ),
+    platform_integration_bundle_digest TEXT CHECK (
+        platform_integration_bundle_digest IS NULL
+        OR LENGTH(platform_integration_bundle_digest) = 71
+    ),
+    identity_contract_version INTEGER CHECK (
+        identity_contract_version IS NULL OR identity_contract_version = 2
+    ),
+    challenge_digest TEXT CHECK (
+        challenge_digest IS NULL OR LENGTH(challenge_digest) = 64
+    ),
+    challenge_expires_at TEXT
+);
+
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at,
+    bootstrap_method, platform_integration_bundle_digest, identity_contract_version,
+    challenge_digest, challenge_expires_at
+)
+SELECT singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at,
+       NULL, NULL, NULL, NULL, NULL
+FROM principal_bootstrap_state_v5;
+
+DROP TABLE principal_bootstrap_state_v5;
+"""
+
 MIGRATIONS: tuple[tuple[int, str, str], ...] = (
     (1, "m5_initial_application_and_provider_cache", _MIGRATION_1),
     (2, "m5_session_archive_lifecycle", _MIGRATION_2),
     (3, "m5_run_request_message", _MIGRATION_3),
     (4, "principal_owned_application_resources", _MIGRATION_4),
     (5, "optional_principal_display_metadata_and_owner_bootstrap", _MIGRATION_5),
+    (6, "browser_verified_owner_bootstrap_provenance", _MIGRATION_6),
 )
 
 

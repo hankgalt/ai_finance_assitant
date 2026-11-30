@@ -24,7 +24,7 @@ locals {
     AIFA_POSTGRES_POOL_MAX_SIZE          = "2"
     AIFA_STORAGE_MIGRATION_MODE          = "verify_only"
     AIFA_RETENTION_EXECUTION_MODE        = "scheduled"
-    AIFA_STORAGE_EXPECTED_SCHEMA_VERSION = "5"
+    AIFA_STORAGE_EXPECTED_SCHEMA_VERSION = "6"
     AIFA_RESPONSE_CACHE_ADAPTER          = "disabled"
     AIFA_WORKFLOW_ID                     = "finance-assistant"
     AIFA_OTEL_SERVICE_NAME               = "finance-assistant-backend-${var.environment}"

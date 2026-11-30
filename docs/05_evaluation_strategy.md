@@ -141,11 +141,13 @@ The gate contains these required groups:
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.
 3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
-   assertion/JWKS contract, strip visitor input, and fail closed; the explicit operator command
-   bootstraps and reads back one owner before handoff-request generation; normal runtime requests
-   cannot bootstrap; the first restricted-route login and later qualification reread that retained
-   Principal; and unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized
-   resource cases are denied.
+   assertion/JWKS contract, strip visitor input, and fail closed; after candidate route activation,
+   the explicit operator command consumes the exact bundle, opens the logout/login ceremony, and
+   uses one short-lived challenge to bootstrap and read back one owner with exact method, time,
+   bundle-digest, and identity-version provenance. Ordinary runtime requests cannot bootstrap;
+   later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
+   unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
+   are denied.
 4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
    VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
    database path, service identities, and readiness match the reviewed plans and readback; direct

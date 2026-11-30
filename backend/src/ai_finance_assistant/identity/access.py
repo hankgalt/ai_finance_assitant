@@ -11,6 +11,7 @@ from ai_finance_assistant.identity.models import (
     PrincipalRole,
     PrincipalStatus,
     PrincipalView,
+    VerifiedIdentity,
     loopback_verified_identity,
 )
 from ai_finance_assistant.identity.platform import (
@@ -98,20 +99,29 @@ class IdentityAccess:
             if principal is None:
                 raise IdentityAccessError("PRINCIPAL_NOT_ADMITTED", status_code=403)
         else:
-            assertion = headers.get(PLATFORM_IDENTITY_HEADER)
-            if not assertion:
-                raise IdentityAccessError("PLATFORM_ASSERTION_REQUIRED", status_code=401)
-            assert self._platform_verifier is not None
-            try:
-                verified = await self._platform_verifier.verify(assertion)
-            except InvalidPlatformAssertion as exc:
-                raise IdentityAccessError("PLATFORM_ASSERTION_INVALID", status_code=401) from exc
+            verified = await self.verify_platform_identity(headers)
             principal = self._repository.resolve_platform_identity(verified)
             if principal is None:
                 raise IdentityAccessError("PRINCIPAL_NOT_ADMITTED", status_code=403)
         if principal.status == PrincipalStatus.DISABLED:
             raise IdentityAccessError("PRINCIPAL_DISABLED", status_code=403)
         return principal
+
+    async def verify_platform_identity(
+        self,
+        headers: Mapping[str, str],
+    ) -> VerifiedIdentity:
+        """Verify Platform Identity without resolving or admitting a Finance Principal."""
+
+        if self._settings.identity_mode != "app_platform" or self._platform_verifier is None:
+            raise IdentityAccessError("PLATFORM_IDENTITY_UNAVAILABLE", status_code=404)
+        assertion = headers.get(PLATFORM_IDENTITY_HEADER)
+        if not assertion:
+            raise IdentityAccessError("PLATFORM_ASSERTION_REQUIRED", status_code=401)
+        try:
+            return await self._platform_verifier.verify(assertion)
+        except InvalidPlatformAssertion as exc:
+            raise IdentityAccessError("PLATFORM_ASSERTION_INVALID", status_code=401) from exc
 
     def view(self, principal: ApplicationPrincipal) -> PrincipalView:
         return PrincipalView(

@@ -37,11 +37,27 @@ CREATE TABLE principal_bootstrap_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
     owner_principal_id TEXT REFERENCES application_principals(principal_id),
-    consumed_at TEXT
+    consumed_at TEXT,
+    bootstrap_method TEXT CHECK (
+        bootstrap_method IS NULL OR bootstrap_method = 'app_platform_authenticated_login'
+    ),
+    platform_integration_bundle_digest TEXT CHECK (
+        platform_integration_bundle_digest IS NULL
+        OR LENGTH(platform_integration_bundle_digest) = 71
+    ),
+    identity_contract_version INTEGER CHECK (
+        identity_contract_version IS NULL OR identity_contract_version = 2
+    ),
+    challenge_digest TEXT CHECK (
+        challenge_digest IS NULL OR LENGTH(challenge_digest) = 64
+    ),
+    challenge_expires_at TEXT
 );
 INSERT INTO principal_bootstrap_state(
-    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at
-) VALUES (1, 0, NULL, NULL);
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at,
+    bootstrap_method, platform_integration_bundle_digest, identity_contract_version,
+    challenge_digest, challenge_expires_at
+) VALUES (1, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 
 CREATE TABLE sessions (
     session_id TEXT PRIMARY KEY,
@@ -224,6 +240,25 @@ SELECT
     END;
 """
 
+_POSTGRES_MIGRATION_6 = """
+ALTER TABLE principal_bootstrap_state ADD COLUMN bootstrap_method TEXT;
+ALTER TABLE principal_bootstrap_state ADD COLUMN platform_integration_bundle_digest TEXT;
+ALTER TABLE principal_bootstrap_state ADD COLUMN identity_contract_version INTEGER;
+ALTER TABLE principal_bootstrap_state ADD COLUMN challenge_digest TEXT;
+ALTER TABLE principal_bootstrap_state ADD COLUMN challenge_expires_at TEXT;
+ALTER TABLE principal_bootstrap_state ADD CONSTRAINT principal_bootstrap_method_check
+    CHECK (bootstrap_method IS NULL OR bootstrap_method = 'app_platform_authenticated_login');
+ALTER TABLE principal_bootstrap_state ADD CONSTRAINT principal_bootstrap_bundle_digest_check
+    CHECK (
+        platform_integration_bundle_digest IS NULL
+        OR LENGTH(platform_integration_bundle_digest) = 71
+    );
+ALTER TABLE principal_bootstrap_state ADD CONSTRAINT principal_bootstrap_identity_version_check
+    CHECK (identity_contract_version IS NULL OR identity_contract_version = 2);
+ALTER TABLE principal_bootstrap_state ADD CONSTRAINT principal_bootstrap_challenge_digest_check
+    CHECK (challenge_digest IS NULL OR LENGTH(challenge_digest) = 64);
+"""
+
 
 class _PostgresConnection:
     def __init__(self, connection: psycopg.Connection[dict[str, Any]]) -> None:
@@ -284,7 +319,7 @@ class PostgresDatabase:
                 current = int(row["schema_version"] if row is not None else 0)
                 if current > self.expected_version:
                     raise MigrationError("Storage schema is newer than this application supports.")
-                if current not in {0, 4, self.expected_version}:
+                if current not in {0, 4, 5, self.expected_version}:
                     raise MigrationError(
                         "PostgreSQL schema requires an explicit versioned migration path."
                     )
@@ -301,7 +336,7 @@ class PostgresDatabase:
                             datetime.now(UTC).isoformat(),
                         ),
                     )
-                elif current == 4 and self.expected_version == 5:
+                elif current == 4 and self.expected_version >= 5:
                     for statement in _POSTGRES_MIGRATION_5.split(";"):
                         if statement.strip():
                             connection.execute(statement)
@@ -311,6 +346,20 @@ class PostgresDatabase:
                         (
                             5,
                             "optional_principal_display_metadata_and_owner_bootstrap",
+                            datetime.now(UTC).isoformat(),
+                        ),
+                    )
+                    current = 5
+                if current == 5 and self.expected_version == 6:
+                    for statement in _POSTGRES_MIGRATION_6.split(";"):
+                        if statement.strip():
+                            connection.execute(statement)
+                    connection.execute(
+                        "INSERT INTO schema_migrations(version, name, applied_at) "
+                        "VALUES (%s, %s, %s)",
+                        (
+                            6,
+                            "browser_verified_owner_bootstrap_provenance",
                             datetime.now(UTC).isoformat(),
                         ),
                     )

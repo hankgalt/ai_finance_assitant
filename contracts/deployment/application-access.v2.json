@@ -39,12 +39,25 @@
     "platform_membership_grants_role": false,
     "owner_bootstrap": {
       "operator_command_required": true,
+      "browser_authenticated_login_required": true,
+      "logout_before_bootstrap": true,
       "empty_principal_store_required": true,
       "single_use": true,
+      "one_time_challenge_required": true,
+      "maximum_challenge_lifetime_seconds": 600,
       "atomic": true,
       "readback_required": true,
       "runtime_request_bootstrap": false,
-      "must_precede_application_handoff_request": true
+      "must_follow_candidate_route_activation": true,
+      "application_handoff_request_requires_readback": false,
+      "candidate_qualification_requires_readback": true,
+      "provenance": [
+        "owner_principal_id",
+        "consumed_at",
+        "bootstrap_method",
+        "platform_integration_bundle_digest",
+        "identity_contract_version"
+      ]
     },
     "later_principal_admission": "explicit_finance_provisioning_only"
   },
@@ -86,7 +99,7 @@
   },
   "deployed_store_initialization": "empty",
   "legacy_local_data": "migrated_only_to_the_loopback_development_principal",
-  "authoritative_schema_version": 5,
+  "authoritative_schema_version": 6,
   "external_mutation_authorized": false,
   "qualification_claim": "compatibility_tests_only"
 }

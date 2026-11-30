@@ -47,6 +47,22 @@ class ApplicationPrincipal(BaseModel):
     updated_at: AwareDatetime
 
 
+class OwnerBootstrapReadback(BaseModel):
+    """Durable, bounded provenance for the one consumed owner bootstrap."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    owner_principal_id: Identifier
+    consumed_at: AwareDatetime
+    bootstrap_method: Literal["app_platform_authenticated_login"]
+    platform_integration_bundle_digest: str = Field(
+        min_length=71,
+        max_length=71,
+        pattern=r"^sha256:[0-9a-f]{64}$",
+    )
+    identity_contract_version: Literal[2]
+
+
 IdentityMode = Literal["loopback_development", "iap", "app_platform"]
 
 

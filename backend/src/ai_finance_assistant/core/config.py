@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     postgres_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     storage_migration_mode: Literal["auto", "verify_only"] = "auto"
     retention_execution_mode: Literal["startup", "scheduled"] = "startup"
-    storage_expected_schema_version: int = Field(default=5, ge=1, le=1000)
+    storage_expected_schema_version: int = Field(default=6, ge=1, le=1000)
     local_deployment_audience: Literal["owner_only", "shared_demo", "public"] = "owner_only"
     local_admin_token: SecretStr | None = None
     session_retention_days: int = Field(default=30, ge=1, le=3650)
@@ -202,8 +202,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_identity_mode(self) -> Settings:
-        if self.storage_expected_schema_version != 5:
-            raise ValueError("runtime storage schema version must be 5")
+        if self.storage_expected_schema_version != 6:
+            raise ValueError("runtime storage schema version must be 6")
         if self.postgres_pool_min_size > self.postgres_pool_max_size:
             raise ValueError("PostgreSQL pool minimum cannot exceed its maximum")
         if self.storage_backend == "postgres":

@@ -21,9 +21,9 @@ otherwise manage Principals outside the explicit initial-owner bootstrap.
 ### Context
 
 M12 deliberately keeps initial owner creation as an explicit, separate `bootstrap-owner` operator
-step after runtime deployment and before handoff-request generation. The command atomically
-consumes the durable database marker, which makes successful bootstrap single-use and prevents it
-from reopening. Normal requests cannot create the owner. This backlog item does not remove,
+step after candidate route activation. The command consumes the exact bundle, arms a one-use
+challenge, opens the App Platform logout/login ceremony, and atomically consumes the durable
+database marker. Normal requests cannot create the owner. This backlog item does not remove,
 automate, or merge that step.
 
 App Platform Membership and a Finance Application Principal are separate controls. App Platform
@@ -40,8 +40,9 @@ unknown platform subjects remain denied.
 
 - Add a typed backend administration CLI and a `make principal-add` wrapper for explicit Finance
   Principal creation.
-- Derive the issuer from validated environment configuration. Require the immutable platform
-  subject and an explicit Finance role; accept display email only as optional metadata.
+- Derive expected Platform trust values from the validated bundle. Prefer an explicit,
+  browser-authenticated Platform login for the immutable subject rather than operator-entered
+  identity; require an explicit Finance role and do not require display email.
 - Refuse an existing issuer/subject, principal-ID collision, implicit upsert, role replacement, or
   reactivation. Adding a Principal must not become an undeclared update operation.
 - Perform exact database readback before reporting success. Return a bounded, redacted operator
@@ -63,9 +64,7 @@ An illustrative interface is:
 
 ```text
 make principal-add \
-  PRINCIPAL_SUBJECT=<platform-subject> \
-  PRINCIPAL_ROLE=viewer \
-  PRINCIPAL_DISPLAY_EMAIL=<optional-display-email>
+  PRINCIPAL_ROLE=viewer
 ```
 
 The final command shape, allowed roles, secure execution mechanism, subject source/readback,

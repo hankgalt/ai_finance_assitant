@@ -398,7 +398,7 @@ active external deployment direction. The App Platform authentication and Financ
 boundary for M12 is defined in §15; neither design permits unsigned headers, email, or platform
 admission alone to authorize Finance resources.
 
-Local persistence uses application schema version 5 in SQLite with foreign keys, WAL for
+Local persistence uses application schema version 6 in SQLite with foreign keys, WAL for
 file-backed databases, a five-second busy timeout, and transactional migrations. Version 2 adds
 nullable `archived_at` state to Sessions; version 3 adds nullable `request_message` to Runs; version
 4 adds Application Principals and Principal ownership to Sessions, Runs, privacy-filtered RunEvents,
@@ -653,25 +653,30 @@ unavailable or stale verification material fails closed.
 Finance derives the Application Principal from the verified platform issuer and subject. Platform
 Membership is coarse admission only; Finance remains authoritative for Principal status,
 owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
-Email is optional display metadata, never identity or authority. After the new database and
-runtimes are deployed, Finance runs one explicit `bootstrap-owner` operator command before it
-generates the Application Handoff Request. The command requires an empty Principal table and unused
-durable marker, atomically creates and reads back the owner, and permanently consumes that marker.
-Normal runtime requests never bootstrap a Principal; the first restricted-route login must resolve
-the pre-created owner. Later subjects are denied until a Finance Principal is explicitly
-provisioned. Platform logout ends the Platform Session; Finance Session archive and deletion remain
-separate application operations.
+Email is optional display metadata, never identity or authority. Finance first emits the complete
+Application Handoff Request from bundle-bound target readback and App Platform activates the
+candidate route. Finance then runs one explicit `bootstrap-owner` operator command with the exact
+integration bundle and digest. The command writes a short-lived one-use challenge, opens an App
+Platform logout journey returning to the Finance bootstrap route, and waits while the intended
+owner completes login. Finance independently verifies the resulting assertion, requires an empty
+Principal table and unused durable marker, atomically creates the owner, consumes the challenge and
+marker, and reads back the owner Principal plus method, time, integration-bundle digest, and
+identity-contract version. It stores no assertion, email, session material, or durable copy of
+current Platform Membership. Ordinary runtime requests never bootstrap a Principal; later subjects
+are denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
+Session; Finance Session archive and deletion remain separate application operations.
 
 ### 15.3 Handoff and lifecycle
 
-Finance consumes one application-scoped Platform Integration Bundle v3. Only after the exact owner
-bootstrap readback is consumed and exact Terraform/provider readback validates both targets does
-Finance emit Application Handoff Request v1 containing the complete `web` and `api` set. The
-owner-bootstrap readback is a Finance gate and is not emitted to App Platform. Finance does not
+Finance consumes one application-scoped Platform Integration Bundle v3. After exact
+Terraform/provider readback validates both targets, Finance emits Application Handoff Request v1
+containing the complete `web` and `api` set. It contains no owner-bootstrap state. Finance does not
 compile or edit the platform-owned Application Attachment Bundle v3 or Registration Intent v3. App
 Platform compiles those documents,
 requires equal unique attachment identifiers, canonicalizes the set, and projects it atomically
-into one Version 2 Registration Generation.
+into one Version 2 Registration Generation. Candidate route activation then enables the
+browser-authenticated owner-bootstrap ceremony, whose exact Finance readback gates Candidate
+Qualification rather than request construction.
 
 Target destruction fails before Terraform initialization or mutation unless Finance receives
 current detachment evidence bound to the environment, application, generation, integration-bundle

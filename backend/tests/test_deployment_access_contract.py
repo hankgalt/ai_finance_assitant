@@ -34,9 +34,22 @@ def test_application_access_manifest_matches_runtime_and_frontend_contracts() ->
     assert manifest["app_platform"]["platform_member_required"] is True
     assert manifest["finance_principals"]["owner_bootstrap"] == {
         "atomic": True,
+        "application_handoff_request_requires_readback": False,
+        "browser_authenticated_login_required": True,
+        "candidate_qualification_requires_readback": True,
         "empty_principal_store_required": True,
-        "must_precede_application_handoff_request": True,
+        "logout_before_bootstrap": True,
+        "maximum_challenge_lifetime_seconds": 600,
+        "must_follow_candidate_route_activation": True,
+        "one_time_challenge_required": True,
         "operator_command_required": True,
+        "provenance": [
+            "owner_principal_id",
+            "consumed_at",
+            "bootstrap_method",
+            "platform_integration_bundle_digest",
+            "identity_contract_version",
+        ],
         "readback_required": True,
         "runtime_request_bootstrap": False,
         "single_use": True,

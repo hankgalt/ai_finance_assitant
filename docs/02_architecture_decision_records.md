@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.3 | Status: 32 accepted decisions and two superseded decisions | 2026-11-30
+Version 2.4 | Status: 32 accepted decisions and two superseded decisions | 2026-11-30
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -42,7 +42,7 @@ records decision lifecycle, not whether implementation is complete, partial, or 
 | ADR-031 | Accepted | [Adopt App Platform shared edge with one complete attachment set](adr/0031-app-platform-shared-edge-adoption.md) |
 | ADR-032 | Accepted; owner-bootstrap lifecycle superseded by ADR-034 | [Platform Identity authenticates; Finance Principals authorize](adr/0032-platform-identity-finance-authorization.md) |
 | ADR-033 | Accepted | [Provision greenfield Finance Application State](adr/0033-greenfield-finance-application-state.md) |
-| ADR-034 | Accepted | [Bootstrap the initial owner through an explicit Finance operator command](adr/0034-explicit-operator-owner-bootstrap.md) |
+| ADR-034 | Accepted | [Bootstrap the initial owner through an operator-armed Platform login](adr/0034-explicit-operator-owner-bootstrap.md) |
 
 ## Decision register still open
 
@@ -63,8 +63,9 @@ retention; ADR-028 resolves only the bounded private-demo response-cache policy;
 capability ownership durable. ADR-030 records the qualified former IAP deployment. ADRs 031–033
 replace it only as the active deployment direction and resolve the App Platform ownership,
 identity/authorization, attachment-set, and greenfield-state boundaries. ADR-034 replaces only the
-request-driven portion of ADR-032's owner-bootstrap lifecycle with an explicit Finance operator
-command before handoff-request generation. M12, M13, and M14 retain
+request-driven portion of ADR-032's owner-bootstrap lifecycle with an operator-armed,
+browser-authenticated ceremony after candidate route activation and before Candidate Qualification.
+M12, M13, and M14 retain
 separate ordered staging, production, and former-project gates: M12 completion gates M13, and M13
 completion gates M14. Remaining decisions require evidence in their owning capability and milestone
 acceptance gate.

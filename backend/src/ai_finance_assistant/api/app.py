@@ -14,6 +14,7 @@ from ai_finance_assistant.api.middleware import (
     RequestCorrelationMiddleware,
 )
 from ai_finance_assistant.api.routes.health import router as health_router
+from ai_finance_assistant.api.routes.owner_bootstrap import router as owner_bootstrap_router
 from ai_finance_assistant.api.routes.v1 import router as v1_router
 from ai_finance_assistant.api.services import ApplicationServices
 from ai_finance_assistant.core.config import Settings, get_settings
@@ -82,6 +83,7 @@ def create_app(
         ],
     )
     app.include_router(health_router, prefix="/api")
+    app.include_router(owner_bootstrap_router, prefix="/api")
     app.include_router(v1_router, prefix="/api")
     if telemetry.tracer_provider is not None and telemetry.meter_provider is not None:
         FastAPIInstrumentor.instrument_app(

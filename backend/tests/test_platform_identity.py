@@ -8,7 +8,7 @@ import json
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,12 @@ from fastapi.testclient import TestClient
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
 from ai_finance_assistant.frontend_runtime import create_frontend_runtime
-from ai_finance_assistant.identity.models import PrincipalRole, PrincipalStatus, VerifiedIdentity
+from ai_finance_assistant.identity.models import (
+    ApplicationPrincipal,
+    PrincipalRole,
+    PrincipalStatus,
+    VerifiedIdentity,
+)
 from ai_finance_assistant.identity.platform import (
     ASSERTION_CLOCK_SKEW_SECONDS,
     ASSERTION_LIFETIME_SECONDS,
@@ -37,6 +42,37 @@ from ai_finance_assistant.persistence.database import SQLiteDatabase
 ISSUER = "https://apps-staging.comfforts.com/_platform"
 AUDIENCE = "urn:comfforts:app-platform:audience:finance-assistant"
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+INTEGRATION_BUNDLE_DIGEST = "sha256:" + "e" * 64
+BOOTSTRAP_TOKEN = "bootstrap-token-0123456789abcdefghijklmnop"
+
+
+def _begin_owner_bootstrap(
+    repository: PrincipalRepository,
+    *,
+    now: datetime = NOW,
+) -> None:
+    repository.begin_platform_owner_bootstrap(
+        challenge=BOOTSTRAP_TOKEN,
+        integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
+        expires_at=now + timedelta(minutes=5),
+        now=now,
+    )
+
+
+def _bootstrap_owner(
+    repository: PrincipalRepository,
+    identity: VerifiedIdentity,
+    *,
+    now: datetime = NOW,
+) -> ApplicationPrincipal:
+    _begin_owner_bootstrap(repository, now=now)
+    return repository.bootstrap_platform_owner(
+        identity,
+        challenge=BOOTSTRAP_TOKEN,
+        now=now + timedelta(seconds=1),
+    )
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -380,7 +416,8 @@ def test_explicit_operator_bootstraps_exactly_one_platform_owner_and_never_reope
     owner_identity = VerifiedIdentity(issuer=ISSUER, subject="owner-subject")
     later_identity = VerifiedIdentity(issuer=ISSUER, subject="later-subject")
 
-    owner = repository.bootstrap_platform_owner(
+    owner = _bootstrap_owner(
+        repository,
         owner_identity,
         now=NOW,
     )
@@ -403,10 +440,15 @@ def test_concurrent_explicit_bootstrap_commands_create_only_one_owner(tmp_path: 
         VerifiedIdentity(issuer=ISSUER, subject="candidate-owner-1"),
         VerifiedIdentity(issuer=ISSUER, subject="candidate-owner-2"),
     )
+    _begin_owner_bootstrap(repository)
 
     def bootstrap(identity: VerifiedIdentity) -> str | None:
         try:
-            principal = repository.bootstrap_platform_owner(identity, now=NOW)
+            principal = repository.bootstrap_platform_owner(
+                identity,
+                challenge=BOOTSTRAP_TOKEN,
+                now=NOW + timedelta(seconds=1),
+            )
         except RuntimeError:
             return None
         return principal.principal_id
@@ -431,13 +473,43 @@ def test_concurrent_explicit_bootstrap_commands_create_only_one_owner(tmp_path: 
     database.close()
 
 
+def test_owner_bootstrap_refuses_expired_and_second_pending_challenges(tmp_path: Path) -> None:
+    database = SQLiteDatabase(tmp_path / "platform-bootstrap-expiry.sqlite3")
+    database.migrate()
+    repository = PrincipalRepository(database)
+    _begin_owner_bootstrap(repository)
+
+    with pytest.raises(RuntimeError, match="already pending"):
+        repository.begin_platform_owner_bootstrap(
+            challenge="replacement-token-0123456789abcdefghijklmnop",
+            integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
+            expires_at=NOW + timedelta(minutes=6),
+            now=NOW + timedelta(minutes=1),
+        )
+    with pytest.raises(RuntimeError, match="expired"):
+        repository.bootstrap_platform_owner(
+            VerifiedIdentity(issuer=ISSUER, subject="expired-owner"),
+            challenge=BOOTSTRAP_TOKEN,
+            now=NOW + timedelta(minutes=6),
+        )
+
+    assert repository.owner_bootstrap_readback() is None
+    assert (
+        repository.resolve_platform_identity(
+            VerifiedIdentity(issuer=ISSUER, subject="expired-owner")
+        )
+        is None
+    )
+    database.close()
+
+
 def test_later_platform_principal_requires_explicit_finance_provisioning(tmp_path: Path) -> None:
     database = SQLiteDatabase(tmp_path / "platform-provisioning.sqlite3")
     database.migrate()
     repository = PrincipalRepository(database)
     owner_identity = VerifiedIdentity(issuer=ISSUER, subject="owner-subject")
     viewer_identity = VerifiedIdentity(issuer=ISSUER, subject="viewer-subject")
-    assert repository.bootstrap_platform_owner(owner_identity, now=NOW) is not None
+    assert _bootstrap_owner(repository, owner_identity, now=NOW) is not None
     assert repository.resolve_platform_identity(viewer_identity) is None
 
     provisioned = repository.provision_platform_identity(
@@ -520,7 +592,8 @@ def test_backend_platform_mode_never_bootstraps_and_resolves_operator_created_ow
             "/api/v1/identity",
             headers={"X-Comfforts-Verified-Identity": owner_token},
         )
-        app.state.services.principal_repository.bootstrap_platform_owner(
+        _bootstrap_owner(
+            app.state.services.principal_repository,
             VerifiedIdentity(issuer=ISSUER, subject="platform-subject-1"),
             now=NOW,
         )
@@ -541,6 +614,153 @@ def test_backend_platform_mode_never_bootstraps_and_resolves_operator_created_ow
     assert owner.json()["identity_mode"] == "app_platform"
     assert later.status_code == 403
     assert later.json()["error"]["code"] == "PRINCIPAL_NOT_ADMITTED"
+
+
+def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
+    tmp_path: Path,
+) -> None:
+    signed = SignedPlatformFixture()
+    verifier = PlatformAssertionVerifier(
+        expected_issuer=ISSUER,
+        expected_audience=AUDIENCE,
+        jwks_fetcher=StaticJwksFetcher(signed.jwks),
+        clock=lambda: NOW,
+    )
+    settings = Settings(
+        mode="test",
+        host="127.0.0.1",
+        identity_mode="app_platform",
+        app_platform_issuer=ISSUER,
+        app_platform_audience=AUDIENCE,
+        app_platform_jwks_uri="https://apps-staging.comfforts.com/.well-known/jwks.json",
+        storage_path=tmp_path / "browser-bootstrap.sqlite3",
+        qdrant_url=None,
+        observability_mode="in_memory",
+        langsmith_tracing_enabled=False,
+    )
+    app = create_app(settings, platform_assertion_verifier=verifier)
+    assertion = signed.assertion()
+    path = "/api/v1/identity/bootstrap-owner"
+    observed = datetime.now(UTC)
+
+    with TestClient(
+        app,
+        base_url="https://apps-staging.comfforts.com",
+    ) as client:
+        app.state.services.principal_repository.begin_platform_owner_bootstrap(
+            challenge=BOOTSTRAP_TOKEN,
+            integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
+            expires_at=observed + timedelta(minutes=5),
+            now=observed,
+        )
+        before = client.get(
+            "/api/v1/identity",
+            headers={"X-Comfforts-Verified-Identity": assertion},
+        )
+        start = client.get(
+            path,
+            params={"bootstrap_token": BOOTSTRAP_TOKEN},
+            headers={"X-Comfforts-Verified-Identity": assertion},
+            follow_redirects=False,
+        )
+        bootstrap_cookie = start.cookies.get("__Secure-aifa-owner-bootstrap")
+        confirm = client.get(
+            path,
+            headers={
+                "Cookie": f"__Secure-aifa-owner-bootstrap={bootstrap_cookie}",
+                "X-Comfforts-Verified-Identity": assertion,
+            },
+        )
+        complete = client.post(
+            path,
+            headers={
+                "Cookie": f"__Secure-aifa-owner-bootstrap={bootstrap_cookie}",
+                "X-Comfforts-Verified-Identity": assertion,
+            },
+        )
+        owner = client.get(
+            "/api/v1/identity",
+            headers={"X-Comfforts-Verified-Identity": assertion},
+        )
+        readback = app.state.services.principal_repository.owner_bootstrap_readback()
+
+    assert before.status_code == 403
+    assert start.status_code == 303
+    assert bootstrap_cookie == BOOTSTRAP_TOKEN
+    assert start.headers["location"] == "/finance_assistant/api/v1/identity/bootstrap-owner"
+    set_cookie = start.headers["set-cookie"]
+    assert "HttpOnly" in set_cookie
+    assert "Secure" in set_cookie
+    assert "SameSite=strict" in set_cookie
+    assert "Path=/finance_assistant/api/v1/identity/bootstrap-owner" in set_cookie
+    assert confirm.status_code == 200
+    assert "Complete Finance owner bootstrap" in confirm.text
+    assert complete.status_code == 200
+    assert BOOTSTRAP_TOKEN not in complete.text
+    assert owner.status_code == 200
+    assert owner.json()["role"] == "owner"
+    assert readback is not None
+    assert readback.owner_principal_id == owner.json()["principal_id"]
+    assert readback.bootstrap_method == "app_platform_authenticated_login"
+    assert readback.platform_integration_bundle_digest == INTEGRATION_BUNDLE_DIGEST
+    assert readback.identity_contract_version == 2
+    assert readback.consumed_at is not None
+
+
+def test_browser_bootstrap_hides_invalid_challenge_and_identity_details(
+    tmp_path: Path,
+) -> None:
+    signed = SignedPlatformFixture()
+    verifier = PlatformAssertionVerifier(
+        expected_issuer=ISSUER,
+        expected_audience=AUDIENCE,
+        jwks_fetcher=StaticJwksFetcher(signed.jwks),
+        clock=lambda: NOW,
+    )
+    settings = Settings(
+        mode="test",
+        host="127.0.0.1",
+        identity_mode="app_platform",
+        app_platform_issuer=ISSUER,
+        app_platform_audience=AUDIENCE,
+        app_platform_jwks_uri="https://apps-staging.comfforts.com/.well-known/jwks.json",
+        storage_path=tmp_path / "invalid-browser-bootstrap.sqlite3",
+        qdrant_url=None,
+        observability_mode="in_memory",
+        langsmith_tracing_enabled=False,
+    )
+    app = create_app(settings, platform_assertion_verifier=verifier)
+    observed = datetime.now(UTC)
+    with TestClient(
+        app,
+        base_url="https://apps-staging.comfforts.com",
+        raise_server_exceptions=False,
+    ) as client:
+        app.state.services.principal_repository.begin_platform_owner_bootstrap(
+            challenge=BOOTSTRAP_TOKEN,
+            integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
+            expires_at=observed + timedelta(minutes=5),
+            now=observed,
+        )
+        response = client.get(
+            "/api/v1/identity/bootstrap-owner",
+            params={"bootstrap_token": "wrong-bootstrap-token-0123456789abcdefghijklmnop"},
+            headers={"X-Comfforts-Verified-Identity": signed.assertion()},
+            follow_redirects=False,
+        )
+        malformed = client.get(
+            "/api/v1/identity/bootstrap-owner",
+            params={"bootstrap_token": "short"},
+            headers={"X-Comfforts-Verified-Identity": signed.assertion()},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "OWNER_BOOTSTRAP_UNAVAILABLE"
+    assert malformed.status_code == 409
+    assert malformed.json()["error"]["code"] == "OWNER_BOOTSTRAP_UNAVAILABLE"
+    assert "platform-subject-1" not in response.text
+    assert BOOTSTRAP_TOKEN not in response.text
 
 
 def test_backend_platform_mode_returns_generic_errors_and_denies_disabled_principal(
@@ -568,7 +788,8 @@ def test_backend_platform_mode_returns_generic_errors_and_denies_disabled_princi
     app = create_app(settings, platform_assertion_verifier=verifier)
     token = signed.assertion()
     with TestClient(app) as client:
-        app.state.services.principal_repository.bootstrap_platform_owner(
+        _bootstrap_owner(
+            app.state.services.principal_repository,
             VerifiedIdentity(issuer=ISSUER, subject="platform-subject-1"),
             now=NOW,
         )

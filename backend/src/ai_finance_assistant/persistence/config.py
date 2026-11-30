@@ -50,7 +50,7 @@ class PersistenceOperatorSettings(BaseSettings):
     postgres_schema: str = Field(default="public", min_length=1, max_length=63)
     postgres_runtime_role: str | None = Field(default=None, min_length=1, max_length=63)
     postgres_retention_role: str | None = Field(default=None, min_length=1, max_length=63)
-    storage_expected_schema_version: int = Field(default=5, ge=1, le=1000)
+    storage_expected_schema_version: int = Field(default=6, ge=1, le=1000)
     response_cache_adapter: Literal["disabled", "in_memory", "redis"] = "disabled"
     session_retention_days: int = Field(default=30, ge=1, le=3650)
     portfolio_retention_days: int = Field(default=365, ge=1, le=3650)
@@ -58,8 +58,8 @@ class PersistenceOperatorSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_storage(self) -> PersistenceOperatorSettings:
-        if self.storage_expected_schema_version != 5:
-            raise ValueError("operator storage schema version must be 5")
+        if self.storage_expected_schema_version != 6:
+            raise ValueError("operator storage schema version must be 6")
         if self.postgres_pool_min_size > self.postgres_pool_max_size:
             raise ValueError("PostgreSQL pool minimum cannot exceed its maximum")
         if self.storage_backend == "postgres" and self.postgres_dsn is None:

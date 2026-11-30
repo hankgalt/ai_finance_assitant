@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import re
 from datetime import UTC, datetime
 
 from ai_finance_assistant.identity.models import (
     ApplicationPrincipal,
+    OwnerBootstrapReadback,
     PrincipalRole,
     PrincipalStatus,
     VerifiedIdentity,
@@ -142,23 +146,113 @@ class PrincipalRepository:
             ).fetchone()
         return None if row is None else _principal_from_row(row)
 
+    def begin_platform_owner_bootstrap(
+        self,
+        *,
+        challenge: str,
+        integration_bundle_digest: str,
+        expires_at: datetime,
+        now: datetime | None = None,
+    ) -> None:
+        """Arm one short-lived browser challenge without enabling request-driven admission."""
+
+        observed = now or datetime.now(UTC)
+        _validate_bootstrap_challenge(challenge)
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", integration_bundle_digest) is None:
+            raise ValueError("invalid Platform Integration Bundle digest")
+        if (
+            observed.tzinfo is None
+            or observed.utcoffset() is None
+            or expires_at.tzinfo is None
+            or expires_at.utcoffset() is None
+        ):
+            raise ValueError("owner bootstrap challenge lifetime is invalid")
+        observed = observed.astimezone(UTC)
+        expires_at = expires_at.astimezone(UTC)
+        if expires_at <= observed or (expires_at - observed).total_seconds() > 600:
+            raise ValueError("owner bootstrap challenge lifetime is invalid")
+        challenge_digest = _bootstrap_challenge_digest(challenge)
+        with self._database.transaction() as connection:
+            state = connection.execute(
+                "SELECT owner_bootstrap_consumed, challenge_expires_at "
+                "FROM principal_bootstrap_state WHERE singleton = 1"
+            ).fetchone()
+            if state is None or int(state["owner_bootstrap_consumed"]) != 0:
+                raise RuntimeError("owner bootstrap has already been consumed")
+            principal_count = connection.execute(
+                "SELECT COUNT(*) AS principal_count FROM application_principals"
+            ).fetchone()
+            assert principal_count is not None
+            if int(principal_count["principal_count"]) != 0:
+                raise RuntimeError("owner bootstrap requires an empty Principal store")
+            existing_expiry = state["challenge_expires_at"]
+            if existing_expiry is not None and datetime.fromisoformat(existing_expiry) > observed:
+                raise RuntimeError("owner bootstrap challenge is already pending")
+            armed = connection.execute(
+                "UPDATE principal_bootstrap_state SET challenge_digest = ?, "
+                "challenge_expires_at = ?, platform_integration_bundle_digest = ? "
+                "WHERE singleton = 1 AND owner_bootstrap_consumed = 0 "
+                "AND (challenge_expires_at IS NULL OR challenge_expires_at <= ?)",
+                (
+                    challenge_digest,
+                    expires_at.isoformat(),
+                    integration_bundle_digest,
+                    observed.isoformat(),
+                ),
+            )
+            if armed.rowcount != 1:
+                raise RuntimeError("owner bootstrap challenge is already pending")
+            pending = connection.execute(
+                "SELECT challenge_digest, challenge_expires_at, "
+                "platform_integration_bundle_digest FROM principal_bootstrap_state "
+                "WHERE singleton = 1"
+            ).fetchone()
+            if (
+                pending is None
+                or pending["challenge_digest"] != challenge_digest
+                or pending["challenge_expires_at"] != expires_at.isoformat()
+                or pending["platform_integration_bundle_digest"] != integration_bundle_digest
+            ):
+                raise RuntimeError("owner bootstrap challenge readback failed")
+
+    def validate_platform_owner_bootstrap_challenge(
+        self,
+        challenge: str,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Validate the pending one-use browser challenge without consuming it."""
+
+        observed = now or datetime.now(UTC)
+        _validate_bootstrap_challenge(challenge)
+        with self._database.read() as connection:
+            state = connection.execute(
+                "SELECT owner_bootstrap_consumed, challenge_digest, challenge_expires_at "
+                "FROM principal_bootstrap_state WHERE singleton = 1"
+            ).fetchone()
+        _require_pending_bootstrap_challenge(state, challenge, observed)
+
     def bootstrap_platform_owner(
         self,
         identity: VerifiedIdentity,
         *,
+        challenge: str,
         now: datetime | None = None,
     ) -> ApplicationPrincipal:
-        """Atomically create and read back the single initial App Platform owner."""
+        """Consume one browser challenge and atomically create its verified Platform owner."""
 
         observed = now or datetime.now(UTC)
+        _validate_bootstrap_challenge(challenge)
         principal_id = derive_principal_id(identity.issuer, identity.subject)
         display_email = _normalize_display_email(identity.email)
         with self._database.transaction() as connection:
             bootstrap_state = connection.execute(
-                "SELECT owner_bootstrap_consumed FROM principal_bootstrap_state WHERE singleton = 1"
+                "SELECT owner_bootstrap_consumed, challenge_digest, challenge_expires_at, "
+                "platform_integration_bundle_digest FROM principal_bootstrap_state "
+                "WHERE singleton = 1"
             ).fetchone()
-            if bootstrap_state is None or int(bootstrap_state["owner_bootstrap_consumed"]) != 0:
-                raise RuntimeError("owner bootstrap has already been consumed")
+            _require_pending_bootstrap_challenge(bootstrap_state, challenge, observed)
+            assert bootstrap_state is not None
             principal_count = connection.execute(
                 "SELECT COUNT(*) AS principal_count FROM application_principals"
             ).fetchone()
@@ -167,8 +261,15 @@ class PrincipalRepository:
                 raise RuntimeError("owner bootstrap requires an empty Principal store")
             consumed = connection.execute(
                 "UPDATE principal_bootstrap_state SET owner_bootstrap_consumed = 1, "
-                "consumed_at = ? WHERE singleton = 1 AND owner_bootstrap_consumed = 0",
-                (observed.isoformat(),),
+                "consumed_at = ?, bootstrap_method = ?, identity_contract_version = 2, "
+                "challenge_digest = NULL, challenge_expires_at = NULL "
+                "WHERE singleton = 1 AND owner_bootstrap_consumed = 0 "
+                "AND challenge_digest = ?",
+                (
+                    observed.isoformat(),
+                    "app_platform_authenticated_login",
+                    _bootstrap_challenge_digest(challenge),
+                ),
             )
             if consumed.rowcount != 1:
                 raise RuntimeError("owner bootstrap has already been consumed")
@@ -198,7 +299,9 @@ class PrincipalRepository:
                 (principal_id,),
             ).fetchone()
             state = connection.execute(
-                "SELECT owner_bootstrap_consumed, owner_principal_id "
+                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+                "bootstrap_method, platform_integration_bundle_digest, "
+                "identity_contract_version, challenge_digest, challenge_expires_at "
                 "FROM principal_bootstrap_state WHERE singleton = 1"
             ).fetchone()
             if (
@@ -206,9 +309,46 @@ class PrincipalRepository:
                 or state is None
                 or int(state["owner_bootstrap_consumed"]) != 1
                 or state["owner_principal_id"] != principal_id
+                or state["consumed_at"] != observed.isoformat()
+                or state["bootstrap_method"] != "app_platform_authenticated_login"
+                or state["platform_integration_bundle_digest"]
+                != bootstrap_state["platform_integration_bundle_digest"]
+                or int(state["identity_contract_version"]) != 2
+                or state["challenge_digest"] is not None
+                or state["challenge_expires_at"] is not None
             ):
                 raise RuntimeError("owner bootstrap readback failed")
         return _principal_from_row(row)
+
+    def owner_bootstrap_readback(self) -> OwnerBootstrapReadback | None:
+        """Return bounded durable provenance only after a complete bootstrap transaction."""
+
+        with self._database.read() as connection:
+            state = connection.execute(
+                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+                "bootstrap_method, platform_integration_bundle_digest, "
+                "identity_contract_version FROM principal_bootstrap_state WHERE singleton = 1"
+            ).fetchone()
+        if state is None or int(state["owner_bootstrap_consumed"]) == 0:
+            return None
+        if any(
+            state[field] is None
+            for field in (
+                "owner_principal_id",
+                "consumed_at",
+                "bootstrap_method",
+                "platform_integration_bundle_digest",
+                "identity_contract_version",
+            )
+        ):
+            raise RuntimeError("owner bootstrap provenance is incomplete")
+        return OwnerBootstrapReadback(
+            owner_principal_id=state["owner_principal_id"],
+            consumed_at=datetime.fromisoformat(state["consumed_at"]),
+            bootstrap_method=state["bootstrap_method"],
+            platform_integration_bundle_digest=state["platform_integration_bundle_digest"],
+            identity_contract_version=int(state["identity_contract_version"]),
+        )
 
     def provision_platform_identity(
         self,
@@ -302,3 +442,32 @@ def _normalize_display_email(value: str | None) -> str | None:
         return None
     normalized = value.strip().lower()
     return normalized or None
+
+
+def _validate_bootstrap_challenge(value: str) -> None:
+    if re.fullmatch(r"[A-Za-z0-9_-]{32,128}", value) is None:
+        raise ValueError("invalid owner bootstrap challenge")
+
+
+def _bootstrap_challenge_digest(value: str) -> str:
+    return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+
+def _require_pending_bootstrap_challenge(
+    state: DatabaseRow | None,
+    challenge: str,
+    observed: datetime,
+) -> None:
+    if state is None or int(state["owner_bootstrap_consumed"]) != 0:
+        raise RuntimeError("owner bootstrap has already been consumed")
+    challenge_digest = state["challenge_digest"]
+    expires_at = state["challenge_expires_at"]
+    if (
+        challenge_digest is None
+        or expires_at is None
+        or not hmac.compare_digest(challenge_digest, _bootstrap_challenge_digest(challenge))
+    ):
+        raise RuntimeError("owner bootstrap challenge is invalid")
+    expiry = datetime.fromisoformat(expires_at)
+    if expiry <= observed:
+        raise RuntimeError("owner bootstrap challenge has expired")

@@ -23,8 +23,10 @@
   },
   "finance_inputs": [
     "platform-integration-bundle.v3",
-    "exact-owner-bootstrap-readback",
     "exact-finance-target-readback"
+  ],
+  "finance_candidate_qualification_inputs": [
+    "exact-owner-bootstrap-readback"
   ],
   "finance_outputs": [
     "application-handoff-request.v1"

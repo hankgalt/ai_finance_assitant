@@ -28,7 +28,6 @@ from ai_finance_assistant.identity.models import (
     VerifiedIdentity,
     derive_principal_id,
 )
-from ai_finance_assistant.identity.operator import PrincipalBootstrapSettings, bootstrap_owner
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.identity.verification import IAPAssertionVerifier
 from ai_finance_assistant.persistence.checkpoints import (
@@ -360,11 +359,12 @@ def test_postgres_schema_four_principal_metadata_upgrades_in_place(
                 ("principal-upgrade-test",),
             ).fetchone()
             bootstrap = connection.execute(
-                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at "
+                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+                "bootstrap_method, platform_integration_bundle_digest, identity_contract_version "
                 "FROM principal_bootstrap_state WHERE singleton = 1"
             ).fetchone()
 
-        assert database.schema_version() == 5
+        assert database.schema_version() == 6
         assert principal is not None
         assert principal["legacy_email"] == OWNER_EMAIL
         assert principal["display_email"] == OWNER_EMAIL
@@ -374,6 +374,9 @@ def test_postgres_schema_four_principal_metadata_upgrades_in_place(
         assert int(bootstrap["owner_bootstrap_consumed"]) == 1
         assert bootstrap["owner_principal_id"] is None
         assert bootstrap["consumed_at"] is not None
+        assert bootstrap["bootstrap_method"] is None
+        assert bootstrap["platform_integration_bundle_digest"] is None
+        assert bootstrap["identity_contract_version"] is None
     finally:
         database.close()
 
@@ -384,20 +387,41 @@ def test_postgres_explicit_owner_bootstrap_is_single_use(
 ) -> None:
     issuer = "https://apps-staging.comfforts.com/_platform"
     subject = "postgres-platform-owner"
-    settings = PrincipalBootstrapSettings(
-        storage_backend="postgres",
-        postgres_dsn=managed_postgres_dsn,
-        app_platform_issuer=issuer,
-        app_platform_owner_subject=subject,
-    )
-    migrate(settings)
+    challenge = "postgres-browser-bootstrap-token-0123456789abcdef"
+    digest = "sha256:" + "e" * 64
+    observed = datetime.now(UTC)
+    database = PostgresDatabase(managed_postgres_dsn, pool_min_size=1, pool_max_size=2)
+    try:
+        database.migrate()
+        repository = PrincipalRepository(database)
+        repository.begin_platform_owner_bootstrap(
+            challenge=challenge,
+            integration_bundle_digest=digest,
+            expires_at=observed + timedelta(minutes=5),
+            now=observed,
+        )
+        principal = repository.bootstrap_platform_owner(
+            VerifiedIdentity(issuer=issuer, subject=subject),
+            challenge=challenge,
+            now=observed + timedelta(seconds=1),
+        )
+        readback = repository.owner_bootstrap_readback()
 
-    result = bootstrap_owner(settings)
-
-    assert result["principal_id"] == derive_principal_id(issuer, subject)
-    assert result["bootstrap"] == "consumed"
-    with pytest.raises(RuntimeError, match="already been consumed"):
-        bootstrap_owner(settings)
+        assert principal.principal_id == derive_principal_id(issuer, subject)
+        assert readback is not None
+        assert readback.owner_principal_id == principal.principal_id
+        assert readback.bootstrap_method == "app_platform_authenticated_login"
+        assert readback.platform_integration_bundle_digest == digest
+        assert readback.identity_contract_version == 2
+        with pytest.raises(RuntimeError, match="already been consumed"):
+            repository.begin_platform_owner_bootstrap(
+                challenge="postgres-replay-bootstrap-token-0123456789abcdef",
+                integration_bundle_digest=digest,
+                expires_at=observed + timedelta(minutes=6),
+                now=observed + timedelta(minutes=1),
+            )
+    finally:
+        database.close()
 
 
 def test_persistence_operator_commands_preserve_local_sqlite_mode(tmp_path: Path) -> None:
