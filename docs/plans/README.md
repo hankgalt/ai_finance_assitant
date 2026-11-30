@@ -14,11 +14,12 @@ Status snapshot: 2026-11-29
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slice 0 has adopted Finance-owned
   authority; implementation and external operations have not started.
-- **Current work item:** Merge the authority-only integration revision to `main`, obtain matching
-  App Platform selection, and resolve the destination-project, private-connectivity, Qdrant,
-  contract-digest, detachment-evidence, and retention entry decisions.
+- **Current work item:** Merge the authority-only integration revision to Finance `main`, then
+  resynchronize the integration branch. No App Platform change is required to complete Slice 0.
 - **Next implementation item:** M12 Slice 1 — implement the handoff contracts and fail-before-
-  mutation lifecycle guards after the authority and matching-platform gates pass.
+  mutation lifecycle guards after the Finance authority gate passes. Destination-project,
+  private-connectivity, Qdrant, contract-digest, detachment-evidence, and retention decisions remain
+  entry gates for the external Candidate operation.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 audits and, only with separate exact approval, cleans former-project residue after M12; it
   does not otherwise wait for or block M13.

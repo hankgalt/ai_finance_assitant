@@ -269,11 +269,18 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
     assert "Status: **In progress — Finance authority adopted" in m12_plan
-    assert "Before any external operation:" in m12_plan
-    assert "this Finance authority must be merged to `main`" in normalized_m12_plan
+    assert "Before Finance implementation begins" in m12_plan
+    assert "this authority must be merged to `main`" in normalized_m12_plan
+    assert "Slice 0 requires no App Platform source" in normalized_m12_plan
     assert "fail-before-mutation destruction guards" in normalized_m12_plan
-    assert "No cloud operation occurs." in normalized_m12_plan
+    assert "no cloud operation occurs." in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan
+    assert (
+        "Candidate success is required before Finance release qualification" in normalized_m12_plan
+    )
+    assert (
+        "Slice 6 cannot exit without evidence bound to that main revision." in normalized_m12_plan
+    )
     assert not (REPO_ROOT / "apps-platform").exists()
     assert not (WORKFLOW_ROOT / "apps-platform-ci.yml").exists()
 

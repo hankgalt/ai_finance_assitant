@@ -32,11 +32,13 @@ routing metadata, registration lifecycle, and Platform State. Finance destructiv
 must fail before mutation while a current Registration Generation references either target and may
 proceed only after exact detachment evidence accepted by the Finance lifecycle contract.
 
-No external operation is authorized merely by this decision. Before Finance Candidate deployment
-or registration, both repositories must select Finance under matching authority and pin the exact
-platform revision, applicable platform/fixture generation, absence of any predecessor Finance
-generation, contract/schema digests, integration-bundle digest, target stage, platform
-qualification, and separate multi-attachment fixture qualification required by M12 and EVAL-21.
+No external operation is authorized merely by this decision. Finance Slice 0 and the credential-free
+implementation slices require no App Platform repository change. Before Finance Candidate
+deployment or registration, Finance must pin the exact consumed platform revision, applicable
+platform/fixture generation, absence of any predecessor Finance generation, contract/schema
+digests, integration-bundle digest, target stage, platform qualification, and separate
+multi-attachment fixture qualification required by M12 and EVAL-21. Platform operator coordination
+begins at Candidate Qualification rather than serving as a Finance authority prerequisite.
 
 Extending the former Finance IAP edge was rejected because that edge is unavailable and would
 duplicate platform-owned OAuth, session, routing, and DNS responsibilities. Combining frontend and

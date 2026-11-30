@@ -218,11 +218,13 @@ environment-derived target-stage validation, every-target readback, atomic V2 pr
 fixture, and fixture-scoped qualification are implemented. Platform and fixture Candidate and
 Accepted Source qualification passed at the revisions recorded above.
 
-The open prerequisite is governance and selected-application evidence, not more generic platform
-implementation. Before Finance starts an external operation:
+The open prerequisite is selected-application evidence, not more generic platform implementation.
+Finance Slice 0 and credential-free implementation do not require an App Platform change. Before
+Finance starts Candidate Qualification or another external operation:
 
-1. both repositories must name Finance, its new project, `finance-assistant`, route, policies,
-   root `web`, additional `api`, and the exact contract versions under matching authority;
+1. Finance must record the new project, `finance-assistant`, route, policies, root `web`, additional
+   `api`, and exact contract versions, then supply those values through the platform's existing
+   application-adoption operator interface;
 2. the exact active platform revision, Registration Generation, platform qualification, and
    separate multi-attachment fixture qualification must remain readable;
 3. `application-integration-check` and `platform-outputs` must explicitly use
@@ -416,10 +418,10 @@ Candidate or Accepted Source qualification.
 Slice 0 starts from updated clean `main` and establishes Finance authority. The accepted authority
 must then choose a bounded Candidate Source integration flow for Slices 1–5: implementation changes
 land in order, remain credential-free except for the explicitly approved Candidate Qualification,
-and produce one clean pushed candidate revision. That exact revision must pass Candidate
-Qualification before the cumulative implementation merges to `main`. Slice 6 operates only from
-the resulting clean Accepted Source revision. Every branch follows the repository's semantic naming
-convention.
+and produce one clean committed and pushed candidate revision. That exact revision must pass
+Candidate Qualification before Finance release qualification and before the cumulative
+implementation merges to `main`. Slice 6 operates only from the resulting exact clean Accepted
+Source `main` revision. Every branch follows the repository's semantic naming convention.
 
 ### Platform capability — implemented; live-application gate remains open
 
@@ -428,12 +430,13 @@ Repository: App Platform
 - ADR-017 and the Version 3 root-plus-additional handoff are accepted and implemented;
 - target-stage validation, generic request compilation, every-target readback, atomic activation,
   plural fixture behavior, and fixture qualification have passed platform-owned release gates; and
-- Finance selection, Finance Candidate Qualification, and joint Accepted Source release
-  qualification remain open.
+- Finance Candidate Qualification and joint Accepted Source release qualification remain open.
 
-**Gate consumed by Finance:** exact platform and fixture results remain readable, and both
-repositories select Finance under matching authority. No new generic platform implementation is a
-Finance prerequisite.
+**Gate consumed by Finance:** exact platform interfaces and fixture results remain readable. No App
+Platform repository change or selection is a Finance Slice 0 prerequisite, and no new generic
+platform implementation is a Finance implementation prerequisite. Registration/operator
+coordination begins only when the committed Finance Candidate revision reaches its qualification
+gate.
 
 ### Finance Slice 0 — authority and destination decisions
 
@@ -446,7 +449,8 @@ Branch: `docs/app-platform-adoption-authority`
 - pin Application Handoff Request v1, the Version 3 lifecycle schemas, Version 2 generation
   projection, exact platform revision, schema digests, generation, and qualification evidence.
 
-**Exit:** both repositories have matching authority; no cloud operation has occurred.
+**Exit:** the Finance authority is accepted on Finance `main`; no App Platform or cloud operation
+has occurred.
 
 ### Finance Slice 1 — contracts and lifecycle guards
 
@@ -506,7 +510,8 @@ registered yet.
 Branch: `feat/platform-adoption-qualification`
 
 - release fresh Finance/Tax collections and keys;
-- deploy the exact clean pushed Candidate Source targets with `environment=qualification`;
+- deploy the exact clean committed and pushed Candidate Source targets with
+  `environment=qualification`;
 - produce the Candidate Source Application Handoff Request and use the platform compiler and
   registration path under separately approved joint authority;
 - qualify longest-mount routing, static assets, REST, SSE, uploads, product journeys, identity,
@@ -525,12 +530,13 @@ joint Candidate Qualification before its cumulative implementation merges to `ma
 
 Branch: `evidence/platform-staging-adoption`
 
-From clean merged `main`, reconcile both targets to `environment=staging`, emit a new request bound
-to the Accepted Source Finance revision, and repeat the complete joint release gate. Record
-AP-EVAL-M9-10 and Finance EVAL-21 release evidence at the same revisions and digests. Exercise and
-restore whole-generation rollback. Do not change implementation during qualification; a defect
-returns to a new reviewed implementation slice and invalidates the affected candidate/release
-evidence.
+From the exact clean merged Finance `main` revision produced after Candidate Qualification,
+reconcile both targets to `environment=staging`, emit a new request bound to that Accepted Source
+revision, and repeat the complete joint release gate. Record AP-EVAL-M9-10 and Finance EVAL-21
+release evidence at the same revisions and digests. Slice 6 cannot exit without the exact Finance
+main revision. Exercise and restore whole-generation rollback. Do not change implementation during
+qualification; a defect returns to a new reviewed implementation slice and invalidates the affected
+candidate/release evidence.
 
 ## 10. Staging adoption sequence
 
@@ -678,6 +684,7 @@ resources are gone.
    detachment evidence shape, and minimum predecessor retention.
 10. Exact old-project cleanup scope and whether whole-project deletion may later be proposed.
 
-Until Finance adoption authority, matching App Platform selection, and these decisions are
-accepted, the correct next action is Finance documentation and deterministic compatibility
-work—not registration or cloud mutation.
+Until Finance adoption authority is accepted and a committed Candidate revision implements the
+required decisions, the correct work remains Finance documentation and deterministic compatibility
+implementation—not registration or cloud mutation. App Platform operator coordination starts at
+Candidate Qualification, not at Finance Slice 0.

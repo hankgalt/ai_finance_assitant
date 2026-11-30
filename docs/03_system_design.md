@@ -673,12 +673,13 @@ hard refusal. Finance never reads Platform State as a substitute.
 
 Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
 adapters, policies, identity verification, and lifecycle guards without registering Finance. A
-Finance Candidate deployment then creates the exact frozen revision and both unregistered targets
-in the new project. Candidate Source Qualification temporarily registers that revision through App
-Platform staging and exercises real shared-edge identity, routing, network, IAM, product, failure,
-rollback, and restoration behavior. After merge, Accepted Source Qualification reconciles the
-accepted revision to staging and repeats the entire gate. Candidate evidence does not qualify the
-Accepted Source.
+Finance Candidate deployment then creates both unregistered targets from one exact committed,
+clean, pushed integration-branch revision. Candidate Source Qualification temporarily registers
+that revision through App Platform staging and exercises real shared-edge identity, routing,
+network, IAM, product, failure, rollback, and restoration behavior. Candidate success is a
+prerequisite for Finance release qualification and merge. After that revision merges, Accepted
+Source Qualification binds the exact accepted `main` revision, reconciles it to staging, and repeats
+the entire gate. Candidate evidence does not qualify the Accepted Source.
 
 M13 separately gates greenfield production activation; staging evidence never qualifies production
 or authorizes production DNS. M14 separately begins with a read-only audit of former-project

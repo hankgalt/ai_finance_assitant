@@ -7,7 +7,7 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Finance authority adopted; implementation and external operations have not
-started. Matching App Platform selection and the remaining entry decisions are required.**
+started. Acceptance of this authority on Finance `main` is the Slice 0 exit gate.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033; EVAL-21
 
@@ -33,21 +33,24 @@ Principal-owned data, or authorize former-project cleanup.
 
 ## Dependencies and entry decisions
 
-Before any external operation:
+Before Finance implementation begins, this authority must be merged to `main` and the integration
+branch must be resynchronized from that accepted revision. Slice 0 requires no App Platform source,
+plan, selection, registration, or infrastructure change. The current accepted platform interfaces
+and qualification evidence are external inputs that Finance implements against.
 
-1. this Finance authority must be merged to `main`, and App Platform must select Finance under
-   matching AP-M9-W12 authority;
-2. the exact current App Platform revision, applicable platform/fixture generation, absence of any
+Before Candidate Source Qualification or another external operation:
+
+1. the exact current App Platform revision, applicable platform/fixture generation, absence of any
    predecessor Finance generation, Version 3 schema digests, platform qualification, and separate
    multi-attachment fixture qualification must be readable and pinned;
-3. the owner must select the destination project ID/number, organization/folder, billing account,
+2. the owner must select the destination project ID/number, organization/folder, billing account,
    region, budget, and project-creation owner;
-4. a credential-free Terraform prototype must validate the selected Cloud SQL private-connectivity
+3. a credential-free Terraform prototype must validate the selected Cloud SQL private-connectivity
    topology; Private Service Connect is preferred but not pre-approved by file presence;
-5. the owner must select the fresh Qdrant destination and approve the catalogue summary;
-6. Finance and App Platform must agree on the least-data detachment evidence accepted by Finance
+4. the owner must select the fresh Qdrant destination and approve the catalogue summary;
+5. Finance and App Platform must agree on the least-data detachment evidence accepted by Finance
    destructive guards and the whole-generation rollback/restoration entry point; and
-7. frontend verifying-runtime dependencies, exact platform contract digests, and minimum
+6. frontend verifying-runtime dependencies, exact platform contract digests, and minimum
    predecessor retention must be reviewed.
 
 Missing or stale inputs block external work. They do not block credential-free contract,
@@ -98,10 +101,11 @@ handoff compiler. It does not register Finance and is not Candidate evidence.
 
 ### Finance Candidate deployment
 
-Finance deploys one exact frozen revision to the new project with `environment=qualification`, an
-empty database, fresh knowledge collections, and both targets passing Finance provider readback.
-Neither target is registered yet. App Platform may have connected the project and supplied the
-validated integration bundle; runtime ownership remains Finance-owned.
+Finance deploys one exact, committed, clean, and pushed integration-branch revision to the new
+project with `environment=qualification`, an empty database, fresh knowledge collections, and both
+targets passing Finance provider readback. Neither target is registered yet. App Platform may have
+connected the project and supplied the validated integration bundle; runtime ownership remains
+Finance-owned.
 
 ### Candidate Source Qualification
 
@@ -109,7 +113,9 @@ Under separately approved joint operator authority, App Platform compiles and re
 Candidate request at the staging route. EVAL-21 exercises real Platform login/session/membership,
 assertion/JWKS verification, Shared VPC and caller IAM, longest-mount routing, direct-origin denial,
 product journeys, failure isolation, complete-generation rollback, and restoration. This is the
-first gate that may claim App Platform Candidate compatibility.
+first gate that may claim App Platform Candidate compatibility. Passing it is a prerequisite for
+Finance release qualification and for merging that Candidate revision to `main`; it is not a Slice
+0 prerequisite.
 
 ### Accepted Source Qualification
 
@@ -126,14 +132,15 @@ The protected integration branch is `feat/app-platform-migration`.
 3. Resynchronize the integration branch from that accepted authority.
 4. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
    request; each preceding slice merges before the next branch is created.
-5. Freeze one exact clean integration revision after the implementation slices and Compatibility
-   Qualification pass.
-6. Candidate Source Qualification runs only against that frozen revision. A tracked source change
-   invalidates the affected qualification.
-7. The qualified integration revision targets `main`; the main ruleset reruns its required checks.
-8. Slice 6 starts from clean accepted `main` and records Accepted Source staging evidence without
-   changing implementation. A defect returns to a new implementation slice and invalidates the
-   affected evidence.
+5. Commit and push one exact clean integration revision after the implementation slices and
+   Compatibility Qualification pass.
+6. Candidate Source Qualification runs only against that committed revision. A tracked source
+   change invalidates the affected qualification and blocks Finance release qualification.
+7. Only the Candidate-qualified integration revision may target `main`; the main ruleset reruns its
+   required checks and produces the accepted Finance release revision.
+8. Slice 6 starts from that clean accepted `main` revision and records Accepted Source staging
+   evidence without changing implementation. The exact main revision is mandatory Slice 6 evidence.
+   A defect returns to a new implementation slice and invalidates the affected evidence.
 
 ## Ordered Finance slices
 
@@ -143,8 +150,8 @@ Branch: `docs/app-platform-adoption-authority`
 
 Adopt PR-018, ADR-031 through ADR-033, M12 through M14, and EVAL-21; preserve M11 as historical
 truth; establish the access, ownership, staging, production, and cleanup boundaries; and record the
-remaining entry decisions above. Exit requires this authority on `main` and matching App Platform
-selection. No cloud operation occurs.
+remaining entry decisions above. Exit requires this authority on Finance `main`. It requires no App
+Platform repository or external-system change, and no cloud operation occurs.
 
 ### Slice 1 — handoff contracts and lifecycle guards
 
@@ -182,17 +189,20 @@ Emit the request only when both targets pass. Neither target is registered at th
 
 Branch: `feat/platform-adoption-qualification`
 
-Release fresh knowledge, deploy the exact Candidate revision, execute joint registration and
-EVAL-21, exercise failure cases and whole-generation rollback/restoration, and retain separate
-secret-free Finance and platform Candidate evidence.
+Release fresh knowledge, deploy the exact committed Candidate revision, execute joint registration
+and EVAL-21, exercise failure cases and whole-generation rollback/restoration, and retain separate
+secret-free Finance and platform Candidate evidence. Candidate success is required before Finance
+release qualification or merge to `main`.
 
 ### Slice 6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-From accepted `main`, reconcile the staging labels, publish a new monotonic request, repeat EVAL-21,
-and record exact Finance/platform revisions, bundle/request/target/image digests, generation,
-results, failures, warnings, skips, and limitations. No implementation changes are permitted.
+From the exact accepted Finance `main` revision produced after Candidate qualification, reconcile
+the staging labels, publish a new monotonic request, repeat EVAL-21, and record exact Finance and
+platform revisions, bundle/request/target/image digests, generation, results, failures, warnings,
+skips, and limitations. Slice 6 cannot exit without evidence bound to that main revision. No
+implementation changes are permitted.
 
 ## Acceptance and evidence
 

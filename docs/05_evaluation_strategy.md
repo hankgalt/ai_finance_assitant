@@ -121,11 +121,12 @@ access, broader provider rights, or the production-hardening horizon.
 ### EVAL-21 App Platform adoption gate
 
 EVAL-21 has three cumulative layers. Compatibility Qualification is credential-free and does not
-register Finance. Candidate Source Qualification runs only against one frozen integration revision
-temporarily registered through App Platform staging. Accepted Source Qualification repeats the
-entire joint gate after that revision is accepted and reconciled as staging. A tracked source,
-contract, target, image, platform generation, or material configuration change invalidates the
-affected evidence.
+register Finance. Candidate Source Qualification runs only against one committed, clean, pushed
+integration-branch revision temporarily registered through App Platform staging. Passing Candidate
+Qualification is a prerequisite for Finance release qualification and merge to `main`. Accepted
+Source Qualification repeats the entire joint gate against the exact accepted `main` revision after
+it is reconciled as staging. A tracked source, contract, target, image, platform generation, or
+material configuration change invalidates the affected evidence.
 
 The gate contains these required groups:
 
@@ -155,7 +156,8 @@ The gate contains these required groups:
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
    environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
    failures, warnings, skips, limitations, and cleanup. Candidate results are never labeled
-   Accepted Source, production, or former-project cleanup evidence.
+   Accepted Source, production, or former-project cleanup evidence; Slice 6 requires a distinct
+   record bound to the exact accepted Finance `main` revision.
 
 M13 extends these groups with separately selected production state, hardening, DNS/TLS publication,
 and production rollback gates. M14 begins with a read-only residual inventory and uses a separately

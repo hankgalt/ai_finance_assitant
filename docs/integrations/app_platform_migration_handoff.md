@@ -21,10 +21,11 @@ at current `main` revision `b408bdfbc496de9d992c75b1e3f983748b7d573f`. App Platf
 ADR-017, implemented the Version 3 root-plus-additional attachment handoff and Version 1 Application
 Handoff Request compiler, and passed platform plus separate plural-fixture release qualification at
 `366c7bfe4a126869a867498acc282da834958ec1`. Real-application Candidate and Accepted Source
-qualification remain open, and matching App Platform selection remains an M12 entry gate. The
-[review implementation plan](app_platform_migration_implementation_plan.md) informed the adopted
-milestone split. Under current Finance authority, Finance Assistant—not App Platform—uses
-Finance-owned Terraform to
+qualification remain open. Finance Slice 0 requires no App Platform source, plan, selection,
+registration, or infrastructure change; platform coordination begins when a committed Finance
+Candidate revision is ready for joint qualification. The [review implementation
+plan](app_platform_migration_implementation_plan.md) informed the adopted milestone split. Under
+current Finance authority, Finance Assistant—not App Platform—uses Finance-owned Terraform to
 provision and manage new frontend and backend Cloud Run services and the rest of the application
 infrastructure in a newly selected Finance-owned GCP project. App Platform connects that existing
 project to the platform network, validates the targets, and registers the frontend as the root
