@@ -21,6 +21,28 @@ edge were qualified for revision `3327a231fcc197d4a8032de7b8a30523fecc1eda`. See
 evidence and `backend/artifacts/release/deployment/demo-runtime-lifecycle.v1.json` for the
 qualified lifecycle record.
 
+## App Platform target-destruction guard
+
+M12 Slice 1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
+targets. `scripts/require-app-platform-detachment.sh` accepts exactly two local JSON documents:
+
+1. short-lived Finance-normalized detachment evidence conforming to
+   `contracts/deployment/app-platform-detachment-evidence.v1.schema.json`; and
+2. the independently derived exact target/generation expectation conforming to
+   `contracts/deployment/app-platform-destruction-expectation.v1.schema.json`.
+
+The guard checks the environment, application, platform revision, generation and digest,
+integration-bundle digest, suspended routing state, validity window of no more than ten minutes,
+and exact `web`/`api` resource references. A missing, active, stale, partial, malformed, or
+mismatched document exits nonzero before a caller can run `terraform init` or another
+mutation-capable command. The guard performs no detachment, provider read, Terraform
+initialization, cloud mutation, or Platform State access.
+
+The normalized producer mapping still requires Finance/App Platform agreement before an external
+Candidate operation. The committed evidence is synthetic; it does not authorize teardown. The M11
+scripts below remain historical Finance-owned lifecycle entry points and are not evidence that a
+new App Platform target exists.
+
 Apply the roots in this order:
 
 1. `bootstrap/` — import the operator-created bootstrap bucket and create separate staging and

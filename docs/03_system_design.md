@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.26 | Status: Product baseline, historical M11 qualification, and adopted but unimplemented M12 App Platform design | 2026-11-29
+Version 1.26 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-11-29
 
 ## 1. Architecture principles
 

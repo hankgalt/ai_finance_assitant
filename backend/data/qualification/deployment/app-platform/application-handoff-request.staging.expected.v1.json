@@ -1,0 +1,25 @@
+{
+  "additional_attachments": [
+    {
+      "attachment_id": "api",
+      "forwarding_mode": "strip_application_prefix",
+      "mount_path": "/api",
+      "resource_reference": "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-backend"
+    }
+  ],
+  "application_id": "finance-assistant",
+  "application_source_revision": "5555555555555555555555555555555555555555",
+  "attachment_revision": 1,
+  "catalogue_summary": "Private multi-agent financial education and portfolio analysis.",
+  "catalogue_title": "Finance Assistant",
+  "catalogue_visibility": "unlisted",
+  "contract_version": 1,
+  "document_kind": "application-handoff-request",
+  "environment": "staging",
+  "root_attachment": {
+    "attachment_id": "web",
+    "forwarding_mode": "preserve",
+    "mount_path": "/",
+    "resource_reference": "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-frontend"
+  }
+}

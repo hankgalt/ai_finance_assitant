@@ -1,0 +1,25 @@
+{
+  "application_id": "finance-assistant",
+  "attachments": [
+    {
+      "attachment_id": "api",
+      "resource_reference": "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-backend"
+    },
+    {
+      "attachment_id": "web",
+      "resource_reference": "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-frontend"
+    }
+  ],
+  "contract_version": 1,
+  "document_kind": "finance-detachment-evidence",
+  "environment": "staging",
+  "expires_at": "2026-11-30T00:10:00Z",
+  "generation": 2,
+  "generation_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+  "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
+  "observed_at": "2026-11-30T00:00:00Z",
+  "platform_source_revision": "1111111111111111111111111111111111111111",
+  "readback_complete": true,
+  "registration_lifecycle": "suspended",
+  "routing_active": false
+}

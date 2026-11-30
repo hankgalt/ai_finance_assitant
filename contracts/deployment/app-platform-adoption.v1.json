@@ -1,0 +1,61 @@
+{
+  "schema_version": "1",
+  "status": "adopted_finance_contract_implementation_in_progress",
+  "application_id": "finance-assistant",
+  "environment": "staging",
+  "route_intent": "/finance_assistant",
+  "access_mode": "restricted",
+  "identity_delivery": "required",
+  "catalogue_visibility": "unlisted",
+  "attachments": [
+    {
+      "attachment_id": "web",
+      "cloud_run_service": "finance-frontend",
+      "mount_path": "/",
+      "forwarding_mode": "preserve"
+    },
+    {
+      "attachment_id": "api",
+      "cloud_run_service": "finance-backend",
+      "mount_path": "/api",
+      "forwarding_mode": "strip_application_prefix"
+    }
+  ],
+  "ownership": {
+    "finance": {
+      "application_project": "owned",
+      "terraform_state": "owned",
+      "images": "owned",
+      "cloud_run_services": "owned",
+      "service_accounts": "owned",
+      "scaling_and_probes": "owned",
+      "application_state": "owned",
+      "principal_authorization": "owned",
+      "deployment_rollback_and_destruction": "owned",
+      "platform_state": "prohibited"
+    },
+    "app_platform": {
+      "shared_edge_and_routing": "owned",
+      "platform_identity_and_membership": "owned",
+      "shared_vpc_host_and_project_connection": "owned",
+      "registration_generation_lifecycle": "owned",
+      "platform_state": "owned",
+      "application_state": "prohibited",
+      "finance_workload_mutation": "prohibited"
+    }
+  },
+  "request_semantics": {
+    "complete_desired_set": true,
+    "partial_patch_allowed": false,
+    "canonical_additional_order": "attachment_id",
+    "emit_only_after_all_target_readbacks_pass": true
+  },
+  "destruction_boundary": {
+    "detachment_required": true,
+    "fail_before_terraform_initialization": true,
+    "platform_state_read_by_finance": false,
+    "maximum_evidence_validity_seconds": 600,
+    "normalized_detachment_contract_status": "pending_joint_shape_agreement"
+  },
+  "external_mutation_authorized": false
+}

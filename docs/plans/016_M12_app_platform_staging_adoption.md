@@ -6,8 +6,8 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Finance authority adopted; implementation and external mutations have not
-started. Slice 0 exits on the protected integration branch; M12 exits only after Accepted Source
+Status: **In progress — Slice 0 authority is complete and Slice 1 credential-free implementation is
+in progress; external mutations have not started. M12 exits only after Accepted Source
 qualification evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033; EVAL-21
@@ -176,6 +176,15 @@ Branch: `feat/app-platform-handoff-contracts`
 Implement the integration-bundle consumer, Application Handoff Request builder, compatibility
 manifest/schema digests, synthetic fixtures, ownership/adoption manifests, accepted detachment
 evidence adapter, and fail-before-mutation destruction guards.
+
+Current delivery state: **implementation in progress on the named Slice 1 branch**. The repository
+now has a credential-free digest-bound consumer and complete-request builder, pinned compatibility
+and ownership contracts, synthetic `web`/`api` and detachment fixtures, Finance-normalized
+detachment/expectation schemas, and a guard that refuses before a substituted Terraform command.
+The platform-to-Finance producer mapping for the normalized detachment evidence remains an external
+Candidate-operation entry decision; the guard does not read Platform State or authorize external
+destruction. Slice 1 exits only after its required checks and review pass and the branch merges into
+the protected integration branch.
 
 ### Slice 2 — Platform Identity and empty-store Principal
 
