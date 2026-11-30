@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.21 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 3.22 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,14 +10,13 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Its documentation and inactive Finance integration draft
-are not Finance Assistant authority and do not alter the requirements, decisions, design, plans,
-contracts, deployment status, or qualification evidence recorded here. Finance Application
-Adoption requires a separately approved Finance-owned migration and release gate. For a migration
-task, read the proposed [App Platform migration handoff](integrations/app_platform_migration_handoff.md)
-after the current Finance authorities; it indexes the pinned draft, unresolved compatibility gaps,
-Finance-owned asset/ownership inventory, teardown safety boundary, and future-chat prompt without
-adopting them.
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-033, M12
+through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
+external inputs: they take effect for Finance only through those Finance-owned requirements,
+decisions, designs, plans, contracts, and evidence gates. For migration work, read the
+[M12 plan](plans/016_M12_app_platform_staging_adoption.md), then use the
+[migration handoff](integrations/app_platform_migration_handoff.md) and its indexed review material
+as supporting input. No platform or cloud operation is operational merely because it is documented.
 
 ## Authority router
 
@@ -38,7 +37,7 @@ boundary and must not imply implementation progress.
 | Milestone implementation, status, dependency, or delivery evidence | [Milestone dashboard](plans/README.md) → [sequencing index](04_implementation_plan.md) → owning milestone plan → every requirement, ADR, design, evaluation, policy, research, contract, and evidence source linked by that plan |
 | Capability policy, provider, model, source-use, or dependency decision | Product-behavior route → relevant [policy index](policies/README.md) and [research index](research/README.md); research informs a decision but does not replace accepted authority |
 | Security, identity, deployment, infrastructure, or operator action | Product-behavior route → relevant threat/security material named by the owning plan → [repository layout](repository_layout.md) → deployment contracts and [release/operator documentation](release/README.md); external mutation requires its documented operator entry point and approval boundary |
-| App Platform adoption or cross-project integration | Finance product-behavior route first → [App Platform migration handoff](integrations/app_platform_migration_handoff.md) and its indexed Finance-owned artifacts; App Platform documents are external inputs until Finance adopts them through current authority |
+| App Platform adoption or cross-project integration | Finance product-behavior route first → [M12 staging-adoption plan](plans/016_M12_app_platform_staging_adoption.md) → [App Platform migration handoff](integrations/app_platform_migration_handoff.md) and its indexed supporting reviews; external App Platform documents never override Finance authority |
 | Repository layout, path ownership, or durable artifact placement | [ADR-029](adr/0029-capability-owned-repository-assets.md) → [repository layout](repository_layout.md) → owning capability index and every affected path consumer |
 | Documentation governance, plan organization, or evidence maintenance | Owning document and directory index → [milestone dashboard](plans/README.md) when work status could change → current authorities whose meaning or links are affected; historical evidence is read only when the maintenance task names it |
 
@@ -58,9 +57,9 @@ boundary and must not imply implementation progress.
 - [Repository layout](repository_layout.md) owns capability placement for committed data,
   artifacts, contracts, tests, infrastructure, and cross-product evidence.
 - The [policy](policies/README.md), [research](research/README.md), [evidence](evidence/README.md),
-  and [release](release/README.md) indexes route their respective task branches; the proposed
-  [App Platform migration handoff](integrations/app_platform_migration_handoff.md) routes the
-  inactive cross-project integration branch.
+  and [release](release/README.md) indexes route their respective task branches; the
+  [App Platform migration handoff](integrations/app_platform_migration_handoff.md) supports the
+  adopted M12–M14 cross-project integration track.
 
 Directory conventions and complete local indexes are maintained by the
 [milestone-plan](plans/README.md), [policy](policies/README.md), [research](research/README.md), and
@@ -92,13 +91,20 @@ authority or select current work.
 - **Planned enhancement:** architecturally acknowledged work that is not part of the initial release.
 - **Private multi-user deployment:** an internet-routable deployment protected by strong identity,
   an explicit allow-list, and per-Principal authorization; it is not anonymous public access. M11
-  now implements the application-access boundary. Its first cloud objective is a revocable,
-  owner-operated private-demo MVP at the documented URL, not a production-ready service. The MVP is
-  first qualified for the owner-only `credential_free` posture; the workload, shared knowledge,
-  runtime-key rotation, private edge, direct-origin controls, and final integrated product journeys
-  have revision-scoped evidence. The separately approved owner-only OpenAI/Massive/Tavily posture
-  is also qualified by a merged-main operator run and provider-owned revision-scoped evidence. It
+  implemented and qualified the former IAP application-access boundary. Its bounded outcome was a
+  revocable, owner-operated private-demo MVP at the documented URL, not a production-ready service.
+  The MVP was first qualified for the owner-only `credential_free` posture; the workload, shared
+  knowledge, runtime-key rotation, private edge, direct-origin controls, and final integrated
+  product journeys have revision-scoped evidence. The separately approved owner-only
+  OpenAI/Massive/Tavily posture
+  was also qualified by a merged-main operator run and provider-owned revision-scoped evidence. It
   does not enable viewers, broaden provider rights, or establish production readiness.
+- **App Platform staging adoption:** the M12 non-production integration of Finance-owned `web` and
+  `api` workloads with the App Platform staging shared edge, identity, admission, network, and
+  registration lifecycle. Documentation or compatibility tests alone do not establish adoption.
+- **App Platform production activation:** the separately qualified M13 publication through App
+  Platform production. M12 staging evidence does not establish production readiness or authorize
+  production DNS.
 - **Production hardening:** controls beyond the private-demo MVP that are required before claiming
   production readiness or broader availability, including tested backup/recovery, availability,
   capacity/SLO, alerting, and incident-response objectives. Proposed or documented controls are not
@@ -110,8 +116,9 @@ All controls and capabilities in these documents are requirements or designs unt
 ## Traceability convention
 
 Product requirements use PR and QR identifiers. Historical M9 coursework criteria use CA
-identifiers. Decisions use ADR identifiers. Milestones use M0 through M11, with M4.1 and M6.1 as
-explicitly sequenced intermediate gates. M10 and M11 are independent post-release tracks.
+identifiers. Decisions use ADR identifiers. Milestones use M0 through M14, with M4.1 and M6.1 as
+explicitly sequenced intermediate gates. M10 remains independent; M12–M14 form the adopted App
+Platform migration track while M11 remains historical deployment truth.
 Evaluation cases use EV identifiers. The requirements specification contains the cross-document
 traceability matrix; the [historical M9 coursework baseline](evidence/m9/coursework-acceptance-baseline.md)
 preserves the completed release's source-to-product mapping.

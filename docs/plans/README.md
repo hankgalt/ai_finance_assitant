@@ -12,19 +12,21 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 Status snapshot: 2026-11-29
 
-- **Milestone in progress:** None. No adopted milestone currently has implementation work recorded
-  as started.
-- **Next milestone:** M10 — Provider-independent bank and credit-card cash-flow import. Its
-  dependencies are satisfied, but the milestone is planned and not implemented.
-- **Next work item:** Resolve the initial Cash-flow import-profile scope, then deliver the first M10
-  contract-and-parser slice: `CashFlowImport` v1, its canonical JSON schema, a versioned profile
-  registry, bounded UTF-8 JSON/CSV parsing, and valid/adversarial equivalence fixtures.
-- **Entry decision:** Initial institution-specific profiles remain open. The first M10 change must
-  either select reviewed profiles and fixtures or explicitly scope v1 to generic synthetic bank and
-  credit-card profiles; parser behavior must not guess unsupported mappings.
-- **Not current work:** The proposed App Platform adoption identifiers PR-018, ADR-031, M12, and
-  EVAL-21 are inactive reservations. They are not an adopted milestone or authorized implementation
-  work.
+- **Milestone in progress:** M12 — App Platform staging adoption. Slice 0 has adopted Finance-owned
+  authority; implementation, registration, deployment, and external mutation have not started.
+- **Current work item:** Pass the required checks and merge the Slice 0 authority into the protected
+  `feat/app-platform-migration` integration branch. No App Platform change or `main` merge is
+  required to complete Slice 0.
+- **Next implementation item:** M12 Slice 1 — implement the handoff contracts and fail-before-
+  mutation lifecycle guards from the accepted integration branch. Destination-project,
+  private-connectivity, Qdrant, contract-digest, detachment-evidence, and retention decisions remain
+  entry gates for the external Candidate operation.
+- **Following milestones:** M13 activates a separately qualified production environment after M12.
+  M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
+  clean only a newly validated and separately approved exact manifest.
+- **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
+  milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
+  v1 contract/parser/fixture foundation.
 
 ## Status meanings
 
@@ -36,8 +38,8 @@ Status snapshot: 2026-11-29
 - **Planned — not implemented:** The milestone is adopted and sequenced, but no implementation
   delivery record exists.
 - **Next:** Repository work should begin here when no adopted milestone is in progress.
-- **Inactive proposal:** Candidate future work that has not been adopted into repository authority
-  and must not be implemented from its proposal alone.
+- **Supporting review:** Analysis retained as design input after its decisions have been adopted or
+  superseded by current requirements, ADRs, design, plans, and evaluation gates.
 
 ## Document contract
 
@@ -92,14 +94,17 @@ locations and are linked rather than copied.
 | 011 | M8 | Complete | Closed | Evaluation, security, observability, and reliability. | [M8 plan](011_M8_evaluation_security_observability_and_reliability.md) |
 | 012 | M9 | Complete | Closed | Product documentation, coursework packaging, demonstration, and release. | [M9 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md) |
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
-| 014 | M10 | Planned — not implemented | **Next** | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
+| 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
+| 016 | M12 | In progress — authority adopted; implementation not started | **Current** | App Platform staging adoption. Merge Slice 0 into the protected integration branch, then begin Slice 1 there. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
+| 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
-## Inactive proposals
+## Adopted App Platform migration authority
 
-The [App Platform migration implementation plan](../integrations/app_platform_migration_implementation_plan.md)
-reserves PR-018, ADR-031, M12, and EVAL-21 for a possible Finance-owned adoption. Its status is
-**inactive proposal**: it authorizes no implementation, project creation, registration, cloud or
-DNS mutation, residual-resource cleanup, or production activation. If adopted, its authority slice
-must first update the requirements, ADR register, system design, implementation sequencing,
-evaluation strategy, and this dashboard together.
+PR-018, ADR-031 through ADR-033, M12 through M14, and EVAL-21 are the Finance-owned authority for
+App Platform adoption. The [migration handoff](../integrations/app_platform_migration_handoff.md)
+and [review plan](../integrations/app_platform_migration_implementation_plan.md) remain supporting
+review inputs; they do not override the adopted documents. The present authority update permits
+bounded repository implementation only after its named gates. It does not itself authorize project
+creation, registration, deployment, DNS mutation, production activation, cleanup, or deletion.

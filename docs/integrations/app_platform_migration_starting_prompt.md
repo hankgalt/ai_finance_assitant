@@ -1,18 +1,18 @@
 # App Platform migration Codex starting prompt
 
-Status: **Proposed Finance migration input — inactive**
+Status: **Historical proposal — superseded and inactive; do not execute**
 
 Historical disposition: **Superseded; do not execute.**
 
-Superseded on 2026-11-28 by the
-[current migration implementation plan](app_platform_migration_implementation_plan.md). This prompt
+Superseded by the adopted
+[M12 staging plan](../plans/016_M12_app_platform_staging_adoption.md) and its supporting
+[migration implementation review](app_platform_migration_implementation_plan.md). This prompt
 assumes a live legacy Finance edge, retained data/Principal continuity, old-project reuse, and the
 pre-ADR-017 platform interface. Those assumptions no longer describe the owner-selected migration.
 It is preserved only as proposal history.
 
-Do not use the prompt below for current work. If Finance adoption authority is accepted, create a
-new bounded starting prompt from that authority and the current plan rather than editing or copying
-this historical block piecemeal.
+Do not use the prompt below for current work. Start from the adopted M12 authority and current
+milestone slice rather than editing or copying this historical block piecemeal.
 
 ```text
 Continue the separately governed AI Finance Assistant project from its dedicated repository root.

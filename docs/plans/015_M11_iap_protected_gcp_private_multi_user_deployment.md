@@ -2,7 +2,18 @@
 
 Sequence: `015`
 
-[Implementation plan index](../04_implementation_plan.md) · Previous: [M10](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) · Next: none
+[Implementation plan index](../04_implementation_plan.md) · Previous:
+[M10](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) · Next:
+[M12](016_M12_app_platform_staging_adoption.md)
+
+Status: **Qualified historical deployment — superseded by ADR-031 only as the active external
+deployment direction**
+
+**2026-11-29 disposition:** The owner reports that the qualified M11 cloud resources and
+`apps.comfforts.com` DNS record have been destroyed. This plan preserves exact delivery evidence;
+its dated references to a “current” runtime describe the state observed when those records were
+written, not present infrastructure. M14 owns the read-only residual audit and any separately
+authorized cleanup. M12 starts greenfield and does not depend on M11 resources or data.
 
 M11 is an independent post-release private-demo deployment track. It may proceed before, after, or
 in parallel with M10 and must not imply that cash-flow import is implemented. Its first slice is
