@@ -170,6 +170,22 @@ class ProjectLifecycleResult:
     readback: ProjectReadback
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectBootstrapPreview:
+    """Exact provider-resolved scope shown before a project mutation."""
+
+    action: str
+    authenticated_account: str
+    project_id: str
+    project_name: str
+    parent_reference: str
+    parent_display_name: str
+    parent_state: str
+    billing_account_reference: str
+    billing_account_display_name: str
+    billing_account_open: bool
+
+
 def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
     if result.returncode != 0:
         raise ProjectOperationError(f"{operation} failed")
@@ -178,6 +194,18 @@ def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
     except json.JSONDecodeError as error:
         raise ProjectOperationError(f"{operation} returned invalid JSON") from error
     if not isinstance(document, dict):
+        raise ProjectOperationError(f"{operation} returned an unexpected document")
+    return document
+
+
+def _json_array(result: CommandResult, operation: str) -> list[object]:
+    if result.returncode != 0:
+        raise ProjectOperationError(f"{operation} failed")
+    try:
+        document = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise ProjectOperationError(f"{operation} returned invalid JSON") from error
+    if not isinstance(document, list):
         raise ProjectOperationError(f"{operation} returned an unexpected document")
     return document
 
@@ -230,6 +258,74 @@ class GcpProjectLifecycle:
         if "NOT_FOUND" in normalized or "NOT FOUND" in normalized or "DOES NOT EXIST" in normalized:
             return None
         raise ProjectOperationError("project readback failed; absence was not established")
+
+    def _read_authenticated_account(self) -> str:
+        accounts = _json_array(
+            self._runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"]),
+            "active gcloud account readback",
+        )
+        active_accounts: list[str] = []
+        for account_document in accounts:
+            if not isinstance(account_document, dict):
+                continue
+            account = account_document.get("account")
+            if (
+                account_document.get("status") == "ACTIVE"
+                and isinstance(account, str)
+                and account.strip()
+            ):
+                active_accounts.append(account.strip())
+        if len(active_accounts) != 1:
+            raise ProjectOperationError("exactly one active gcloud account is required")
+        return active_accounts[0]
+
+    def _read_parent(self, parent: ProjectParent) -> tuple[str, str]:
+        if parent.kind == "folders":
+            arguments = [
+                "resource-manager",
+                "folders",
+                "describe",
+                parent.identifier,
+                "--format=json",
+            ]
+        else:
+            arguments = ["organizations", "describe", parent.identifier, "--format=json"]
+        document = _json_object(self._runner.run(arguments), "project parent readback")
+        reference = document.get("name")
+        display_name = document.get("displayName")
+        state = document.get("state", document.get("lifecycleState"))
+        if (
+            reference != parent.reference
+            or not isinstance(display_name, str)
+            or not display_name.strip()
+            or not isinstance(state, str)
+        ):
+            raise ProjectOperationError("project parent readback is incomplete")
+        if state != "ACTIVE":
+            raise ProjectOperationError("selected project parent is not active")
+        return display_name.strip(), state
+
+    def _read_billing_account(self, billing_account_id: str) -> tuple[str, bool]:
+        reference = f"billingAccounts/{billing_account_id}"
+        document = _json_object(
+            self._runner.run(
+                ["billing", "accounts", "describe", billing_account_id, "--format=json"]
+            ),
+            "billing account readback",
+        )
+        actual_reference = document.get("name")
+        display_name = document.get("displayName")
+        is_open = document.get("open")
+        if (
+            actual_reference != reference
+            or not isinstance(display_name, str)
+            or not display_name.strip()
+            or not isinstance(is_open, bool)
+        ):
+            raise ProjectOperationError("billing account readback is incomplete")
+        if not is_open:
+            raise ProjectOperationError("selected billing account is not open")
+        return display_name.strip(), is_open
 
     def read(self, project_id: str) -> ProjectReadback | None:
         """Read the project, billing link, and minimum bootstrap APIs exactly."""
@@ -322,7 +418,7 @@ class GcpProjectLifecycle:
         self,
         configuration: ProjectConfiguration,
         *,
-        confirm: Callable[[str], bool],
+        confirm: Callable[[ProjectBootstrapPreview], bool],
     ) -> ProjectLifecycleResult:
         """Create or repair only the project boundary, then verify provider readback."""
 
@@ -346,16 +442,30 @@ class GcpProjectLifecycle:
             if complete:
                 return ProjectLifecycleResult("unchanged", before)
 
+        if configuration.project_name is None:
+            raise ProjectOperationError("project name is required for project bootstrap")
         action = "Create" if before is None else "Repair"
-        prompt = (
-            f"{action} Finance project {configuration.project_id} under "
-            f"{configuration.parent.reference} with billing {expected_billing}?"
+        authenticated_account = self._read_authenticated_account()
+        parent_display_name, parent_state = self._read_parent(configuration.parent)
+        billing_display_name, billing_open = self._read_billing_account(
+            configuration.billing_account_id
         )
-        if not confirm(prompt):
+        preview = ProjectBootstrapPreview(
+            action=action,
+            authenticated_account=authenticated_account,
+            project_id=configuration.project_id,
+            project_name=configuration.project_name,
+            parent_reference=configuration.parent.reference,
+            parent_display_name=parent_display_name,
+            parent_state=parent_state,
+            billing_account_reference=expected_billing,
+            billing_account_display_name=billing_display_name,
+            billing_account_open=billing_open,
+        )
+        if not confirm(preview):
             raise ProjectOperationError("project bootstrap was not approved")
 
         if before is None:
-            assert configuration.project_name is not None
             self._run(
                 [
                     "projects",

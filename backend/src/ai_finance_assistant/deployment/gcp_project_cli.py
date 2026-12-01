@@ -12,15 +12,30 @@ from dataclasses import asdict
 from ai_finance_assistant.deployment.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
+    ProjectBootstrapPreview,
     ProjectConfiguration,
     ProjectConfigurationError,
     ProjectOperationError,
 )
 
 
-def _confirm(prompt: str) -> bool:
+def _confirm(preview: ProjectBootstrapPreview) -> bool:
     print("GCP PROJECT BOOTSTRAP", file=sys.stderr)
-    print(prompt, file=sys.stderr)
+    print(f"Action: {preview.action}", file=sys.stderr)
+    print(f"Authenticated account: {preview.authenticated_account}", file=sys.stderr)
+    print(f"Project ID: {preview.project_id}", file=sys.stderr)
+    print(f"Project name: {preview.project_name}", file=sys.stderr)
+    print(
+        f"Parent: {preview.parent_reference} "
+        f"({preview.parent_display_name}; {preview.parent_state})",
+        file=sys.stderr,
+    )
+    billing_state = "open" if preview.billing_account_open else "closed"
+    print(
+        f"Billing account: {preview.billing_account_reference} "
+        f"({preview.billing_account_display_name}; {billing_state})",
+        file=sys.stderr,
+    )
     print(
         "This creates or repairs only the project, billing link, and minimum bootstrap APIs. "
         "It creates no Terraform state, workload, network connection, route, or registration.",

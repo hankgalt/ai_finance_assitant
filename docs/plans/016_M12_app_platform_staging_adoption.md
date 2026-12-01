@@ -287,7 +287,10 @@ project:
   inputs for every relevant script; active Terraform roots have no former-project identifier
   defaults;
 - `make gcp-project-bootstrap` creates or repairs only the exact project, selected parent, billing
-  link, and minimum APIs needed to hand off to Terraform, then returns Google's project number;
+  link, and minimum APIs needed to hand off to Terraform, then returns Google's project number. It
+  requires explicit project ID/name, billing-account ID, and exactly one organization/folder ID;
+  before approval it uses the active authenticated `gcloud` account to resolve and display the
+  exact selected resources' names and active/open status without inferring any selection;
 - `make gcp-project-check` requires the operator-supplied ID and number and verifies exact active
   project, parent, billing, and minimum-service readback;
 - the shared shell adapter rejects missing, malformed, inactive, or mismatched project identity and

@@ -38,6 +38,16 @@ projects under another parent, ambiguous read failures, number mismatches, inact
 incomplete post-mutation readback fail closed. `gcp-project-check` is read-only and additionally
 requires the operator-supplied project number.
 
+The four creation choices above are explicit operator inputs: project ID, project display name,
+billing-account ID, and exactly one organization/folder ID. No organization display-name variable
+is required, and `FA_GCP_PROJECT_NUMBER` does not exist until Google assigns it. Before asking for
+approval, the helper uses the active authenticated `gcloud` account to resolve and display that
+account, the selected parent resource and display name, and the selected billing account's display
+name and open status. This is confirmation-only discovery: the helper never chooses from the
+account's accessible organizations, folders, or billing accounts and never substitutes the active
+`gcloud` project. Unreadable, mismatched, inactive, or closed selections fail before confirmation
+or mutation.
+
 The remaining roots and runbooks below record the M11 IAP implementation. Their project inputs are
 now parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle do not satisfy the
 M12 ADR-033 Shared VPC/private-connectivity design. Slice 3 must still produce and validate the new
