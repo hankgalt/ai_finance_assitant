@@ -21,6 +21,11 @@ LIFECYCLE_EVIDENCE = (
     REPO_ROOT / "backend/artifacts/release/deployment/demo-runtime-lifecycle.v1.json"
 )
 WORKLOAD_EVIDENCE = REPO_ROOT / "backend/artifacts/release/deployment/application-workloads.v1.json"
+TEST_PROJECT_ID = "finance-assistant-test"
+TEST_PROJECT_NUMBER = "123456789012"
+TEST_PROXY_IMAGE = (
+    f"us-west1-docker.pkg.dev/{TEST_PROJECT_ID}/aifa-containers/cloud-sql-proxy@sha256:{'9' * 64}"
+)
 
 
 def _contract() -> dict[str, Any]:
@@ -468,7 +473,9 @@ def test_application_workloads_are_private_pinned_bounded_and_separate_state() -
     assert 'regex("^[1-9][0-9]*$", var.qdrant_secret_version)' in variables
     assert 'module "application_workloads"' in root
     assert "iap_audience                   = var.iap_audience" in root
-    assert 'default     = "/projects/730340912967/global/backendServices/0"' in root_variables
+    assert 'variable "project_number"' in root_variables
+    assert '"^/projects/${var.project_number}/global/backendServices/[0-9]+$"' in root_variables
+    assert 'default     = "/projects/' not in root_variables
     assert 'qdrant_secret_id               = "aifa-staging-qdrant-runtime-api-key"' in root
     assert "terraform_remote_state" not in root
     assert 'strcontains(var.backend_image, "@sha256:")' in root_variables
@@ -591,7 +598,10 @@ def test_demo_runtime_down_accepts_only_networking_residue_after_provider_delay(
               "auth list --filter=status:ACTIVE --format=value(account)")
                 printf 'vtalwar.w@comfforts.com\\n'
                 ;;
-              "config get-value project") printf 'comfforts-369117\\n' ;;
+              "projects describe $FA_GCP_PROJECT_ID --format=json")
+                printf '{"projectId":"%s","projectNumber":"%s","lifecycleState":"ACTIVE"}\\n' \
+                  "$FA_GCP_PROJECT_ID" "$FA_GCP_PROJECT_NUMBER"
+                ;;
               *"sql instances describe aifa-staging-postgres"*)
                 if [[ -f "$DESTROY_ATTEMPTED" ]]; then exit 1; fi
                 if [[ "$*" == *"--format=json"* ]]; then
@@ -667,12 +677,15 @@ def test_demo_runtime_down_accepts_only_networking_residue_after_provider_delay(
             "FAKE_COMMAND_LOG": str(log),
             "DESTROY_ATTEMPTED": str(destroy_attempted),
             "UNEXPECTED_RESIDUE": unexpected_residue,
+            "FA_GCP_PROJECT_ID": TEST_PROJECT_ID,
+            "FA_GCP_PROJECT_NUMBER": TEST_PROJECT_NUMBER,
+            "FA_CLOUD_SQL_PROXY_IMAGE": TEST_PROXY_IMAGE,
             "GCP_BACKEND_IMAGE": (
-                "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+                f"us-west1-docker.pkg.dev/{TEST_PROJECT_ID}/aifa-containers/"
                 f"finance-assistant-backend@sha256:{'0' * 64}"
             ),
             "GCP_FRONTEND_IMAGE": (
-                "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+                f"us-west1-docker.pkg.dev/{TEST_PROJECT_ID}/aifa-containers/"
                 f"finance-assistant-frontend@sha256:{'1' * 64}"
             ),
         }
@@ -703,11 +716,11 @@ def test_demo_runtime_up_migrates_before_applying_private_workloads(tmp_path: Pa
     fake_bin.mkdir()
     log = tmp_path / "commands.log"
     backend_image = (
-        "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+        f"us-west1-docker.pkg.dev/{TEST_PROJECT_ID}/aifa-containers/"
         f"finance-assistant-backend@sha256:{'0' * 64}"
     )
     frontend_image = (
-        "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+        f"us-west1-docker.pkg.dev/{TEST_PROJECT_ID}/aifa-containers/"
         f"finance-assistant-frontend@sha256:{'1' * 64}"
     )
     commands = {
@@ -725,10 +738,13 @@ def test_demo_runtime_up_migrates_before_applying_private_workloads(tmp_path: Pa
               "auth list --filter=status:ACTIVE --format=value(account)")
                 printf 'vtalwar.w@comfforts.com\\n'
                 ;;
-              "config get-value project") printf 'comfforts-369117\\n' ;;
+              "projects describe $FA_GCP_PROJECT_ID --format=json")
+                printf '{"projectId":"%s","projectNumber":"%s","lifecycleState":"ACTIVE"}\\n' \
+                  "$FA_GCP_PROJECT_ID" "$FA_GCP_PROJECT_NUMBER"
+                ;;
               *"billing projects describe"*) printf 'billingAccounts/123456\\n' ;;
               *"secrets versions list"*)
-                printf 'projects/comfforts-369117/secrets/'
+                printf 'projects/%s/secrets/' "$FA_GCP_PROJECT_ID"
                 printf 'aifa-staging-qdrant-runtime-api-key/versions/1\\n'
                 ;;
               *"sql users list"*) ;;
@@ -799,6 +815,9 @@ def test_demo_runtime_up_migrates_before_applying_private_workloads(tmp_path: Pa
             "PATH": f"{fake_bin}:{environment['PATH']}",
             "TMPDIR": str(tmp_path),
             "FAKE_COMMAND_LOG": str(log),
+            "FA_GCP_PROJECT_ID": TEST_PROJECT_ID,
+            "FA_GCP_PROJECT_NUMBER": TEST_PROJECT_NUMBER,
+            "FA_CLOUD_SQL_PROXY_IMAGE": TEST_PROXY_IMAGE,
             "GCP_BACKEND_IMAGE": backend_image,
             "GCP_FRONTEND_IMAGE": frontend_image,
         }
@@ -914,6 +933,10 @@ def test_image_mirror_script_is_clean_idempotent_and_verifies_both_images(
           "auth list --filter=status:ACTIVE --format=value(account)")
             printf 'vtalwar.w@comfforts.com\n'
             ;;
+          "projects describe $FA_GCP_PROJECT_ID --format=json")
+            printf '{"projectId":"%s","projectNumber":"%s","lifecycleState":"ACTIVE"}\n' \
+              "$FA_GCP_PROJECT_ID" "$FA_GCP_PROJECT_NUMBER"
+            ;;
           "auth configure-docker us-west1-docker.pkg.dev --quiet")
             mkdir -p "$DOCKER_CONFIG"
             printf '%s\n' \
@@ -967,6 +990,8 @@ def test_image_mirror_script_is_clean_idempotent_and_verifies_both_images(
             "FAKE_MAIN_SHA": main_sha,
             "BACKEND_DIGEST": backend_digest,
             "FRONTEND_DIGEST": frontend_digest,
+            "FA_GCP_PROJECT_ID": TEST_PROJECT_ID,
+            "FA_GCP_PROJECT_NUMBER": TEST_PROJECT_NUMBER,
         }
     )
     script = TERRAFORM_ROOT / "scripts/mirror-merged-main-images.sh"
@@ -1046,6 +1071,10 @@ def test_deployment_image_variable_script_defaults_and_accepts_environment(
           "auth list --filter=status:ACTIVE --format=value(account)")
             printf 'vtalwar.w@comfforts.com\n'
             ;;
+          "projects describe $FA_GCP_PROJECT_ID --format=json")
+            printf '{"projectId":"%s","projectNumber":"%s","lifecycleState":"ACTIVE"}\n' \
+              "$FA_GCP_PROJECT_ID" "$FA_GCP_PROJECT_NUMBER"
+            ;;
           "artifacts docker images describe "*"finance-assistant-backend:"*)
             printf '%s\n' "$BACKEND_DIGEST"
             ;;
@@ -1117,6 +1146,8 @@ def test_deployment_image_variable_script_defaults_and_accepts_environment(
             "FAKE_MAIN_SHA": main_sha,
             "BACKEND_DIGEST": backend_digest,
             "FRONTEND_DIGEST": frontend_digest,
+            "FA_GCP_PROJECT_ID": TEST_PROJECT_ID,
+            "FA_GCP_PROJECT_NUMBER": TEST_PROJECT_NUMBER,
         }
     )
     script = TERRAFORM_ROOT / "scripts/set-deployment-image-variables.sh"
@@ -1193,7 +1224,7 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     )
     staging = (TERRAFORM_ROOT / "environments/staging/main.tf").read_text(encoding="utf-8")
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
-    artifact_registry_prefix = "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+    artifact_registry_prefix = '"${var.region}-docker.pkg.dev/${var.project_id}/aifa-containers/'
 
     assert 'resource "google_cloud_run_v2_job" "operator"' in jobs
     assert "migration = {" in jobs
@@ -1216,7 +1247,8 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert '"--qualification-id"' in jobs
     assert '"staging-cloud-sql-v1"' in jobs
     assert 'depends_on = ["cloud-sql-proxy"]' in jobs
-    assert 'egress = "PRIVATE_RANGES_ONLY"' in jobs
+    assert "egress = var.vpc_egress" in jobs
+    assert 'default     = "PRIVATE_RANGES_ONLY"' in variables
     assert "network    = var.network_id" in jobs
     assert "subnetwork = var.subnetwork_id" in jobs
     assert re.search(r'name\s*=\s*"AIFA_STORAGE_BACKEND"', jobs)
@@ -1244,10 +1276,9 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert re.search(r"backend_image\s*=\s*var\.backend_image", staging)
     assert 'strcontains(var.backend_image, "@sha256:")' in staging_variables
     assert artifact_registry_prefix in staging_variables
-    assert "TF_VAR_backend_image: ${{ vars.GCP_BACKEND_IMAGE }}" in workflow
-    assert "TF_VAR_frontend_image: ${{ vars.GCP_FRONTEND_IMAGE }}" in workflow
-    assert "TF_VAR_qdrant_secret_version: ${{ vars.GCP_QDRANT_SECRET_VERSION }}" in workflow
-    assert f'cloud_sql_proxy_image    = "{artifact_registry_prefix}' in staging
+    assert "cloud_sql_proxy_image    = var.cloud_sql_proxy_image" in staging
+    assert "make historical-infrastructure-check" in workflow
+    assert "TF_VAR_backend_image" not in workflow
     assert "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" not in staging
 
 
@@ -1358,22 +1389,27 @@ def test_cloud_sql_recovery_wizard_removes_elevation_and_temporary_instances() -
     assert "password=" not in wizard.lower()
 
 
-def test_terraform_workflow_is_manual_keyless_and_staging_only_for_apply() -> None:
+def test_terraform_workflow_is_credential_free_and_contains_no_remote_plan_or_apply() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    historical_gate = makefile.split("historical-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    current_gate = makefile.split("app-platform-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
     assert "pull_request:" in workflow
     assert "workflow_dispatch:" in workflow
-    assert "id-token: write" in workflow
-    assert "google-github-actions/auth@" in workflow
-    assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER" in workflow
-    assert "vars.GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-    assert "terraform plan" in workflow
-    assert "Validate staging workload root" in workflow
-    assert "Validate staging private-edge root" in workflow
-    assert "Create reviewed staging workload plan" in workflow
-    assert "Create reviewed staging private-edge plan" in workflow
-    assert "staging-workloads.tfplan.json" in workflow
-    assert "staging-edge.tfplan.json" in workflow
+    assert "make historical-infrastructure-check" in workflow
+    assert "make app-platform-infrastructure-check" in workflow
+    assert "terraform/environments/staging-workloads" in historical_gate
+    assert "terraform/environments/staging-edge" in historical_gate
+    assert "terraform/environments/app-platform-staging-foundation" in current_gate
+    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
+    assert "id-token: write" not in workflow
+    assert "google-github-actions/auth@" not in workflow
+    assert "staging-plan:" not in workflow
     assert "terraform apply" not in workflow
     assert "credentials_json" not in workflow
     assert "secrets." not in workflow

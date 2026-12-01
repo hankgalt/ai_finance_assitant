@@ -1,6 +1,19 @@
 variable "project_id" {
-  type    = string
-  default = "comfforts-369117"
+  type = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be an exact Google Cloud project ID."
+  }
+}
+
+variable "project_number" {
+  type = string
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]{5,18}$", var.project_number))
+    error_message = "project_number must be the provider-assigned decimal project number."
+  }
 }
 
 variable "region" {
@@ -16,7 +29,7 @@ variable "backend_image" {
     condition = (
       startswith(
         var.backend_image,
-        "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+        "${var.region}-docker.pkg.dev/${var.project_id}/aifa-containers/"
       ) && strcontains(var.backend_image, "@sha256:")
     )
     error_message = "backend_image must use the approved us-west1 Artifact Registry and be pinned by sha256 digest."
@@ -31,10 +44,25 @@ variable "frontend_image" {
     condition = (
       startswith(
         var.frontend_image,
-        "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+        "${var.region}-docker.pkg.dev/${var.project_id}/aifa-containers/"
       ) && strcontains(var.frontend_image, "@sha256:")
     )
     error_message = "frontend_image must use the approved us-west1 Artifact Registry and be pinned by sha256 digest."
+  }
+}
+
+variable "cloud_sql_proxy_image" {
+  type        = string
+  description = "Cloud SQL Auth Proxy mirror in the selected Finance Artifact Registry, pinned by digest."
+
+  validation {
+    condition = (
+      startswith(
+        var.cloud_sql_proxy_image,
+        "${var.region}-docker.pkg.dev/${var.project_id}/aifa-containers/cloud-sql-proxy@sha256:"
+      ) && can(regex("@sha256:[0-9a-f]{64}$", var.cloud_sql_proxy_image))
+    )
+    error_message = "cloud_sql_proxy_image must use the selected Finance registry and an immutable sha256 digest."
   }
 }
 
@@ -104,11 +132,10 @@ variable "tavily_secret_version" {
 variable "iap_audience" {
   type        = string
   description = "Exact IAP backend-service JWT audience; backendServices/0 is the pre-edge fail-closed sentinel."
-  default     = "/projects/730340912967/global/backendServices/0"
 
   validation {
     condition = can(regex(
-      "^/projects/730340912967/global/backendServices/[0-9]+$",
+      "^/projects/${var.project_number}/global/backendServices/[0-9]+$",
       var.iap_audience,
     ))
     error_message = "iap_audience must be the exact Finance Assistant global backend-service audience."

@@ -1,0 +1,140 @@
+{
+  "schema_version": "1",
+  "status": "slice_3_credential_free_foundation_plan",
+  "application_id": "finance-assistant",
+  "environment": "staging",
+  "topology": {
+    "database": "cloud_sql_postgresql_17",
+    "private_connectivity": "manual_private_service_connect_endpoint",
+    "endpoint_owner": "finance_application_project",
+    "endpoint_network": "validated_platform_bundle_network_reference",
+    "endpoint_subnetwork": "validated_platform_bundle_subnetwork_reference",
+    "dns": "finance_owned_private_zone_cross_project_bound_to_platform_network",
+    "public_database_ipv4": false,
+    "database_ssl_mode": "ENCRYPTED_ONLY",
+    "finance_vpc_or_peering": false,
+    "platform_service_connection_policy_mutation": false
+  },
+  "state": {
+    "bucket": "PROJECT_ID-aifa-tf-staging",
+    "prefixes": [
+      "bootstrap",
+      "foundation",
+      "workloads"
+    ],
+    "public_access_prevention": "enforced",
+    "uniform_bucket_level_access": true,
+    "versioning": true,
+    "soft_delete_days": 7
+  },
+  "allowed_resource_types": [
+    "google_artifact_registry_repository",
+    "google_artifact_registry_repository_iam_member",
+    "google_billing_budget",
+    "google_cloud_run_v2_job",
+    "google_compute_address",
+    "google_compute_forwarding_rule",
+    "google_dns_managed_zone",
+    "google_dns_record_set",
+    "google_iam_workload_identity_pool",
+    "google_iam_workload_identity_pool_provider",
+    "google_project_iam_member",
+    "google_project_service",
+    "google_secret_manager_secret",
+    "google_secret_manager_secret_iam_member",
+    "google_service_account",
+    "google_service_account_iam_member",
+    "google_sql_database",
+    "google_sql_database_instance",
+    "google_sql_user",
+    "google_storage_bucket",
+    "google_storage_bucket_iam_member"
+  ],
+  "required_resource_types": [
+    "google_artifact_registry_repository",
+    "google_billing_budget",
+    "google_cloud_run_v2_job",
+    "google_compute_address",
+    "google_compute_forwarding_rule",
+    "google_dns_managed_zone",
+    "google_dns_record_set",
+    "google_iam_workload_identity_pool",
+    "google_iam_workload_identity_pool_provider",
+    "google_secret_manager_secret",
+    "google_service_account",
+    "google_sql_database_instance",
+    "google_storage_bucket"
+  ],
+  "required_resource_type_counts": {
+    "google_artifact_registry_repository": 1,
+    "google_artifact_registry_repository_iam_member": 1,
+    "google_billing_budget": 1,
+    "google_cloud_run_v2_job": 3,
+    "google_compute_address": 1,
+    "google_compute_forwarding_rule": 1,
+    "google_dns_managed_zone": 1,
+    "google_dns_record_set": 1,
+    "google_iam_workload_identity_pool": 1,
+    "google_iam_workload_identity_pool_provider": 1,
+    "google_project_iam_member": 8,
+    "google_project_service": 13,
+    "google_secret_manager_secret": 2,
+    "google_secret_manager_secret_iam_member": 2,
+    "google_service_account": 6,
+    "google_service_account_iam_member": 6,
+    "google_sql_database": 1,
+    "google_sql_database_instance": 1,
+    "google_sql_user": 3,
+    "google_storage_bucket": 1,
+    "google_storage_bucket_iam_member": 1
+  },
+  "required_iam_role_counts": {
+    "google_artifact_registry_repository_iam_member": {
+      "roles/artifactregistry.writer": 1
+    },
+    "google_project_iam_member": {
+      "roles/cloudsql.client": 3,
+      "roles/cloudsql.instanceUser": 3,
+      "roles/serviceusage.serviceUsageConsumer": 1,
+      "roles/viewer": 1
+    },
+    "google_secret_manager_secret_iam_member": {
+      "roles/secretmanager.secretAccessor": 2
+    },
+    "google_service_account_iam_member": {
+      "roles/iam.serviceAccountUser": 5,
+      "roles/iam.workloadIdentityUser": 1
+    },
+    "google_storage_bucket_iam_member": {
+      "roles/storage.objectAdmin": 1
+    }
+  },
+  "prohibited_resource_types": [
+    "google_cloud_run_v2_service",
+    "google_compute_backend_service",
+    "google_compute_global_address",
+    "google_compute_global_forwarding_rule",
+    "google_compute_managed_ssl_certificate",
+    "google_compute_network",
+    "google_compute_region_network_endpoint_group",
+    "google_compute_subnetwork",
+    "google_iap_web_backend_service_iam_member",
+    "google_service_networking_connection"
+  ],
+  "plan_policy": {
+    "allowed_actions": [
+      "create",
+      "no-op"
+    ],
+    "finance_project_only": true,
+    "platform_references": "exact_network_and_subnetwork_values_only",
+    "platform_resources_managed": false,
+    "cloud_run_attachment_services_managed": false,
+    "application_registration_managed": false,
+    "public_dns_or_oauth_managed": false,
+    "former_project_cleanup_managed": false,
+    "secret_payloads_managed": false
+  },
+  "qualification_fixture": "backend/data/qualification/deployment/app-platform/foundation-plan-input.staging.synthetic.v1.json",
+  "external_mutation_authorized": false
+}

@@ -1,7 +1,11 @@
 variable "project_id" {
-  description = "Google Cloud project that owns the private-demo infrastructure."
+  description = "Operator-selected Finance-owned Google Cloud project."
   type        = string
-  default     = "comfforts-369117"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be an exact Google Cloud project ID."
+  }
 }
 
 variable "region" {

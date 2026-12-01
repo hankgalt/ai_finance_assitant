@@ -220,9 +220,12 @@ esac
 banner "Finance Assistant private edge $ACTION"
 
 REPOSITORY="hankgalt/ai_finance_assitant"
-PROJECT_ID="comfforts-369117"
-PROJECT_NUMBER="730340912967"
 REGION="us-west1"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
+load_finance_cloud_sql_proxy_image
 OWNER_ACCOUNT="vtalwar.w@comfforts.com"
 OWNER_MEMBER="user:$OWNER_ACCOUNT"
 DOMAIN="apps.comfforts.com"
@@ -387,9 +390,8 @@ for tool in gcloud terraform git gh jq curl; do
 done
 gh auth status >/dev/null
 ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account)')
-ACTIVE_PROJECT=$(gcloud config get-value project 2>/dev/null)
 [[ "$ACTIVE_ACCOUNT" == "$OWNER_ACCOUNT" ]] || { warn "unexpected active account: $ACTIVE_ACCOUNT"; exit 1; }
-[[ "$ACTIVE_PROJECT" == "$PROJECT_ID" ]] || { warn "unexpected active project: $ACTIVE_PROJECT"; exit 1; }
+verify_finance_project_context
 [[ "$(git branch --show-current)" == "main" ]] || { warn "switch to main before managing the edge"; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { warn "the repository has uncommitted changes"; exit 1; }
 git rev-parse origin/main >/dev/null 2>&1 || { warn "origin/main is unavailable; fetch before continuing"; exit 1; }

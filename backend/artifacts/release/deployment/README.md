@@ -23,6 +23,10 @@
 - `former-project-cleanup-manifest-2026-11-30.v1.json` is an inactive draft of possible
   Finance-only deletion commands. Its status means it is neither approved nor executable; M14 must
   compile a fresh exact manifest after its post-M13 inventory.
+- `app-platform-foundation-plan.synthetic.v1.json` records the credential-free M12 Slice 3
+  composition and policy review of the Finance-owned state and foundation roots. It proves the
+  selected manual Private Service Connect shape against synthetic inputs; it is not cloud
+  readback, apply evidence, attachment deployment, or App Platform adoption evidence.
 
 Published image digests, attestations, Terraform plans, staging results, deployment records, and
 rollback evidence belong here when their owning capability runs. Runtime credentials, browser

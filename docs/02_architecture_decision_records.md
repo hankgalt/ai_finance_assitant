@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.4 | Status: 32 accepted decisions and two superseded decisions | 2026-11-30
+Version 2.5 | Status: 33 accepted decisions and two superseded decisions | 2026-12-01
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -43,11 +43,12 @@ records decision lifecycle, not whether implementation is complete, partial, or 
 | ADR-032 | Accepted; owner-bootstrap lifecycle superseded by ADR-034 | [Platform Identity authenticates; Finance Principals authorize](adr/0032-platform-identity-finance-authorization.md) |
 | ADR-033 | Accepted | [Provision greenfield Finance Application State](adr/0033-greenfield-finance-application-state.md) |
 | ADR-034 | Accepted | [Bootstrap the initial owner through an operator-armed Platform login](adr/0034-explicit-operator-owner-bootstrap.md) |
+| ADR-035 | Accepted | [Use a Finance-owned Cloud SQL Private Service Connect endpoint](adr/0035-finance-owned-cloud-sql-private-service-connect.md) |
 
 ## Decision register still open
 
 The following are not silently decided by these records: the exact M12 destination project and
-billing inputs; validated Cloud SQL private connectivity; fresh Qdrant destination; exact platform
+billing inputs; fresh Qdrant destination; exact platform
 contract, generation, and qualification digests; minimum predecessor retention; accepted
 detachment evidence; post-MVP backup/recovery, availability, capacity, and production operations;
 commercial market-data rights for later Finance Principals; and initial institution-specific
@@ -65,6 +66,9 @@ replace it only as the active deployment direction and resolve the App Platform 
 identity/authorization, attachment-set, and greenfield-state boundaries. ADR-034 replaces only the
 request-driven portion of ADR-032's owner-bootstrap lifecycle with an operator-armed,
 browser-authenticated ceremony after candidate route activation and before Candidate Qualification.
+ADR-035 resolves the M12 Cloud SQL connectivity decision as a Finance-owned manual Private Service
+Connect endpoint and private DNS zone bound to the exact bundle network, without accepting live
+cross-project permission or connectivity as already qualified.
 M12, M13, and M14 retain
 separate ordered staging, production, and former-project gates: M12 completion gates M13, and M13
 completion gates M14. Remaining decisions require evidence in their owning capability and milestone

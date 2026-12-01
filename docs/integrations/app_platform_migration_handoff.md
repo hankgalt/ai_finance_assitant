@@ -9,7 +9,7 @@ Current re-review: 2026-11-28
 This document preserves the Finance-side discovery path and compatibility review that informed
 App Platform adoption. It is not a product requirement, architecture decision, machine contract,
 implementation plan, state-migration procedure, or release approval. PR-018, ADR-031 through
-ADR-034, [M12](../plans/016_M12_app_platform_staging_adoption.md),
+ADR-035, [M12](../plans/016_M12_app_platform_staging_adoption.md),
 [M13](../plans/017_M13_app_platform_production_activation.md),
 [M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and EVAL-21 are the current
 Finance authority. Where this review differs, those adopted documents control.

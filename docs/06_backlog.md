@@ -84,3 +84,123 @@ Before scheduling this work:
 6. qualify the complete two-control experience: platform admission plus Finance authorization,
    including denial when either control is absent or revoked.
 
+## BL-002 — Reusable continuous Terraform reconciliation module
+
+Status: **Feasibility review candidate — not scheduled**
+
+Trigger: before Finance replaces explicit operator-run Terraform entry points with a continuously
+running infrastructure manager, exposes Terraform execution through another protocol, or adopts a
+Kubernetes controller and Custom Resource Definition (CRD).
+
+### Context
+
+The current Finance Terraform entry points are bounded operator workflows for planning,
+qualification, provisioning, readback, and destruction. They are not a continuously running
+control plane. Reusing those shell and Make entry points directly from a gRPC server, Kubernetes
+controller, Temporal worker, MCP server, or another automation host would duplicate ordering,
+policy, locking, redaction, evidence, and failure-recovery behavior across callers.
+
+Review the feasibility of extracting a reusable, independently versioned Go module that owns a
+small infrastructure-reconciliation interface and a deep implementation. The module would
+coordinate Terraform execution, Finance policy checks, state locking, exact readback, drift
+detection, retries, cancellation, and redacted results. Protocol and operator experiences would be
+adapters at the module seam rather than alternate implementations of infrastructure policy.
+
+A Kubernetes controller with a Finance-owned CRD is the leading design hypothesis because its
+declarative desired state, generation tracking, status conditions, work queue, retry behavior,
+leader election, and finalizers align with continuous reconciliation. It is not yet the accepted
+design. Finance currently deploys application workloads to Cloud Run and has no accepted
+Kubernetes control-plane requirement, so the review must determine whether operating a cluster
+solely for Terraform reconciliation is justified.
+
+This item does not authorize automatic apply, a Kubernetes cluster, a CRD, a network service, an
+MCP tool, App Platform mutation, or replacement of the current M12 operator gates.
+
+### Feasibility-review scope
+
+- Define continuous infrastructure management precisely: desired-state observation, drift
+  detection, credential-free planning where possible, policy evaluation, authorized remediation,
+  exact provider readback, durable status, and bounded retry after partial failure. Distinguish
+  reconciliation from release deployment, database migration, App Platform registration, and
+  former-project cleanup.
+- Design the module interface at least twice. Prefer a small interface that hides Terraform CLI or
+  library invocation, provider/plugin management, temporary files, state locks, plan parsing,
+  redaction, evidence, and retry semantics. Keep the state machine—observe, plan, review policy,
+  authorize, apply, read back, and record—inside the module rather than reimplementing it in every
+  adapter.
+- Separate non-interactive reconciliation authorization from human acknowledgment. A CLI or human
+  operator adapter may display a bounded plan summary and collect an explicit acknowledgment; the
+  core module must receive authorization bound to the exact plan digest and target. A controller,
+  Temporal worker, gRPC service, or MCP adapter must not simulate an interactive prompt or treat a
+  transport request as apply authorization.
+- Evaluate a Kubernetes controller and CRD as the preferred hypothesis. Cover CRD `spec`/`status`
+  separation, `observedGeneration`, conditions, reconciliation ownership, finalizers, deletion and
+  App Platform detachment guards, leader election, rate-limited retries, RBAC, admission policy,
+  controller upgrades, and recovery when Terraform succeeds but status persistence fails. CRD
+  fields and status must not contain credentials, secret payloads, raw plans, or sensitive provider
+  output.
+- Compare the controller with at least a Temporal worker and a bounded CLI/library host. Include
+  operational dependencies, cost, availability, durable execution, concurrency, auditability,
+  bootstrap circularity, disaster recovery, and the consequences of running the reconciler inside
+  infrastructure it may need to repair. Treat gRPC, MCP, and human scripts primarily as possible
+  adapters, not independent sources of infrastructure behavior.
+- Determine whether the Go module belongs in this repository, a Finance-owned standalone
+  repository, or another versioned package. Define compatibility and release rules for Terraform,
+  providers, state schemas, Finance contracts, Platform Integration Bundles, consumers, and stored
+  operation records.
+- Evaluate Terraform integration choices without granting arbitrary command execution. The module
+  must accept allow-listed, typed Finance intents rather than arbitrary repository paths, state
+  addresses, Terraform arguments, environment variables, or uploaded configuration. Provider
+  credentials must be short-lived and injected at execution time without entering requests,
+  plans, status, events, logs, or evidence.
+- Preserve the Finance/App Platform ownership seam. The module may reconcile only Finance-owned
+  resources selected by accepted Finance requirements and contracts. Platform Integration Bundle
+  values remain validated external inputs; the module must not read or mutate Platform State,
+  registration, shared edge, DNS, OAuth, Shared VPC ownership, or Platform Member admission.
+- Define concurrency and safety invariants for one target: exclusive state lease, idempotent
+  request identity, immutable plan digest, stale-plan rejection, cancellation behavior, bounded
+  timeouts, crash recovery, no concurrent apply/destroy, exact post-apply readback, and fail-closed
+  handling of partial or ambiguous outcomes.
+- Produce a threat model for every proposed adapter. In particular, an MCP or gRPC surface must
+  not turn model output or a network caller into privileged Terraform intent; destructive changes
+  require the accepted detachment, deletion, and acknowledgment policies regardless of adapter.
+- Prototype at least two materially different adapters against the same module interface—one
+  deterministic human-operated CLI and one reconciliation host such as a Kubernetes controller or
+  Temporal worker—before claiming the seam is reusable. Use fake Terraform/provider adapters for
+  deterministic failure, retry, locking, cancellation, and readback tests; do not require cloud
+  credentials or a live apply for the feasibility result.
+
+### Expected review artifacts
+
+- A Finance-owned research report comparing controller/CRD, Temporal, long-running gRPC, CLI, MCP,
+  and operator-script consumption against explicit decision criteria.
+- Two alternative module-interface designs, with the selected seam justified by depth, leverage,
+  locality, testability, and deletion-test analysis.
+- A proposed desired-state and operation state machine, including authorization and irreversible
+  transitions.
+- A CRD sketch and controller reconciliation sequence if Kubernetes remains preferred, plus the
+  minimum cluster, identity, RBAC, persistence, observability, upgrade, and recovery footprint.
+- A prototype and deterministic qualification report for at least two adapters, with no cloud
+  mutation required.
+- A recommendation to adopt, defer, or reject the controller and independent Go module, including
+  migration impact on existing Make, shell, Terraform, evidence, and operator interfaces.
+
+### Promotion and acceptance gates
+
+Before scheduling implementation:
+
+1. adopt a Finance requirement that defines continuous infrastructure-management behavior and its
+   non-goals;
+2. accept an ADR selecting the module seam, package/repository ownership, execution engine, durable
+   operation model, and primary reconciliation host;
+3. assign a milestone after the active App Platform migration dependencies and define evaluation,
+   rollback, migration, and compatibility gates;
+4. prove through the two-adapter prototype that infrastructure policy is implemented once inside
+   the module and that adapters cannot bypass authorization, target ownership, or readback;
+5. establish the trust, credential, state-lock, secret-redaction, audit, and supply-chain model for
+   the selected host;
+6. demonstrate safe restart, duplicate delivery, stale generation, concurrent request, partial
+   apply, provider timeout, status-write failure, and deletion/finalizer behavior; and
+7. retain the current reviewed operator paths until the replacement has qualified parity evidence
+   and an explicit rollback path.
+

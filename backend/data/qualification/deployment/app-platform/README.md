@@ -10,6 +10,11 @@ is synthetic. The fixtures do not describe a selected GCP project, deployed Clou
 active Registration Generation, accepted detachment, Candidate Qualification, or Release
 Qualification.
 
+`foundation-plan-input.staging.synthetic.v1.json` supplies deterministic non-secret inputs for the
+Slice 3 credential-free Terraform plan. The resulting plan may contain only Finance-owned state,
+delivery, identity, budget, secret metadata, Cloud SQL PSC, private DNS, migration, and retention
+resources. It is never an apply input and authorizes no cloud or platform operation.
+
 The external App Platform schema digests and Finance-owned detachment schemas are pinned by
 `contracts/deployment/app-platform-compatibility.v1.json`. The Finance-owned adoption and ownership
 boundary is in `contracts/deployment/app-platform-adoption.v1.json`.

@@ -1,5 +1,162 @@
 # Finance Assistant GCP infrastructure
 
+## M12 operator-selected project boundary
+
+M12 Slice 3 removes the former project as an active configuration default. Before any Finance GCP
+operator script, export the exact Finance-owned project context:
+
+```bash
+export FA_GCP_PROJECT_ID=<new-finance-project-id>
+export FA_GCP_PROJECT_NUMBER=<provider-assigned-project-number>
+```
+
+Every relevant script validates both values against provider readback and passes them to Terraform
+as `TF_VAR_project_id` and `TF_VAR_project_number`. Scripts never depend on, or change, the active
+`gcloud` project. State bucket names, registry references, service-account names, IAM audiences,
+and workflow inputs are derived from the selected context. The selected Finance registry must also
+contain the digest-preserving Cloud SQL Auth Proxy mirror named by
+`FA_CLOUD_SQL_PROXY_IMAGE`; no workload plan may reuse a mirror from another project.
+
+For a project that may not exist, copy the allow-listed local template, select the exact creation
+inputs, and run the separate helper:
+
+```bash
+cp .env/.gcp.env.example .env/.gcp.env
+# Edit .env/.gcp.env: set project ID/name, billing-account ID, and exactly one parent ID.
+make gcp-project-bootstrap-check
+make gcp-project-bootstrap
+# Add the provider-assigned project number returned above to .env/.gcp.env.
+make gcp-project-check
+```
+
+`gcp-project-bootstrap` is idempotent and requires interactive confirmation before a mutation. It
+creates or repairs only the exact project, parent, billing link, and the Resource Manager, Service
+Usage, and Cloud Storage APIs needed for Terraform bootstrap. It creates no state bucket, registry,
+identity, workload, database, network connection, App Platform route, or registration. Existing
+projects under another parent, number mismatches, inactive lifecycle, and incomplete post-mutation
+readback fail closed. Google may intentionally report that a globally unique project ID is either
+inaccessible or unused. Only that exact provider response enters a confirmation-labelled
+create-only path: project creation must succeed before billing or API mutation, so an inaccessible
+existing ID, missing create permission, or global collision stops safely. Other ambiguous read
+failures remain closed. `gcp-project-check` is read-only and additionally requires the
+operator-supplied project number.
+
+Mutation failures never reflect raw provider output. Known project-ID collisions,
+project-creation authorization failures, and billing-link quota exhaustion are translated into
+fixed corrective guidance; every unrecognized provider failure collapses to the operation name.
+Billing identifiers, account data, local paths, full debug output, and tracebacks are not emitted.
+
+Cloud Billing may reject an otherwise valid link with a project-link quota failure that is not
+visible in billing-account `describe` output, so the read-only readiness check cannot pre-prove
+that capacity. The helper identifies the nested `QuotaFailure`, gives the provider quota-increase
+route, and explains that selecting another eligible billing account is also valid. If project
+creation already succeeded, rerunning bootstrap after resolving the quota enters `Repair` and does
+not create a second project.
+
+`gcp-project-bootstrap-check` is the non-mutating readiness gate consumed by the actual bootstrap.
+It validates the same local configuration, active `gcloud` account, exact parent, billing account,
+and any readable existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
+inaccessible-or-unused ID it can prove that the surrounding inputs are ready, but it cannot prove
+global ID availability or `resourcemanager.projects.create` permission without attempting the
+confirmed create. The actual bootstrap repeats this same readiness path immediately before asking
+for approval.
+
+Both helper commands first show the locally selected project and parent, confirm that a billing
+account was configured while redacting its details, and require approval before invoking any
+`gcloud` read. That first prompt authorizes only read-only inspection of the active CLI identity and
+exact selected resources. If bootstrap would create or repair anything, it then shows the resolved
+active account, parent name/state, a constant marker that the selected billing account passed
+provider validation, and the action in a separate mutation prompt. Readiness and final JSON output
+similarly expose only a billing-validation boolean, never the billing identifier, display name, or
+provider state. Declining either prompt exits before the corresponding provider access; a complete
+no-op rerun has no mutation prompt.
+
+The four creation choices above are explicit operator inputs: project ID, project display name,
+billing-account ID, and exactly one organization/folder ID. No organization display-name variable
+is required, and `FA_GCP_PROJECT_NUMBER` does not exist until Google assigns it. Before asking for
+approval, the helper uses the active authenticated `gcloud` account to resolve and display that
+account and the selected parent resource and display name. The helper validates the selected billing
+account with the provider but redacts its identifier, display name, and state from terminal and JSON
+output. This is confirmation-only discovery: the helper never chooses from the account's accessible
+organizations, folders, or billing accounts and never substitutes the active `gcloud` project.
+Unreadable, mismatched, inactive, or closed selections fail before confirmation or mutation.
+
+Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
+only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
+rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
+precedence over the corresponding file entry, including an explicitly empty value used to clear
+one parent choice. The local file is ignored by Git and is never updated automatically. Later
+Terraform and deployment scripts still require the validated project ID and number to be exported
+as described above.
+
+## M12 App Platform foundation
+
+M12 Slice 3 is implemented by three new roots:
+
+1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
+2. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
+   GCS backend; and
+3. `qualification/app-platform-foundation-plan/` composes both layers without a backend so CI can
+   plan and review the complete foundation without credentials or cloud state.
+
+The foundation owns only Finance resources: required APIs, immutable Artifact Registry, staging
+Workload Identity Federation, least-privilege service accounts and IAM, alert-only budget, secret
+metadata without payloads, Cloud SQL PostgreSQL, migration/qualification/retention jobs, and the
+ADR-035 database endpoint/private DNS resources. It does not define either Cloud Run attachment
+service, an App Platform registration, Platform State, public DNS/OAuth, or former-project cleanup.
+
+ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
+public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
+project. Its internal address, forwarding rule, private zone, and `A` record live in the Finance
+project while referencing only the exact Shared VPC network and regional subnet in the
+digest-validated Platform Integration Bundle. Direct VPC egress and the Cloud SQL Auth Proxy
+`--psc` path are selected. The proxy-to-Cloud SQL leg is encrypted and certificate-verified; the
+application's passwordless `sslmode=disable` DSN is permitted only for its loopback connection to
+that sidecar and is not a direct database path. No Finance VPC, subnet, peering,
+private-services-access connection, or platform service-connection policy is declared.
+
+Run the compatibility gate with:
+
+```bash
+make app-platform-foundation-check
+```
+
+The command validates the committed synthetic bundle and input, writes variables and a binary plan
+only inside a temporary directory, sets a non-credential placeholder token, runs
+`terraform plan -refresh=false`, policy-reviews the JSON plan, and emits only a secret-free summary.
+It rejects resource-type/count drift, non-Finance projects, unapproved Platform references, public
+database access, a database that permits unencrypted connections, a non-PSC database, non-private
+DNS, or network/subnet drift. It never calls `terraform apply`, reads provider state, or retains
+expanded variables or a binary plan.
+
+Use the scoped infrastructure gates according to the authority being checked:
+
+```bash
+make app-platform-infrastructure-check  # current M12 Slice 3 roots, plan, and contracts
+make historical-infrastructure-check    # retained M11 roots and regression contracts
+make infrastructure-check               # both scopes; aggregate maintenance convenience
+```
+
+The required Terraform `static-validation` job runs the current and historical scopes as separate
+steps, so both remain merge-blocking without conflating their authority. Only
+`app-platform-infrastructure-check` qualifies the active App Platform foundation. The historical
+job prevents accidental breakage of retained M11 implementation and evidence, but passing it does
+not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
+one recursive Terraform formatting prerequisite.
+
+Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
+neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed
+credential-free evidence is
+`backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
+VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
+Candidate gates.
+
+## Historical M11 Terraform
+
+The remaining roots and runbooks below record the M11 IAP implementation. Their project inputs are
+parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle are historical inputs
+and do not implement the M12 ADR-033/ADR-035 foundation.
+
 This capability-owned Terraform implements the M11 staging foundation selected by accepted
 ADR-030. It contains no secret payloads, service-account keys, or committed Terraform state. It
 defines an on-demand, disposable `db-g1-small` demo runtime, three private non-HTTP Cloud Run

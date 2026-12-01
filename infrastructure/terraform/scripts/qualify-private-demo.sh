@@ -210,9 +210,11 @@ TOTAL_STAGES=6
 banner "Finance Assistant private-demo qualification"
 
 REPOSITORY="hankgalt/ai_finance_assitant"
-PROJECT_ID="comfforts-369117"
-PROJECT_NUMBER="730340912967"
 REGION="us-west1"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
 OWNER_ACCOUNT="vtalwar.w@comfforts.com"
 OWNER_MEMBER="user:$OWNER_ACCOUNT"
 BACKEND_SERVICE="aifa-staging-backend"
@@ -327,10 +329,7 @@ ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account
   warn "gcloud must use $OWNER_ACCOUNT, not ${ACTIVE_ACCOUNT:-none}"
   exit 1
 }
-[[ "$(gcloud config get-value project 2>/dev/null)" == "$PROJECT_ID" ]] || {
-  warn "gcloud project must be $PROJECT_ID"
-  exit 1
-}
+verify_finance_project_context
 REVISION=$(git rev-parse HEAD)
 EVIDENCE_FILE="$EVIDENCE_ROOT/private-demo-${REVISION}.v1.json"
 [[ ! -e "$EVIDENCE_FILE" ]] || {
@@ -344,7 +343,7 @@ stage "Verify the live private deployment boundary"
 BACKEND_IMAGE=$(gh variable get GCP_BACKEND_IMAGE --repo "$REPOSITORY" --env staging)
 FRONTEND_IMAGE=$(gh variable get GCP_FRONTEND_IMAGE --repo "$REPOSITORY" --env staging)
 for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
-  [[ "$image" == us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/*@sha256:* ]] || {
+  [[ "$image" == "$REGION-docker.pkg.dev/$PROJECT_ID/aifa-containers/"*@sha256:* ]] || {
     warn "staging image variables must be Artifact Registry digest references"
     exit 1
   }

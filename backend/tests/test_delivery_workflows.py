@@ -318,7 +318,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Start from the adopted M12 authority" in normalized_prompt
     assert (
         "Status: **In progress — Slices 0 through 2 are complete on the protected integration "
-        "branch; Slice 3 is current" in normalized_m12_plan
+        "branch; Slice 3 implementation and Compatibility Qualification are complete on its "
+        "feature branch" in normalized_m12_plan
     )
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
@@ -331,6 +332,9 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "a pull request's base branch does not make its head revision" in normalized_m12_plan
     assert "staging Release Qualification" in normalized_m12_plan
     assert "Its branch SHA is not release-qualified" in normalized_m12_plan
+    assert "no Terraform apply is required" in normalized_m12_plan
+    assert "no Cloud Run attachment is deployed" in normalized_m12_plan
+    assert "no App Platform registration exists" in normalized_m12_plan
     assert "production Release Qualification" in " ".join(m13_plan.split())
     assert "Required predecessor:" in m14_plan
     assert "M13" in m14_plan
@@ -461,7 +465,8 @@ def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
     assert "google-github-actions/auth" in workflow
     assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER" in workflow
     assert "vars.GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-    assert "vars.GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_NUMBER" in workflow
     assert "gcloud projects describe" in workflow
     assert "credentials_json" not in workflow
     assert "secrets." not in workflow
