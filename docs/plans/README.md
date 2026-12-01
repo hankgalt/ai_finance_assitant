@@ -12,19 +12,20 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 Status snapshot: 2026-12-01
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 2 are complete on
-  the protected integration branch. Slice 3 implementation and Compatibility Qualification are
-  complete on `feat/platform-project-foundation` and await integration review. No Terraform apply,
+- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
+  the protected integration branch at revision `6aa98b2`. Slice 4 is current on
+  `feat/platform-application-attachments`; its implementation has not started. No Terraform apply,
   attachment deployment, App Platform registration, DNS/OAuth operation, or former-project
-  cleanup is part of that result.
-- **Current work item:** Review and merge M12 Slice 3 into the protected integration branch. It adds
-  the parameterized Finance state/foundation roots, selects the ADR-035 Finance-owned manual Cloud
-  SQL PSC endpoint/private DNS topology, and policy-qualifies one 56-resource credential-free plan.
-  The separately prompted project helper may be run for testing, but project creation/readback and
-  Terraform apply are not Slice 3 exit requirements.
-- **Next implementation item:** M12 Slice 4 — from the merged Slice 3 integration revision, implement
-  the separate Finance-owned `web` and `api` Cloud Run attachment definitions, exact network/
-  audience/caller posture, and provider readback without registering either target.
+  cleanup was established by Slice 3.
+- **Current work item:** M12 Slice 4 — first separate the application-integration and infrastructure
+  execution packages, then implement the distinct Finance-owned `web` and `api` Cloud Run
+  attachment definitions, independent identity verification, exact network/audience/caller
+  posture, migrations, provider readback, and all-or-none Application Handoff Request generation.
+  Neither target is registered by this slice.
+- **Next implementation item:** M12 Slice 5 — release fresh knowledge, deploy the exact committed
+  Candidate revision, perform joint App Platform registration, run the browser-authenticated owner
+  bootstrap ceremony, and complete EVAL-21 Candidate Qualification without representing it as
+  staging Release Qualification.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
@@ -100,7 +101,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–2 integrated; Slice 3 implementation/Compatibility Qualification complete and merge pending | **Current** | Review and merge the credential-free Finance foundation and ADR-035 PSC topology; Slice 4 then implements the separate `web` and `api` attachment definitions. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–3 integrated; Slice 4 current and not started | **Current** | Separate application/infrastructure execution packages, then implement and qualify the distinct `web` and `api` attachment definitions and complete readback-gated handoff request. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

@@ -6,11 +6,11 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Slices 0 through 2 are complete on the protected integration branch; Slice
-3 implementation and Compatibility Qualification are complete on its feature branch and await
-integration review. Slice 4 is next after that merge. No Terraform apply, Cloud Run attachment,
-App Platform registration, DNS/OAuth operation, or former-project cleanup is established by Slice
-3. M12 exits only after Accepted Source qualification evidence is accepted on Finance `main`.**
+Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
+revision `6aa98b2`. Slice 4 is current on `feat/platform-application-attachments`; its
+implementation has not started. No Terraform apply, Cloud Run attachment, App Platform
+registration, DNS/OAuth operation, or former-project cleanup was established by Slice 3. M12 exits
+only after Accepted Source qualification evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034, ADR-035; EVAL-21
 
@@ -292,14 +292,14 @@ decisions.
 
 Branch: `feat/platform-project-foundation`
 
-Current delivery state: **implementation and Compatibility Qualification complete on
-`feat/platform-project-foundation`; protected-integration merge pending**.
+Current delivery state: **implementation and Compatibility Qualification complete on the protected
+integration branch at revision `6aa98b2`**.
 
 Implement project-parameterized bootstrap/state/WIF/registry/identity/budget/secret/Cloud SQL/
 migration/retention modules and the selected private-connectivity topology. Reviewed plans must
 contain only Finance-owned resources and no Platform State mutation.
 
-The current Slice 3 branch implements the reviewed, bounded project-creation action and the
+The integrated Slice 3 delivery implements the reviewed, bounded project-creation action and the
 credential-free foundation prerequisites:
 
 - `FA_GCP_PROJECT_ID` and, after provider assignment, `FA_GCP_PROJECT_NUMBER` are required operator
@@ -409,6 +409,9 @@ inputs stay gated before the applicable external operation; they do not reopen t
 ### Slice 4 — two Finance-owned attachments
 
 Branch: `feat/platform-application-attachments`
+
+Current delivery state: **current; branch created from protected integration revision `6aa98b2`;
+implementation not started**.
 
 Build and deploy separate frontend/backend definitions with exact network, audience, caller grants,
 identity verification, base-path/API behavior, migrations, policy tests, and provider readback.
