@@ -627,7 +627,9 @@ def test_cli_confirmation_displays_resolved_scope(
     assert f"Project ID: {PROJECT_ID}" in stderr
     assert "Project name: Finance Assistant Staging" in stderr
     assert f"Parent: folders/{PARENT_ID} (Finance Applications; ACTIVE)" in stderr
-    assert f"Billing account: billingAccounts/{BILLING_ACCOUNT} (Finance Billing; open)" in stderr
+    assert "Billing account: [redacted] (open)" in stderr
+    assert BILLING_ACCOUNT not in stderr
+    assert "Finance Billing" not in stderr
 
 
 def test_cli_requires_local_approval_before_provider_readback(

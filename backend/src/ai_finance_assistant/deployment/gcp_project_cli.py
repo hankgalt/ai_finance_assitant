@@ -66,8 +66,6 @@ def _confirm(preview: ProjectBootstrapPreview) -> bool:
     )
     billing_state = "open" if preview.billing_account_open else "closed"
     print(
-        # f"Billing account: {preview.billing_account_reference} "
-        # f"({preview.billing_account_display_name}; {billing_state})",
         f"Billing account: [redacted] ({billing_state})",
         file=sys.stderr,
     )
