@@ -1,0 +1,401 @@
+"""Finance-owned GCP application-project bootstrap and readback.
+
+This module owns only the project identity boundary needed before Terraform can
+create Finance Application State. It never changes the active gcloud project,
+creates application resources, or connects the project to App Platform.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+PROJECT_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+PROJECT_NUMBER_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
+PROJECT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'!-]{2,28}[A-Za-z0-9]$")
+BILLING_ACCOUNT_PATTERN = re.compile(r"^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$")
+PARENT_ID_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
+
+BOOTSTRAP_SERVICES = frozenset(
+    {
+        "cloudresourcemanager.googleapis.com",
+        "serviceusage.googleapis.com",
+        "storage.googleapis.com",
+    }
+)
+
+
+class ProjectConfigurationError(ValueError):
+    """Raised before provider access when operator project inputs are incomplete."""
+
+
+class ProjectOperationError(RuntimeError):
+    """Raised when project readback or a bounded provider mutation fails."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectParent:
+    """Exact organization or folder selected by the Finance operator."""
+
+    kind: str
+    identifier: str
+
+    @property
+    def reference(self) -> str:
+        """Return the canonical Resource Manager parent reference."""
+
+        return f"{self.kind}/{self.identifier}"
+
+    @property
+    def create_flag(self) -> str:
+        """Return the explicit gcloud project-create parent flag."""
+
+        singular = "folder" if self.kind == "folders" else "organization"
+        return f"--{singular}={self.identifier}"
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectConfiguration:
+    """Validated, non-secret operator input for one Finance application project."""
+
+    project_id: str
+    project_number: str | None
+    project_name: str | None
+    billing_account_id: str
+    parent: ProjectParent
+
+    @classmethod
+    def from_environment(
+        cls,
+        environment: Mapping[str, str],
+        *,
+        require_number: bool,
+        require_name: bool,
+    ) -> ProjectConfiguration:
+        """Build an exact configuration without accepting implicit gcloud defaults."""
+
+        project_id = environment.get("FA_GCP_PROJECT_ID", "").strip()
+        project_number = environment.get("FA_GCP_PROJECT_NUMBER", "").strip() or None
+        project_name = environment.get("FA_GCP_PROJECT_NAME", "").strip() or None
+        billing_account_id = environment.get("FA_GCP_BILLING_ACCOUNT_ID", "").strip()
+        folder_id = environment.get("FA_GCP_FOLDER_ID", "").strip()
+        organization_id = environment.get("FA_GCP_ORGANIZATION_ID", "").strip()
+
+        if PROJECT_ID_PATTERN.fullmatch(project_id) is None:
+            raise ProjectConfigurationError("FA_GCP_PROJECT_ID is required and must be exact")
+        if require_number and project_number is None:
+            raise ProjectConfigurationError("FA_GCP_PROJECT_NUMBER is required")
+        if project_number is not None and PROJECT_NUMBER_PATTERN.fullmatch(project_number) is None:
+            raise ProjectConfigurationError(
+                "FA_GCP_PROJECT_NUMBER must contain only decimal digits"
+            )
+        if require_name and project_name is None:
+            raise ProjectConfigurationError("FA_GCP_PROJECT_NAME is required for project bootstrap")
+        if project_name is not None and PROJECT_NAME_PATTERN.fullmatch(project_name) is None:
+            raise ProjectConfigurationError("FA_GCP_PROJECT_NAME is not a valid GCP project name")
+        if BILLING_ACCOUNT_PATTERN.fullmatch(billing_account_id) is None:
+            raise ProjectConfigurationError(
+                "FA_GCP_BILLING_ACCOUNT_ID must be a bare XXXXXX-XXXXXX-XXXXXX ID"
+            )
+        if bool(folder_id) == bool(organization_id):
+            raise ProjectConfigurationError(
+                "set exactly one of FA_GCP_FOLDER_ID or FA_GCP_ORGANIZATION_ID"
+            )
+        parent_id = folder_id or organization_id
+        if PARENT_ID_PATTERN.fullmatch(parent_id) is None:
+            raise ProjectConfigurationError("the selected GCP parent ID must contain only digits")
+        parent = ProjectParent("folders" if folder_id else "organizations", parent_id)
+        return cls(project_id, project_number, project_name, billing_account_id, parent)
+
+
+@dataclass(frozen=True, slots=True)
+class CommandResult:
+    """Bounded command result returned by a project provider adapter."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class CommandRunner(Protocol):
+    """Minimal subprocess seam used by the project lifecycle."""
+
+    def run(self, arguments: Sequence[str]) -> CommandResult: ...
+
+
+class GcloudCommandRunner:
+    """Run bounded gcloud commands without reading or changing its project default."""
+
+    def __init__(self, executable: str = "gcloud") -> None:
+        self._executable = executable
+
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        """Execute one non-interactive command and capture its complete result."""
+
+        try:
+            completed = subprocess.run(
+                [self._executable, *arguments, "--quiet"],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ProjectOperationError("gcloud is unavailable or did not complete") from error
+        return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectReadback:
+    """Provider facts required before Finance Terraform may use the project."""
+
+    project_id: str
+    project_number: str
+    lifecycle_state: str
+    parent: str
+    billing_account: str | None
+    billing_enabled: bool
+    enabled_services: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectLifecycleResult:
+    """Secret-free result returned by bootstrap or a read-only check."""
+
+    outcome: str
+    readback: ProjectReadback
+
+
+def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
+    if result.returncode != 0:
+        raise ProjectOperationError(f"{operation} failed")
+    try:
+        document = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise ProjectOperationError(f"{operation} returned invalid JSON") from error
+    if not isinstance(document, dict):
+        raise ProjectOperationError(f"{operation} returned an unexpected document")
+    return document
+
+
+def _parent_reference(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"(?:folders|organizations)/[1-9][0-9]*", value):
+        return value
+    if isinstance(value, dict):
+        parent_type = value.get("type")
+        parent_id = value.get("id")
+        if parent_type in {"folder", "organization"} and isinstance(parent_id, str):
+            return f"{parent_type}s/{parent_id}"
+    return None
+
+
+def _service_name(value: object) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    candidates: list[object] = [value.get("name")]
+    config = value.get("config")
+    if isinstance(config, dict):
+        candidates.append(config.get("name"))
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        if "/services/" in candidate:
+            return candidate.rsplit("/services/", maxsplit=1)[-1]
+        if candidate.endswith(".googleapis.com"):
+            return candidate
+    return None
+
+
+class GcpProjectLifecycle:
+    """Create or verify the Finance project while keeping Terraform ownership separate."""
+
+    def __init__(self, runner: CommandRunner) -> None:
+        self._runner = runner
+
+    def _run(self, arguments: Sequence[str], operation: str) -> CommandResult:
+        result = self._runner.run(arguments)
+        if result.returncode != 0:
+            raise ProjectOperationError(f"{operation} failed")
+        return result
+
+    def _read_project_document(self, project_id: str) -> dict[str, object] | None:
+        result = self._runner.run(["projects", "describe", project_id, "--format=json"])
+        if result.returncode == 0:
+            return _json_object(result, "project readback")
+        normalized = result.stderr.upper()
+        if "NOT_FOUND" in normalized or "NOT FOUND" in normalized or "DOES NOT EXIST" in normalized:
+            return None
+        raise ProjectOperationError("project readback failed; absence was not established")
+
+    def read(self, project_id: str) -> ProjectReadback | None:
+        """Read the project, billing link, and minimum bootstrap APIs exactly."""
+
+        project = self._read_project_document(project_id)
+        if project is None:
+            return None
+        actual_project_id = project.get("projectId")
+        project_number = project.get("projectNumber")
+        lifecycle_state = project.get("lifecycleState")
+        parent = _parent_reference(project.get("parent"))
+        if (
+            actual_project_id != project_id
+            or not isinstance(project_number, str)
+            or PROJECT_NUMBER_PATTERN.fullmatch(project_number) is None
+            or not isinstance(lifecycle_state, str)
+            or parent is None
+        ):
+            raise ProjectOperationError("project identity readback is incomplete")
+
+        billing = _json_object(
+            self._runner.run(["billing", "projects", "describe", project_id, "--format=json"]),
+            "billing readback",
+        )
+        billing_account = billing.get("billingAccountName")
+        billing_enabled = billing.get("billingEnabled")
+        if billing_account is not None and not isinstance(billing_account, str):
+            raise ProjectOperationError("billing readback is incomplete")
+        if not isinstance(billing_enabled, bool):
+            raise ProjectOperationError("billing readback is incomplete")
+
+        services_result = self._runner.run(
+            ["services", "list", "--enabled", f"--project={project_id}", "--format=json"]
+        )
+        if services_result.returncode != 0:
+            raise ProjectOperationError("enabled-service readback failed")
+        try:
+            services_document = json.loads(services_result.stdout)
+        except json.JSONDecodeError as error:
+            raise ProjectOperationError("enabled-service readback returned invalid JSON") from error
+        if not isinstance(services_document, list):
+            raise ProjectOperationError("enabled-service readback returned an unexpected document")
+        services = frozenset(
+            service for item in services_document if (service := _service_name(item)) is not None
+        )
+        return ProjectReadback(
+            project_id,
+            project_number,
+            lifecycle_state,
+            parent,
+            billing_account,
+            billing_enabled,
+            services,
+        )
+
+    @staticmethod
+    def _validate_identity(
+        configuration: ProjectConfiguration,
+        readback: ProjectReadback,
+        *,
+        require_services: bool,
+    ) -> None:
+        if readback.project_id != configuration.project_id:
+            raise ProjectOperationError("project ID readback mismatch")
+        if (
+            configuration.project_number is not None
+            and readback.project_number != configuration.project_number
+        ):
+            raise ProjectOperationError("project number readback mismatch")
+        if readback.lifecycle_state != "ACTIVE":
+            raise ProjectOperationError("project is not active")
+        if readback.parent != configuration.parent.reference:
+            raise ProjectOperationError("project parent readback mismatch")
+        expected_billing = f"billingAccounts/{configuration.billing_account_id}"
+        if not readback.billing_enabled or readback.billing_account != expected_billing:
+            raise ProjectOperationError("project billing readback mismatch")
+        if require_services and not BOOTSTRAP_SERVICES.issubset(readback.enabled_services):
+            raise ProjectOperationError("project bootstrap services are incomplete")
+
+    def check(self, configuration: ProjectConfiguration) -> ProjectLifecycleResult:
+        """Require exact readback before a later infrastructure operation."""
+
+        readback = self.read(configuration.project_id)
+        if readback is None:
+            raise ProjectOperationError("Finance GCP project does not exist")
+        self._validate_identity(configuration, readback, require_services=True)
+        return ProjectLifecycleResult("verified", readback)
+
+    def bootstrap(
+        self,
+        configuration: ProjectConfiguration,
+        *,
+        confirm: Callable[[str], bool],
+    ) -> ProjectLifecycleResult:
+        """Create or repair only the project boundary, then verify provider readback."""
+
+        before = self.read(configuration.project_id)
+        expected_billing = f"billingAccounts/{configuration.billing_account_id}"
+        if before is not None:
+            if before.lifecycle_state != "ACTIVE":
+                raise ProjectOperationError("existing project is not active")
+            if before.parent != configuration.parent.reference:
+                raise ProjectOperationError("existing project belongs to a different parent")
+            if (
+                configuration.project_number is not None
+                and before.project_number != configuration.project_number
+            ):
+                raise ProjectOperationError("existing project number does not match operator input")
+            complete = (
+                before.billing_enabled
+                and before.billing_account == expected_billing
+                and BOOTSTRAP_SERVICES.issubset(before.enabled_services)
+            )
+            if complete:
+                return ProjectLifecycleResult("unchanged", before)
+
+        action = "Create" if before is None else "Repair"
+        prompt = (
+            f"{action} Finance project {configuration.project_id} under "
+            f"{configuration.parent.reference} with billing {expected_billing}?"
+        )
+        if not confirm(prompt):
+            raise ProjectOperationError("project bootstrap was not approved")
+
+        if before is None:
+            assert configuration.project_name is not None
+            self._run(
+                [
+                    "projects",
+                    "create",
+                    configuration.project_id,
+                    configuration.parent.create_flag,
+                    f"--name={configuration.project_name}",
+                ],
+                "project creation",
+            )
+        if before is None or not (
+            before.billing_enabled and before.billing_account == expected_billing
+        ):
+            self._run(
+                [
+                    "billing",
+                    "projects",
+                    "link",
+                    configuration.project_id,
+                    f"--billing-account={configuration.billing_account_id}",
+                ],
+                "billing link",
+            )
+
+        missing_services = BOOTSTRAP_SERVICES - (
+            before.enabled_services if before is not None else frozenset()
+        )
+        if missing_services:
+            self._run(
+                [
+                    "services",
+                    "enable",
+                    *sorted(missing_services),
+                    f"--project={configuration.project_id}",
+                ],
+                "bootstrap service enablement",
+            )
+
+        after = self.read(configuration.project_id)
+        if after is None:
+            raise ProjectOperationError("project disappeared after bootstrap")
+        self._validate_identity(configuration, after, require_services=True)
+        return ProjectLifecycleResult("bootstrapped", after)

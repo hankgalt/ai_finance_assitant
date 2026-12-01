@@ -1,11 +1,19 @@
 variable "project_id" {
-  type    = string
-  default = "comfforts-369117"
+  type = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.project_id))
+    error_message = "project_id must be an exact Google Cloud project ID."
+  }
 }
 
 variable "project_number" {
-  type    = string
-  default = "730340912967"
+  type = string
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]{5,18}$", var.project_number))
+    error_message = "project_number must be the provider-assigned decimal project number."
+  }
 }
 
 variable "region" {

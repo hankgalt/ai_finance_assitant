@@ -194,7 +194,9 @@ def test_backend_audience_moves_from_explicit_sentinel_to_generated_edge_id() ->
     lifecycle = (TERRAFORM_ROOT / "scripts/bootstrap-staging.sh").read_text(encoding="utf-8")
 
     assert "iap_audience                   = var.iap_audience" in workloads
-    assert 'default     = "/projects/730340912967/global/backendServices/0"' in variables
+    assert 'variable "project_number"' in variables
+    assert '"^/projects/${var.project_number}/global/backendServices/[0-9]+$"' in variables
+    assert 'default     = "/projects/' not in variables
     assert 'EDGE_BACKEND_SERVICE="aifa-staging-backend-edge"' in lifecycle
     assert 'gcloud compute backend-services describe "$EDGE_BACKEND_SERVICE"' in lifecycle
     assert 'export TF_VAR_iap_audience="$RESOLVED_IAP_AUDIENCE"' in lifecycle
@@ -211,7 +213,8 @@ def test_private_edge_workflow_is_conditional_keyless_plan_only() -> None:
     assert "TF_VAR_iap_oauth_client_id: ${{ vars.GCP_IAP_OAUTH_CLIENT_ID }}" in workflow
     assert "TF_VAR_iap_oauth_secret_version: ${{ vars.GCP_IAP_OAUTH_SECRET_VERSION }}" in workflow
     assert "staging-edge.tfplan.json" in workflow
-    assert "GCP_IAP_AUDIENCE || '/projects/730340912967/global/backendServices/0'" in workflow
+    assert "TF_VAR_iap_audience: ${{ vars.GCP_IAP_AUDIENCE }}" in workflow
+    assert "GCP_IAP_AUDIENCE ||" not in workflow
     assert "terraform apply" not in workflow
     assert "secrets." not in workflow
     assert "credentials_json" not in workflow

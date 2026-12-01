@@ -461,7 +461,8 @@ def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
     assert "google-github-actions/auth" in workflow
     assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER" in workflow
     assert "vars.GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-    assert "vars.GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_NUMBER" in workflow
     assert "gcloud projects describe" in workflow
     assert "credentials_json" not in workflow
     assert "secrets." not in workflow

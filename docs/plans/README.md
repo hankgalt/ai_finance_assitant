@@ -15,11 +15,13 @@ Status snapshot: 2026-11-30
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 2 are complete on
   the protected integration branch. Slice 3 is current; registration, deployment, and external
   mutation have not started.
-- **Current work item:** M12 Slice 3 — select and implement the project-parameterized,
-  Finance-owned foundation for state, WIF, registry, service identities, budget, secrets, Cloud
-  SQL, migrations, retention, and the selected private-connectivity topology. Destination project,
-  Qdrant, jointly mapped detachment evidence, and retention decisions must be resolved before the
-  external Candidate operation.
+- **Current work item:** M12 Slice 3 — complete the credential-free Finance-owned foundation after
+  introducing the operator-selected GCP project boundary. The branch now removes former-project
+  defaults from active infrastructure, requires exact project-ID/number readback, and provides a
+  separate project bootstrap helper. Next, validate and select the private Cloud SQL connectivity
+  topology, then compose reviewed state, WIF, registry, service-identity, budget, secret,
+  migration, and retention plans. Destination project, Qdrant, jointly mapped detachment evidence,
+  and retention decisions must be resolved before the external Candidate operation.
 - **Next implementation item:** M12 Slice 4 — implement the separate Finance-owned `web` and `api`
   attachment definitions after the Slice 3 foundation is complete.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
@@ -97,7 +99,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–2 complete; Slice 3 current | **Current** | App Platform staging adoption. Implement the Finance-owned new-project foundation, then proceed to the two attachment definitions. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–2 complete; Slice 3 project boundary in progress | **Current** | App Platform staging adoption. Finish the credential-free Finance-owned foundation and connectivity selection, then proceed to the two attachment definitions. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

@@ -15,6 +15,7 @@ INTEGRATION_BUNDLE_DIGEST ?=
 	bootstrap-owner \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-check container-build \
+	gcp-project-bootstrap gcp-project-check \
 	app-platform-contracts-check \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
@@ -71,7 +72,13 @@ infrastructure-check: ## Format and validate all Terraform roots and run infrast
 	cd infrastructure/terraform/environments/staging && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-workloads && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
-	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py tests/test_delivery_workflows.py
+	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py tests/test_delivery_workflows.py
+
+gcp-project-bootstrap: ## Create or repair only the operator-selected Finance GCP project boundary.
+	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap
+
+gcp-project-check: ## Read back and verify the exact operator-selected Finance GCP project.
+	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli check
 
 container-build: ## Build the local non-root backend and frontend container images.
 	docker build --file infrastructure/container/backend/Dockerfile --tag ai-finance-assistant-backend:local .

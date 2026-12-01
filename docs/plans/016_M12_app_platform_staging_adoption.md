@@ -274,11 +274,39 @@ decisions.
 
 Branch: `feat/platform-project-foundation`
 
-Current delivery state: **current — not implemented**.
+Current delivery state: **current — project boundary implementation in progress**.
 
 Implement project-parameterized bootstrap/state/WIF/registry/identity/budget/secret/Cloud SQL/
 migration/retention modules and the selected private-connectivity topology. Reviewed plans must
 contain only Finance-owned resources and no Platform State mutation.
+
+The current Slice 3 branch establishes the first prerequisite without selecting or creating a live
+project:
+
+- `FA_GCP_PROJECT_ID` and, after provider assignment, `FA_GCP_PROJECT_NUMBER` are required operator
+  inputs for every relevant script; active Terraform roots have no former-project identifier
+  defaults;
+- `make gcp-project-bootstrap` creates or repairs only the exact project, selected parent, billing
+  link, and minimum APIs needed to hand off to Terraform, then returns Google's project number;
+- `make gcp-project-check` requires the operator-supplied ID and number and verifies exact active
+  project, parent, billing, and minimum-service readback;
+- the shared shell adapter rejects missing, malformed, inactive, or mismatched project identity and
+  passes the validated values to Terraform without reading or changing the active `gcloud` project;
+  and
+- former M11/M14 evidence retains its historical project identifiers while active scripts,
+  workflows, Terraform defaults, registry paths, state-bucket paths, and IAP sentinels no longer
+  select that project.
+
+Project bootstrap is a separate explicit operator action. It creates no Terraform state bucket,
+WIF identity, registry, service account, secret, database, VPC, App Platform project connection,
+route, attachment, or registration. Because Google assigns the number only after creation, an
+initial bootstrap may omit `FA_GCP_PROJECT_NUMBER`; its returned number must then be exported and
+pass `gcp-project-check` before any later infrastructure action.
+
+This partial Slice 3 result is not the Slice exit. The credential-free private-connectivity
+prototype, topology selection, App Platform bundle network binding, new foundation composition,
+policy-plan proof, and remaining owner decisions are still required. The inherited M11 private VPC
+and IAP roots are historical implementation inputs and cannot qualify as the ADR-033 foundation.
 
 ### Slice 4 — two Finance-owned attachments
 

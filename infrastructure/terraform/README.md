@@ -1,5 +1,48 @@
 # Finance Assistant GCP infrastructure
 
+## M12 operator-selected project boundary
+
+M12 Slice 3 removes the former project as an active configuration default. Before any Finance GCP
+operator script, export the exact Finance-owned project context:
+
+```bash
+export FA_GCP_PROJECT_ID=<new-finance-project-id>
+export FA_GCP_PROJECT_NUMBER=<provider-assigned-project-number>
+```
+
+Every relevant script validates both values against provider readback and passes them to Terraform
+as `TF_VAR_project_id` and `TF_VAR_project_number`. Scripts never depend on, or change, the active
+`gcloud` project. State bucket names, registry references, service-account names, IAM audiences,
+and workflow inputs are derived from the selected context. The selected Finance registry must also
+contain the digest-preserving Cloud SQL Auth Proxy mirror named by
+`FA_CLOUD_SQL_PROXY_IMAGE`; no workload plan may reuse a mirror from another project.
+
+For a project that may not exist, supply the creation inputs and run the separate helper:
+
+```bash
+export FA_GCP_PROJECT_ID=<new-finance-project-id>
+export FA_GCP_PROJECT_NAME='Finance Assistant Staging'
+export FA_GCP_BILLING_ACCOUNT_ID=<XXXXXX-XXXXXX-XXXXXX>
+export FA_GCP_FOLDER_ID=<numeric-folder-id> # or FA_GCP_ORGANIZATION_ID, never both
+
+make gcp-project-bootstrap
+export FA_GCP_PROJECT_NUMBER=<number returned by bootstrap>
+make gcp-project-check
+```
+
+`gcp-project-bootstrap` is idempotent and requires interactive confirmation before a mutation. It
+creates or repairs only the exact project, parent, billing link, and the Resource Manager, Service
+Usage, and Cloud Storage APIs needed for Terraform bootstrap. It creates no state bucket, registry,
+identity, workload, database, network connection, App Platform route, or registration. Existing
+projects under another parent, ambiguous read failures, number mismatches, inactive lifecycle, and
+incomplete post-mutation readback fail closed. `gcp-project-check` is read-only and additionally
+requires the operator-supplied project number.
+
+The remaining roots and runbooks below record the M11 IAP implementation. Their project inputs are
+now parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle do not satisfy the
+M12 ADR-033 Shared VPC/private-connectivity design. Slice 3 must still produce and validate the new
+Finance-only foundation composition before any Candidate deployment.
+
 This capability-owned Terraform implements the M11 staging foundation selected by accepted
 ADR-030. It contains no secret payloads, service-account keys, or committed Terraform state. It
 defines an on-demand, disposable `db-g1-small` demo runtime, three private non-HTTP Cloud Run
