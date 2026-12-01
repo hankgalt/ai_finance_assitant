@@ -317,9 +317,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
     assert (
-        "Status: **In progress — Slices 0 through 2 are complete on the protected integration "
-        "branch; Slice 3 implementation and Compatibility Qualification are complete on its "
-        "feature branch" in normalized_m12_plan
+        "Status: **In progress — Slices 0 through 3 are complete on the protected integration "
+        "branch" in normalized_m12_plan
     )
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
@@ -571,7 +570,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     codeowners = (REPO_ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
 
-    assert dependabot.count("package-ecosystem:") == 6
+    assert dependabot.count("package-ecosystem:") == 7
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
     github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
@@ -586,6 +585,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
         'directory: "/infrastructure/container/frontend"', maxsplit=1
     )[1]
     assert 'directory: "/infrastructure/container/frontend/runtime"' in dependabot
+    assert 'directory: "/infrastructure/python"' in dependabot
     assert "dependency-name: python" in backend_docker_updates
     assert "version-update:semver-major" in backend_docker_updates
     assert "version-update:semver-minor" in backend_docker_updates

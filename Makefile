@@ -3,7 +3,8 @@ DEPLOYMENT_ENVIRONMENT ?= staging
 INTEGRATION_BUNDLE ?=
 INTEGRATION_BUNDLE_DIGEST ?=
 
-.PHONY: backend-sync backend-dev backend-check frontend-install frontend-dev frontend-check \
+.PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
+	infrastructure-python-check frontend-install frontend-dev frontend-check \
 	qdrant-up qdrant-status qdrant-stop qdrant-check knowledge-finance knowledge-tax \
 	knowledge-validate knowledge-check calculations-check providers-check assistant-check \
 	model-check api-check product-ui-check inspector-check qualification-check release-check \
@@ -40,6 +41,17 @@ backend-check:
 	cd backend && uv run ruff check .
 	cd backend && uv run mypy
 	cd backend && uv run pytest --cov=ai_finance_assistant --cov-report=term-missing
+
+## Install or synchronize pinned Finance infrastructure Python dependencies with uv.
+infrastructure-python-sync:
+	cd infrastructure/python && uv sync
+
+## Run independent infrastructure Python formatting, lint, typing, and deterministic tests.
+infrastructure-python-check:
+	cd infrastructure/python && uv run ruff format --check .
+	cd infrastructure/python && uv run ruff check .
+	cd infrastructure/python && uv run mypy
+	cd infrastructure/python && uv run pytest -q
 
 
 
@@ -193,12 +205,12 @@ historical-infrastructure-check: infrastructure-format-check
 	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py
 
 ## Validate only the M12 App Platform foundation roots, plan, and Finance contracts.
-app-platform-infrastructure-check: infrastructure-format-check
+app-platform-infrastructure-check: infrastructure-format-check infrastructure-python-check
 	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate
-	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
-	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_app_platform_handoff.py tests/test_app_platform_foundation.py tests/test_delivery_workflows.py
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py
 
 ## Run both the historical M11 and current M12 infrastructure regression gates.
 infrastructure-check: historical-infrastructure-check app-platform-infrastructure-check
@@ -230,15 +242,15 @@ rotate-qdrant-runtime-key-staging:
 
 ## Verify readiness for GCP project bootstrap without mutating cloud resources.
 gcp-project-bootstrap-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli bootstrap-check
 
 ## Create or repair only the operator-selected Finance GCP project boundary.
 gcp-project-bootstrap:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli bootstrap
 
 ## Read back and verify the exact operator-selected Finance GCP project.
 gcp-project-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli check
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
@@ -250,20 +262,21 @@ bootstrap-owner:
 delivery-check:
 	cd backend && uv run pytest -q tests/test_delivery_workflows.py tests/test_release_bundle.py tests/test_app_platform_handoff.py
 
-## Verify credential-free App Platform handoff and destruction guards.
+## Verify credential-free App Platform handoff and infrastructure destruction guards.
 app-platform-contracts-check:
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py
+	cd infrastructure/python && uv run pytest -q tests/test_detachment.py
 
 ## Compile and policy-review the credential-free Finance-owned App Platform foundation plan.
 app-platform-foundation-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
 
 
 
 ## Deterministic checks for backend, frontend, Qdrant, and knowledge collections.
 
-## Run the complete backend and frontend deterministic checks.
-verify: backend-check frontend-check
+## Run complete backend, frontend, and infrastructure Python deterministic checks.
+verify: backend-check frontend-check infrastructure-python-check
 
 ## Run application checks plus Qdrant integration and active-collection validation.
 knowledge-check: verify qdrant-check knowledge-validate

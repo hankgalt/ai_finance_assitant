@@ -121,8 +121,9 @@ Run the compatibility gate with:
 make app-platform-foundation-check
 ```
 
-The command validates the committed synthetic bundle and input, writes variables and a binary plan
-only inside a temporary directory, sets a non-credential placeholder token, runs
+The command validates the committed synthetic application-produced infrastructure input and its
+independently pinned digest, writes variables and a binary plan only inside a temporary directory,
+sets a non-credential placeholder token, runs
 `terraform plan -refresh=false`, policy-reviews the JSON plan, and emits only a secret-free summary.
 It rejects resource-type/count drift, non-Finance projects, unapproved Platform references, public
 database access, a database that permits unencrypted connections, a non-PSC database, non-private

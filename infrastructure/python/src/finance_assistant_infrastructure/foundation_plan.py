@@ -1,9 +1,10 @@
 """Credential-free App Platform foundation plan compilation and policy review.
 
-The module validates one non-secret Platform Integration Bundle through the existing Finance
-consumer, derives only the Terraform variables owned by Finance, runs a refresh-disabled Terraform
-plan, and reduces that plan to a secret-free resource summary. It never applies Terraform, reads
-provider state, accesses Platform State, or retains the binary plan or expanded variables.
+The module validates one non-secret, application-produced Finance infrastructure integration input,
+derives only the Terraform variables owned by Finance, runs a refresh-disabled Terraform plan, and
+reduces that plan to a secret-free resource summary. It never imports the application package,
+validates the source Platform Integration Bundle, applies Terraform, reads provider state, accesses
+Platform State, or retains the binary plan or expanded variables.
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from ai_finance_assistant.deployment.app_platform import consume_platform_integration_bundle
+from finance_assistant_infrastructure.integration_input import (
+    consume_infrastructure_integration_input,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_INPUT = (
@@ -121,28 +124,29 @@ def _json_object(path: Path, description: str) -> dict[str, Any]:
 
 def build_foundation_variables(
     plan_input: Mapping[str, Any],
-    bundle_document: Mapping[str, Any],
+    integration_document: Mapping[str, Any],
 ) -> dict[str, object]:
     """Derive the complete non-secret Terraform interface from validated Finance inputs.
 
     ``plan_input`` supplies synthetic or operator-selected Finance project, budget, image, and
-    repository values. ``bundle_document`` supplies the separately transferred Platform network
-    facts. The function validates the bundle digest and exact application project/region binding,
-    then returns only Finance Terraform variables. It performs no file, provider, Terraform, or
-    network access and raises ``FoundationPlanError`` before returning a partial interface.
+    repository values. ``integration_document`` is the application-produced projection of a
+    separately validated Platform bundle. The function validates its independently transferred
+    digest and exact application project/region binding, then returns only Finance Terraform
+    variables. It performs no file, application import, provider, Terraform, or network access and
+    raises ``FoundationPlanError`` before returning a partial interface.
     """
 
-    expected_digest = plan_input.get("integration_bundle_digest")
+    expected_digest = plan_input.get("infrastructure_integration_input_digest")
     if not isinstance(expected_digest, str):
-        raise FoundationPlanError("foundation input requires an integration bundle digest")
+        raise FoundationPlanError("foundation input requires an infrastructure input digest")
     try:
-        bundle = consume_platform_integration_bundle(
-            bundle_document,
+        integration_input = consume_infrastructure_integration_input(
+            integration_document,
             expected_digest=expected_digest,
         )
     except ValueError as error:
         raise FoundationPlanError(
-            "foundation input contains an invalid integration bundle"
+            "foundation input contains an invalid infrastructure integration input"
         ) from error
 
     project_id = plan_input.get("project_id")
@@ -167,13 +171,13 @@ def build_foundation_variables(
         or not 1 <= monthly_budget_usd <= 10_000
     ):
         raise FoundationPlanError("foundation input requires a bounded monthly budget")
-    if bundle.environment != "staging":
+    if integration_input.environment != "staging":
         raise FoundationPlanError("foundation input requires the staging platform environment")
-    if bundle.application_project.project_id != project_id:
-        raise FoundationPlanError("integration bundle project ID does not match foundation input")
-    if bundle.application_project.project_number != project_number:
+    if integration_input.application_project.project_id != project_id:
+        raise FoundationPlanError("infrastructure input project ID does not match foundation input")
+    if integration_input.application_project.project_number != project_number:
         raise FoundationPlanError(
-            "integration bundle project number does not match foundation input"
+            "infrastructure input project number does not match foundation input"
         )
 
     required_strings = {
@@ -194,16 +198,16 @@ def build_foundation_variables(
     return {
         "project_id": project_id,
         "project_number": project_number,
-        "region": bundle.network.region,
+        "region": integration_input.network.region,
         "billing_account_id": billing_account_id,
         "monthly_budget_usd": monthly_budget_usd,
-        "integration_bundle_digest": expected_digest,
+        "integration_bundle_digest": integration_input.integration_bundle_digest,
         "platform_network": {
-            "host_project_id": bundle.network.host_project_id,
-            "host_project_number": bundle.network.host_project_number,
-            "network_reference": bundle.network.network_reference,
-            "subnetwork_reference": bundle.network.subnetwork_reference,
-            "egress_mode": bundle.network.egress_mode,
+            "host_project_id": integration_input.network.host_project_id,
+            "host_project_number": integration_input.network.host_project_number,
+            "network_reference": integration_input.network.network_reference,
+            "subnetwork_reference": integration_input.network.subnetwork_reference,
+            "egress_mode": integration_input.network.egress_mode,
         },
         **required_strings,
     }
@@ -538,21 +542,27 @@ def qualify_foundation_plan(
     """Compile, plan, review, and summarize the credential-free Slice 3 foundation.
 
     Paths select committed non-secret fixtures, policy, and the qualification-only Terraform root;
-    ``runner`` supplies the local command adapter. The function validates the bundle before writing
-    a temporary variables file, initializes an isolated Terraform data directory, plans with
-    refresh disabled and a non-credential placeholder token, and reviews the JSON plan. Temporary
-    variables, state, provider metadata, and the binary plan are deleted on return. It never calls
-    apply or any provider API. Command, input, and policy failures raise ``FoundationPlanError``.
+    ``runner`` supplies the local command adapter. The function validates the application-produced
+    infrastructure document before writing a temporary variables file, initializes an isolated
+    Terraform data directory, plans with refresh disabled and a non-credential placeholder token,
+    and reviews the JSON plan. Temporary variables, state, provider metadata, and the binary plan
+    are deleted on return. It never calls apply or any provider API. Command, input, and policy
+    failures raise ``FoundationPlanError``.
     """
 
     plan_input = _json_object(input_path, "foundation plan input")
-    bundle_value = plan_input.get("integration_bundle")
-    if not isinstance(bundle_value, str):
-        raise FoundationPlanError("foundation plan input requires an integration bundle path")
-    bundle_path = REPO_ROOT / bundle_value
-    bundle_document = _json_object(bundle_path, "integration bundle fixture")
+    integration_value = plan_input.get("infrastructure_integration_input")
+    if not isinstance(integration_value, str):
+        raise FoundationPlanError(
+            "foundation plan input requires an infrastructure integration input path"
+        )
+    integration_path = REPO_ROOT / integration_value
+    integration_document = _json_object(
+        integration_path,
+        "infrastructure integration input fixture",
+    )
     policy = _json_object(policy_path, "foundation plan policy")
-    variables = build_foundation_variables(plan_input, bundle_document)
+    variables = build_foundation_variables(plan_input, integration_document)
 
     with tempfile.TemporaryDirectory(prefix="aifa-foundation-plan-") as temporary:
         temporary_path = Path(temporary)

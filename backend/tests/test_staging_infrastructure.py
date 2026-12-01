@@ -1406,7 +1406,7 @@ def test_terraform_workflow_is_credential_free_and_contains_no_remote_plan_or_ap
     assert "terraform/environments/staging-workloads" in historical_gate
     assert "terraform/environments/staging-edge" in historical_gate
     assert "terraform/environments/app-platform-staging-foundation" in current_gate
-    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
+    assert "finance_assistant_infrastructure.foundation_plan" in current_gate
     assert "id-token: write" not in workflow
     assert "google-github-actions/auth@" not in workflow
     assert "staging-plan:" not in workflow

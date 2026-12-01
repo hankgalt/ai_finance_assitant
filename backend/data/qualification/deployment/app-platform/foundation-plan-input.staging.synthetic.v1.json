@@ -1,8 +1,8 @@
 {
   "schema_version": "1",
   "environment": "staging",
-  "integration_bundle": "backend/data/qualification/deployment/app-platform/platform-integration-bundle.staging.synthetic.v3.json",
-  "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
+  "infrastructure_integration_input": "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
+  "infrastructure_integration_input_digest": "sha256:7b48aed9269efdd283e2fb3f52f259f8cee7eed4598693701714fcf30612c3e4",
   "project_id": "finance-app-staging",
   "project_number": "123456789012",
   "billing_account_id": "ABCDEF-123456-ABCDEF",

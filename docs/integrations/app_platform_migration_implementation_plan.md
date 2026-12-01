@@ -516,20 +516,28 @@ Branch: `feat/platform-project-foundation`
 
 Branch: `feat/platform-application-attachments`
 
-- deploy `finance-frontend` and `finance-backend` through separate Finance-owned definitions;
+- split the mixed backend deployment package so application bundle/handoff behavior remains under
+  `backend/src/ai_finance_assistant/platform_integration/` and provider/Terraform/lifecycle tooling
+  becomes an independently installable package under `infrastructure/python/`;
+- exchange only digest-bound versioned Finance documents across that seam; the infrastructure
+  package never imports the backend and never manages the former M11 deployment;
+- build and test-deploy `finance-frontend` and `finance-backend` through separate Finance-owned
+  definitions; test deployment is local, synthetic, or disposable and is not Candidate evidence;
 - apply exact shared audience/network and per-target caller grants;
 - preserve web `/finance_assistant` and backend `/api` origin contracts;
 - run schema migrations before backend traffic; and
 - generate one Application Handoff Request v1 only from two passing Finance provider readbacks.
 
-**Exit:** both attachments pass deterministic policy tests and application-side status; neither is
-registered yet.
+**Exit:** the package seam and both attachments pass deterministic policy, runtime, and
+application-side readback tests; a complete test request can be produced only from both passing
+readbacks. Neither target is registered, Candidate-qualified, or treated as the exact Candidate
+deployment.
 
 ### Finance Slice 5 — knowledge and Candidate Qualification
 
 Branch: `feat/platform-adoption-qualification`
 
-- release fresh Finance/Tax collections and keys;
+- release and qualify fresh Finance/Tax collections and keys before workload deployment;
 - deploy the exact clean committed and pushed Candidate Source targets with
   `environment=qualification`;
 - produce the Candidate Source Application Handoff Request and use the platform compiler and

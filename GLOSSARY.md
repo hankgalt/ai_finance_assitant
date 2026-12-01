@@ -21,6 +21,12 @@ roll back as one complete set.
 validated attachment set requested for platform registration. It is derived from target readback
 and is not a patch or Platform State.
 
+**Finance Infrastructure Integration Input:** The closed, digest-bound, non-secret Finance
+projection of one validated Platform Integration Bundle used by independently packaged
+infrastructure tooling. It contains only the application project, network, caller, assertion-trust,
+and target-adapter facts required for Finance infrastructure; it is not the Platform bundle,
+Platform State, registration authority, or a cloud-mutation approval.
+
 **Application State:** Finance-owned infrastructure state, runtime configuration, secrets, and
 product data used to operate Finance Assistant. It excludes App Platform's shared resources and
 registration records.

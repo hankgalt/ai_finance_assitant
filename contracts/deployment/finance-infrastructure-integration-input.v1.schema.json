@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:finance-infrastructure-integration-input:v1",
+  "title": "Finance Infrastructure Integration Input v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "document_kind",
+    "environment",
+    "application_id",
+    "route_intent",
+    "generation",
+    "platform_source_revision",
+    "integration_bundle_digest",
+    "application_project",
+    "network",
+    "identity",
+    "attachment"
+  ],
+  "properties": {
+    "contract_version": { "const": 1 },
+    "document_kind": { "const": "finance-infrastructure-integration-input" },
+    "environment": { "enum": ["staging", "production"] },
+    "application_id": { "const": "finance-assistant" },
+    "route_intent": { "const": "/finance_assistant" },
+    "generation": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "platform_source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "integration_bundle_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "application_project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "project_number"],
+      "properties": {
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host_project_id",
+        "host_project_number",
+        "region",
+        "network_reference",
+        "subnetwork_reference",
+        "egress_mode"
+      ],
+      "properties": {
+        "host_project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "host_project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "network_reference": {
+          "type": "string",
+          "pattern": "^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/global/networks/[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+        },
+        "subnetwork_reference": {
+          "type": "string",
+          "pattern": "^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/regions/[a-z][a-z0-9-]{1,61}[a-z0-9]/subnetworks/[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+        },
+        "egress_mode": { "const": "all-traffic" }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "jwks_uri", "audience", "edge_caller_reference"],
+      "properties": {
+        "issuer": { "type": "string", "format": "uri" },
+        "jwks_uri": { "type": "string", "format": "uri" },
+        "audience": { "const": "urn:comfforts:app-platform:audience:finance-assistant" },
+        "edge_caller_reference": {
+          "type": "string",
+          "pattern": "^serviceAccount:[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$"
+        }
+      }
+    },
+    "attachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter_kind", "ingress_mode"],
+      "properties": {
+        "adapter_kind": { "const": "gcp-cloud-run-v1" },
+        "ingress_mode": { "const": "shared_edge_only" }
+      }
+    }
+  }
+}

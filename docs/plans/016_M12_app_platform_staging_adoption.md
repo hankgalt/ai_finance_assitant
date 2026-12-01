@@ -8,9 +8,10 @@ Sequence: `016`
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
 revision `6aa98b2`. Slice 4 is current on `feat/platform-application-attachments`; its
-implementation has not started. No Terraform apply, Cloud Run attachment, App Platform
-registration, DNS/OAuth operation, or former-project cleanup was established by Slice 3. M12 exits
-only after Accepted Source qualification evidence is accepted on Finance `main`.**
+application/infrastructure package seam is implemented and credential-free gates pass, while its
+`web` and `api` workload definitions remain open. No Terraform apply, Cloud Run attachment, App
+Platform registration, DNS/OAuth operation, or former-project cleanup has occurred. M12 exits only
+after Accepted Source qualification evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034, ADR-035; EVAL-21
 
@@ -410,29 +411,37 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **current; branch created from protected integration revision `6aa98b2`;
-implementation not started**.
+Current delivery state: **in progress; branch created from protected integration revision
+`6aa98b2`; application/infrastructure package seam implemented and verified; `web` and `api`
+workload definitions, target readback, and handoff completion remain open**.
 
-Build and deploy separate frontend/backend definitions with exact network, audience, caller grants,
-identity verification, base-path/API behavior, migrations, policy tests, and provider readback.
-Emit the request only when both targets pass exact readback. Owner bootstrap is not a request input,
-and neither target is registered at this slice's exit.
+Build and test-deploy separate frontend/backend definitions with exact network, audience, caller
+grants, identity verification, base-path/API behavior, migrations, policy tests, and provider
+readback. Here, **test-deploy** means deterministic local/container execution, credential-free
+Terraform qualification, and an explicitly approved disposable smoke deployment when needed. A
+Slice 4 deployment is non-authoritative: it is not the exact Candidate Source deployment, cannot
+carry Candidate evidence, and must not be registered or retained as though it had passed Candidate
+Qualification. Slice 5 first qualifies fresh Finance/Tax knowledge, then deploys and qualifies the
+exact clean, committed, and pushed Candidate revision.
 
-Before adding attachment execution code, split the current mixed
-`backend/src/ai_finance_assistant/deployment/` package at the Finance application/infrastructure
-seam:
+Slice 4 implements the Application Handoff Request path and emits a synthetic or disposable test
+request only when both test targets pass exact readback. Owner bootstrap is not a request input, and
+neither target is registered at this slice's exit.
+
+Slice 4 splits the former mixed `backend/src/ai_finance_assistant/deployment/` package at the
+Finance application/infrastructure seam before adding attachment execution code:
 
 - retain App Platform bundle validation, handoff construction, and other application-owned
-  integration behavior behind a narrowly named Finance application interface rather than an
-  infrastructure namespace;
+  integration behavior under `backend/src/ai_finance_assistant/platform_integration/`, behind a
+  narrowly named Finance application interface rather than an infrastructure namespace;
 - move GCP project operation, Terraform plan qualification, detachment execution, and their CLIs
   into a dedicated, independently installable and testable Finance infrastructure package under
   `infrastructure/python/`, with its own package metadata, dependency declarations, tests, and
   entry points;
 - permit the infrastructure package to consume only the narrow application-integration interface;
-  if doing so would require the complete backend distribution, extract the shared contract
-  interface into a minimal package in the same change rather than duplicating validators or
-  contract models; and
+  the application package emits a digest-bound, versioned, non-secret infrastructure-input
+  document and consumes a separately versioned attachment-readback document, so the infrastructure
+  package never imports the backend or duplicates Platform bundle/handoff validation; and
 - complete the ADR-029 path migration atomically across imports, code defaults, Make targets,
   scripts, workflows, fixtures, manifests, checksums, tests, documentation, and release audits.
 
@@ -441,6 +450,47 @@ fail-before-destruction behavior and authority boundaries. Infrastructure toolin
 and testable without installing the FastAPI/LangGraph application dependency set; the backend must
 not import infrastructure execution code. No cloud mutation, attachment deployment, registration,
 DNS operation, OAuth operation, or former-project cleanup is authorized by the package move.
+
+The infrastructure package manages only greenfield M12 Finance Application State. It must not
+import former Terraform state, move historical resources, migrate Principals or application data,
+reuse former project/network/OAuth/DNS identifiers, query the former project as a normal execution
+dependency, or perform cleanup. Retained M11 roots may be regression-tested only; M14 remains the
+sole future authority for a refreshed former-project audit and any exact approved cleanup.
+
+#### Package-seam checkpoint — 2026-12-01
+
+The current branch has completed the package-seam portion of Slice 4:
+
+- application-owned Platform bundle validation, infrastructure-input projection, and handoff
+  construction reside in `backend/src/ai_finance_assistant/platform_integration/`;
+- GCP project operation, Terraform plan qualification, detachment enforcement, and their CLIs and
+  tests reside in the independently installable `infrastructure/python/` package;
+- the packages do not import one another. They exchange the closed, digest-bound
+  `finance-infrastructure-integration-input.v1` JSON document; a separately versioned exact target
+  readback remains the required return seam for the attachment work;
+- active Make targets and Terraform CI install and test the infrastructure package independently;
+  retained M11 Terraform remains a regression-only gate; and
+- package-boundary tests reject backend imports and former-deployment identifiers or source paths
+  in the infrastructure package.
+
+| Check | Actual result |
+|---|---|
+| `make verify` | passed; backend Ruff/mypy and 539 tests with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build, and independent infrastructure formatting/lint/mypy and 56 tests; Vite retained its non-failing third-party `use no memo` directive warning |
+| `make app-platform-contracts-check` | passed; 21 application handoff tests and 5 independent detachment tests |
+| `make app-platform-infrastructure-check` | passed; infrastructure package format/lint/type/tests (56 passed), all current M12 Terraform roots, the 56-resource credential-free foundation plan with all 12 assertions, and scoped application contract tests |
+| `make infrastructure-check` | passed; retained M11 regression roots and current M12 infrastructure gates remain independently valid |
+| `git diff --check` | passed |
+
+This checkpoint is not Slice 4 completion evidence. It created no workload, target readback,
+handoff request for deployed targets, registration, Candidate route, Principal, or cloud mutation.
+The two workload definitions and their deterministic test-deployment/readback gates are the next
+Slice 4 work.
+
+Slice 4 exits when the package seam and both workload definitions are independently testable, both
+test attachments pass deterministic policy/runtime/readback checks, and the complete request is
+generated only from two passing readbacks. No App Platform registration, active candidate route,
+owner bootstrap, Candidate Qualification, staging Release Qualification, production operation, or
+former-project cleanup occurs.
 
 ### Slice 5 — knowledge and Candidate Source Qualification
 

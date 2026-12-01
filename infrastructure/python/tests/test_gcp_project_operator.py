@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_finance_assistant.deployment import gcp_project_cli
-from ai_finance_assistant.deployment.gcp_project import (
+from finance_assistant_infrastructure import gcp_project_cli
+from finance_assistant_infrastructure.gcp_project import (
     BOOTSTRAP_SERVICES,
     PROJECT_ENVIRONMENT_KEYS,
     CommandResult,
@@ -21,7 +21,7 @@ from ai_finance_assistant.deployment.gcp_project import (
     _provider_failure_message,
     load_project_environment,
 )
-from ai_finance_assistant.deployment.gcp_project_cli import (
+from finance_assistant_infrastructure.gcp_project_cli import (
     DEFAULT_PROJECT_ENVIRONMENT_FILE,
     _confirm,
 )
@@ -31,10 +31,12 @@ PROJECT_NUMBER = "123456789012"
 BILLING_ACCOUNT = "ABCDEF-123456-ABCDEF"
 PARENT_ID = "123456789012"
 ACTIVE_ACCOUNT = "finance-operator@example.com"
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def _environment(**overrides: str) -> dict[str, str]:
+    """Return synthetic operator selections with test-only overrides and no external access."""
+
     values = {
         "FA_GCP_PROJECT_ID": PROJECT_ID,
         "FA_GCP_PROJECT_NUMBER": PROJECT_NUMBER,
@@ -47,6 +49,8 @@ def _environment(**overrides: str) -> dict[str, str]:
 
 
 def _local_project_environment_file(tmp_path: Path) -> Path:
+    """Create an isolated configuration directory and return its not-yet-written file path."""
+
     environment_directory = tmp_path / ".env"
     environment_directory.mkdir()
     return environment_directory / ".gcp.env"
@@ -56,6 +60,8 @@ def _set_project_environment(
     monkeypatch: pytest.MonkeyPatch,
     **overrides: str,
 ) -> None:
+    """Replace allow-listed process values for one test without reading provider state."""
+
     for key in PROJECT_ENVIRONMENT_KEYS:
         monkeypatch.delenv(key, raising=False)
     for key, value in _environment(**overrides).items():
@@ -95,6 +101,8 @@ class FakeGcloudRunner:
         project_create_fails: bool = False,
         billing_link_fails_with_quota: bool = False,
     ) -> None:
+        """Store deterministic provider posture and failure selections without external access."""
+
         self.exists = exists
         self.project_number = project_number
         self.parent = parent
@@ -112,6 +120,8 @@ class FakeGcloudRunner:
         self.calls: list[tuple[str, ...]] = []
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
+        """Return bounded synthetic gcloud output and record the requested argument vector."""
+
         command = tuple(arguments)
         self.calls.append(command)
         if command[:2] == ("projects", "describe"):
@@ -232,6 +242,8 @@ def _configuration(
     require_number: bool = True,
     require_name: bool = True,
 ) -> ProjectConfiguration:
+    """Build one validated synthetic configuration without consulting gcloud defaults."""
+
     return ProjectConfiguration.from_environment(
         environment or _environment(),
         require_number=require_number,
@@ -240,6 +252,8 @@ def _configuration(
 
 
 def test_project_configuration_requires_exact_id_number_billing_and_one_parent() -> None:
+    """Reject missing or ambiguous selections before any provider adapter can run."""
+
     with pytest.raises(ProjectConfigurationError, match="FA_GCP_PROJECT_ID"):
         _configuration(_environment(FA_GCP_PROJECT_ID=""))
     with pytest.raises(ProjectConfigurationError, match="FA_GCP_PROJECT_NUMBER"):
@@ -251,6 +265,8 @@ def test_project_configuration_requires_exact_id_number_billing_and_one_parent()
 
 
 def test_local_project_environment_supplies_unexported_values(tmp_path: Path) -> None:
+    """Load allow-listed local selections without executing file contents or provider calls."""
+
     environment_file = _local_project_environment_file(tmp_path)
     environment_file.write_text(
         "\n".join(
@@ -276,6 +292,8 @@ def test_local_project_environment_supplies_unexported_values(tmp_path: Path) ->
 
 
 def test_explicit_environment_overrides_local_file_including_empty_value(tmp_path: Path) -> None:
+    """Give process selections precedence, including an empty value that clears a choice."""
+
     organization_id = "987654321098"
     environment_file = _local_project_environment_file(tmp_path)
     environment_file.write_text(
@@ -350,10 +368,14 @@ def test_local_project_environment_read_failure_does_not_disclose_path(tmp_path:
 
 
 def test_project_environment_file_defaults_to_repository_root() -> None:
+    """Keep the CLI default bound to the ignored repository-local configuration path."""
+
     assert DEFAULT_PROJECT_ENVIRONMENT_FILE == REPO_ROOT / ".env" / ".gcp.env"
 
 
 def test_read_only_check_requires_matching_project_identity_and_posture() -> None:
+    """Return verified readback only for exact project, parent, billing, and API posture."""
+
     runner = FakeGcloudRunner()
     result = GcpProjectLifecycle(runner).check(_configuration(require_name=False))
 
@@ -366,6 +388,8 @@ def test_read_only_check_requires_matching_project_identity_and_posture() -> Non
 
 
 def test_read_only_check_rejects_project_number_mismatch() -> None:
+    """Refuse assigned-number drift without mutating the synthetic provider posture."""
+
     runner = FakeGcloudRunner(project_number="999999999999")
 
     with pytest.raises(ProjectOperationError, match="project number readback mismatch"):
@@ -373,6 +397,8 @@ def test_read_only_check_rejects_project_number_mismatch() -> None:
 
 
 def test_bootstrap_creates_missing_project_and_returns_provider_number() -> None:
+    """Create, link, enable, and reread a missing synthetic project after approval."""
+
     runner = FakeGcloudRunner(
         exists=False,
         billing_account=None,
@@ -384,6 +410,8 @@ def test_bootstrap_creates_missing_project_and_returns_provider_number() -> None
     previews: list[ProjectBootstrapPreview] = []
 
     def approve(preview: ProjectBootstrapPreview) -> bool:
+        """Record and approve the exact synthetic mutation preview."""
+
         previews.append(preview)
         return True
 
@@ -420,6 +448,8 @@ def test_bootstrap_creates_missing_project_and_returns_provider_number() -> None
 
 
 def test_bootstrap_check_reports_create_readiness_without_mutation() -> None:
+    """Report create readiness using read-only calls while every mutation remains unreachable."""
+
     runner = FakeGcloudRunner(
         exists=False,
         billing_account=None,
@@ -444,6 +474,8 @@ def test_bootstrap_check_reports_create_readiness_without_mutation() -> None:
 
 
 def test_bootstrap_check_reports_repair_or_no_change_for_existing_project() -> None:
+    """Classify incomplete and complete projects without changing their provider state."""
+
     repair_runner = FakeGcloudRunner(
         billing_account=None,
         billing_enabled=False,
@@ -467,6 +499,8 @@ def test_bootstrap_check_reports_repair_or_no_change_for_existing_project() -> N
 
 
 def test_bootstrap_uses_confirmed_create_to_resolve_permission_or_absence_response() -> None:
+    """Use an approved create to resolve Google's intentionally ambiguous absence response."""
+
     runner = FakeGcloudRunner(
         exists=False,
         billing_account=None,
@@ -477,6 +511,8 @@ def test_bootstrap_uses_confirmed_create_to_resolve_permission_or_absence_respon
     previews: list[ProjectBootstrapPreview] = []
 
     def approve(preview: ProjectBootstrapPreview) -> bool:
+        """Record and approve the preview whose project existence was not pre-established."""
+
         previews.append(preview)
         return True
 
@@ -492,6 +528,8 @@ def test_bootstrap_uses_confirmed_create_to_resolve_permission_or_absence_respon
 
 
 def test_unconfirmed_project_collision_stops_before_billing_or_service_mutation() -> None:
+    """Stop after failed creation and never cross into billing or API mutation."""
+
     runner = FakeGcloudRunner(
         exists=False,
         billing_account=None,
@@ -516,6 +554,8 @@ def test_unconfirmed_project_collision_stops_before_billing_or_service_mutation(
 
 
 def test_billing_quota_failure_returns_recovery_guidance() -> None:
+    """Translate known link-quota failure without exposing raw provider output."""
+
     runner = FakeGcloudRunner(
         billing_account=None,
         billing_enabled=False,
@@ -539,6 +579,8 @@ def test_billing_quota_failure_returns_recovery_guidance() -> None:
 
 
 def test_bootstrap_is_unchanged_when_exact_readback_is_already_complete() -> None:
+    """Return unchanged for complete posture without approval or provider mutation."""
+
     runner = FakeGcloudRunner()
     result = GcpProjectLifecycle(runner).bootstrap(
         _configuration(),
@@ -550,6 +592,8 @@ def test_bootstrap_is_unchanged_when_exact_readback_is_already_complete() -> Non
 
 
 def test_bootstrap_refuses_wrong_existing_parent_before_any_mutation() -> None:
+    """Reject parent drift before bootstrap can request or exercise mutation authority."""
+
     runner = FakeGcloudRunner(parent="folders/999999999999")
 
     with pytest.raises(ProjectOperationError, match="different parent"):
@@ -563,6 +607,8 @@ def test_bootstrap_refuses_wrong_existing_parent_before_any_mutation() -> None:
 
 
 def test_bootstrap_refuses_when_operator_declines_mutation() -> None:
+    """Honor denied approval and leave project, billing, and API mutations unreachable."""
+
     runner = FakeGcloudRunner(
         billing_account=None,
         billing_enabled=False,
@@ -576,6 +622,8 @@ def test_bootstrap_refuses_when_operator_declines_mutation() -> None:
 
 
 def test_bootstrap_resolves_organization_and_billing_names_before_approval() -> None:
+    """Resolve selected scope for confirmation without choosing or mutating resources."""
+
     organization_id = "987654321098"
     environment = _environment(
         FA_GCP_FOLDER_ID="",
@@ -591,6 +639,8 @@ def test_bootstrap_resolves_organization_and_billing_names_before_approval() -> 
     previews: list[ProjectBootstrapPreview] = []
 
     def decline(preview: ProjectBootstrapPreview) -> bool:
+        """Capture the resolved synthetic scope and deny mutation authority."""
+
         previews.append(preview)
         return False
 
@@ -612,6 +662,8 @@ def test_bootstrap_resolves_organization_and_billing_names_before_approval() -> 
 
 
 def test_bootstrap_refuses_closed_billing_account_before_approval_or_mutation() -> None:
+    """Reject a closed billing selection before approval or any state transition."""
+
     runner = FakeGcloudRunner(
         exists=False,
         billing_account=None,
@@ -622,6 +674,8 @@ def test_bootstrap_refuses_closed_billing_account_before_approval_or_mutation() 
     approved = False
 
     def approve(_preview: ProjectBootstrapPreview) -> bool:
+        """Record an unexpected approval request without performing external interaction."""
+
         nonlocal approved
         approved = True
         return True
@@ -644,6 +698,8 @@ def test_cli_confirmation_displays_resolved_scope(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Display resolved account and parent while keeping billing identity redacted."""
+
     preview = ProjectBootstrapPreview(
         action="Create",
         authenticated_account=ACTIVE_ACCOUNT,
@@ -674,10 +730,14 @@ def test_cli_requires_local_approval_before_provider_readback(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    """Refuse denied inspection before constructing an adapter or reading gcloud state."""
+
     _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
     prompts: list[str] = []
 
     def decline(prompt: str) -> str:
+        """Capture the sole readback prompt and deny its inspection authority."""
+
         prompts.append(prompt)
         return "no"
 
@@ -733,6 +793,8 @@ def test_cli_readiness_json_excludes_billing_details(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    """Emit bounded readiness JSON without billing identity or provider payloads."""
+
     _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
     runner = FakeGcloudRunner(
         exists=False,
@@ -766,6 +828,8 @@ def test_cli_project_check_json_excludes_billing_details(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    """Emit project posture with only a constant billing-validation marker."""
+
     _set_project_environment(monkeypatch)
     monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", FakeGcloudRunner)
 
@@ -786,6 +850,8 @@ def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    """Require distinct approvals for provider inspection and bounded mutation."""
+
     _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
     runner = FakeGcloudRunner(
         exists=False,
@@ -798,6 +864,8 @@ def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(
     prompts: list[str] = []
 
     def answer(prompt: str) -> str:
+        """Record and approve each synthetic CLI ceremony prompt."""
+
         prompts.append(prompt)
         return next(answers)
 
@@ -826,6 +894,8 @@ def test_cli_reports_actionable_project_id_collision(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    """Return bounded collision guidance without raw provider details after failed creation."""
+
     _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
     runner = FakeGcloudRunner(
         exists=False,
@@ -853,6 +923,8 @@ def test_cli_confirmation_labels_unconfirmed_project_existence(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Label ambiguous project lookup before approval without claiming absence."""
+
     preview = ProjectBootstrapPreview(
         action="Create",
         authenticated_account=ACTIVE_ACCOUNT,
@@ -873,6 +945,8 @@ def test_cli_confirmation_labels_unconfirmed_project_existence(
 
 
 def test_active_infrastructure_contains_no_former_project_identifier() -> None:
+    """Keep active execution free of former project selectors and ownership."""
+
     active_paths = [
         REPO_ROOT / ".env.example",
         REPO_ROOT / ".github/workflows",
@@ -892,6 +966,8 @@ def test_active_infrastructure_contains_no_former_project_identifier() -> None:
 
 
 def test_makefile_exposes_explicit_project_bootstrap_and_check() -> None:
+    """Route all bounded project commands through explicit infrastructure entry points."""
+
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
 
     assert "gcp-project-bootstrap-check:" in makefile

@@ -1,6 +1,6 @@
 # App Platform adoption fixtures
 
-These files are deterministic, credential-free M12 Slice 1 inputs and expected outputs. They test
+These files are deterministic, credential-free M12 inputs and expected outputs. They test
 Finance Assistant's consumption of the App Platform Version 3 integration bundle, construction of
 one complete Application Handoff Request v1, canonical digest rules, and fail-before-mutation
 detachment guard.
@@ -11,10 +11,13 @@ active Registration Generation, accepted detachment, Candidate Qualification, or
 Qualification.
 
 `foundation-plan-input.staging.synthetic.v1.json` supplies deterministic non-secret inputs for the
-Slice 3 credential-free Terraform plan. The resulting plan may contain only Finance-owned state,
+Slice 3 credential-free Terraform plan. Its referenced
+`finance-infrastructure-integration-input.staging.synthetic.v1.json` is the exact digest-bound
+application projection of the synthetic Platform bundle; infrastructure never imports the backend
+or revalidates the external bundle. The resulting plan may contain only Finance-owned state,
 delivery, identity, budget, secret metadata, Cloud SQL PSC, private DNS, migration, and retention
 resources. It is never an apply input and authorizes no cloud or platform operation.
 
-The external App Platform schema digests and Finance-owned detachment schemas are pinned by
+The external App Platform schema digests and Finance-owned infrastructure/detachment schemas are pinned by
 `contracts/deployment/app-platform-compatibility.v1.json`. The Finance-owned adoption and ownership
 boundary is in `contracts/deployment/app-platform-adoption.v1.json`.

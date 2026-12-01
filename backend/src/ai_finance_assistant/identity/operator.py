@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from ai_finance_assistant.deployment.app_platform import consume_platform_integration_bundle
 from ai_finance_assistant.identity.models import PrincipalRole, PrincipalStatus
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.persistence.cli import configured_database
 from ai_finance_assistant.persistence.config import PersistenceOperatorSettings
 from ai_finance_assistant.persistence.database import MigrationError
+from ai_finance_assistant.platform_integration import consume_platform_integration_bundle
 
 _BOOTSTRAP_ROUTE_SUFFIX = "/api/v1/identity/bootstrap-owner"
 

@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from ai_finance_assistant.deployment.gcp_project import (
+from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
     ProjectBootstrapPreview,

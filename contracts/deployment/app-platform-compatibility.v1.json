@@ -18,12 +18,17 @@
     "verified_identity_context_v2": "sha256:76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
   },
   "finance_schemas": {
+    "infrastructure_integration_input_v1": "sha256:f19b2b9e1c4612863610f0025f05d61162ea053c70eb9382ab01b0c1b4f2ae93",
     "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
     "destruction_expectation_v1": "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
   },
   "finance_inputs": [
     "platform-integration-bundle.v3",
     "exact-finance-target-readback"
+  ],
+  "finance_internal_interfaces": [
+    "finance-infrastructure-integration-input.v1",
+    "exact-finance-attachment-readback"
   ],
   "finance_candidate_qualification_inputs": [
     "exact-owner-bootstrap-readback"
@@ -46,6 +51,7 @@
   },
   "fixtures": [
     "backend/data/qualification/deployment/app-platform/platform-integration-bundle.staging.synthetic.v3.json",
+    "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/handoff-selection.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/application-handoff-request.staging.expected.v1.json",
     "backend/data/qualification/deployment/app-platform/detachment-evidence.staging.synthetic.v1.json"

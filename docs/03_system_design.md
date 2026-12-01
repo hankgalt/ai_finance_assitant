@@ -689,6 +689,20 @@ into one Version 2 Registration Generation. Candidate route activation then enab
 browser-authenticated owner-bootstrap ceremony, whose exact Finance readback gates Candidate
 Qualification rather than request construction.
 
+The application/infrastructure seam is document-based. Application-owned bundle validation,
+infrastructure-input projection, exact target-readback consumption, and handoff construction live
+under `backend/src/ai_finance_assistant/platform_integration/`. GCP project operation, Terraform
+qualification, project readback, and detachment execution live in the independently installable
+`infrastructure/python/` package; Slice 4 adds Cloud Run attachment execution and provider readback
+there. The application package emits a closed, digest-bound, non-secret Finance
+infrastructure-input document; infrastructure later emits a closed attachment-readback document.
+Neither package imports the other, and infrastructure never reimplements Platform bundle or
+handoff validation.
+
+The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
+remain historical regression inputs and are never imported, migrated, reconciled, queried as an
+execution dependency, or cleaned by the active package. Former-project work remains gated by M14.
+
 Target destruction fails before Terraform initialization or mutation unless Finance receives
 current detachment evidence bound to the environment, application, generation, integration-bundle
 digest, and both resource references. Missing, active, stale, partial, or mismatched evidence is a
@@ -697,9 +711,11 @@ hard refusal. Finance never reads Platform State as a substitute.
 ### 15.4 Qualification and environment progression
 
 Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
-adapters, policies, identity verification, and lifecycle guards without registering Finance. A
-Finance Candidate deployment then creates both unregistered targets from one exact committed,
-clean, pushed integration-branch revision. Candidate Source Qualification temporarily registers
+adapters, policies, identity verification, and lifecycle guards without registering Finance. Slice
+4 may build and test-deploy the two definitions locally, synthetically, or in an explicitly approved
+disposable smoke environment; that result is never Candidate evidence. Slice 5 first qualifies
+fresh Finance/Tax knowledge, then creates both unregistered targets from one exact committed, clean,
+pushed integration-branch revision. Candidate Source Qualification temporarily registers
 that revision through App Platform staging and exercises real shared-edge identity, routing,
 network, IAM, product, failure, rollback, and restoration behavior. Candidate success is a
 prerequisite for merge but is not release qualification. Any non-`main` revision can produce only

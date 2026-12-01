@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from ai_finance_assistant.deployment.detachment import (
+from finance_assistant_infrastructure.detachment import (
     DestructionExpectation,
     DetachmentRefusal,
     require_current_detachment,

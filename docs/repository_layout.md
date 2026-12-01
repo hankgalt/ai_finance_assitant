@@ -62,11 +62,13 @@ migration plan, and release evidence.
 | `backend/artifacts/observability/` | RunEvent, trace-correlation, and metric evidence |
 | `backend/artifacts/quality/` | Cross-product test, coverage, dependency, and JUnit reports |
 | `backend/artifacts/release/` | Environment, selected-model review, and qualification decision |
+| `backend/src/ai_finance_assistant/platform_integration/` | Application-owned Platform Integration Bundle validation, infrastructure-input projection, exact target-readback consumption, and Application Handoff Request construction |
 | `contracts/api/` | Versioned FastAPI/REST interface manifest |
 | `contracts/frontend/` | React-to-backend consumption manifest |
 | `contracts/inspector/` | Measured Inspector interface manifest |
 | `contracts/fixtures/` | Shared versioned contract fixtures |
 | `frontend/e2e/` | Behavior-named product-experience and capability browser journeys; generated output stays in ignored test-report directories |
+| `infrastructure/python/` | Independently installable Finance project, Terraform qualification, project-readback, and lifecycle-guard execution; designated owner of Slice 4 attachment execution/readback, without backend or former-deployment ownership |
 
 Capability directories may contain internal subdirectories when they improve locality, such as one
 directory per knowledge base. Do not duplicate an artifact across capability and milestone trees;

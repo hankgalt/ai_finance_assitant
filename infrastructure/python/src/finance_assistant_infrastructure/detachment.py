@@ -9,17 +9,45 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, model_validator
-
-from ai_finance_assistant.deployment.app_platform import (
-    ApplicationId,
-    AttachmentId,
-    Digest,
-    ResourceReference,
-    SourceRevision,
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    model_validator,
 )
+
+ApplicationId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$", min_length=3, max_length=63),
+]
+AttachmentId = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$", min_length=1, max_length=63),
+]
+Digest = Annotated[
+    str,
+    StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$", min_length=71, max_length=71),
+]
+SourceRevision = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40),
+]
+ResourceReference = Annotated[
+    str,
+    StringConstraints(
+        pattern=(
+            r"^urn:comfforts:app-platform:gcp:cloud-run:[1-9][0-9]{5,18}:"
+            r"[a-z][a-z0-9-]{1,61}[a-z0-9]:[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+        ),
+        min_length=40,
+        max_length=324,
+    ),
+]
 
 MutationResult = TypeVar("MutationResult")
 MAX_DETACHMENT_VALIDITY = timedelta(minutes=10)

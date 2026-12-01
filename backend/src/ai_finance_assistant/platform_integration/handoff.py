@@ -226,6 +226,41 @@ class PlatformIntegrationBundle(_ClosedModel):
         return self
 
 
+class InfrastructureIdentityInput(_ClosedModel):
+    """Bundle-derived trust and caller facts required by Finance infrastructure."""
+
+    issuer: str = Field(pattern=r"^https://[a-z0-9][a-z0-9./_-]+$", max_length=512)
+    jwks_uri: str = Field(pattern=r"^https://[a-z0-9][a-z0-9./_-]+$", max_length=512)
+    audience: str = Field(min_length=8, max_length=512)
+    edge_caller_reference: str = Field(min_length=50, max_length=320)
+
+
+class InfrastructureAttachmentInput(_ClosedModel):
+    """Bundle-derived target adapter posture required by Finance infrastructure."""
+
+    adapter_kind: Literal["gcp-cloud-run-v1"]
+    ingress_mode: Literal["shared_edge_only"]
+
+
+class FinanceInfrastructureIntegrationInput(_ClosedModel):
+    """Versioned non-secret application projection consumed by infrastructure tooling."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-infrastructure-integration-input"] = (
+        "finance-infrastructure-integration-input"
+    )
+    environment: Literal["staging", "production"]
+    application_id: ApplicationId
+    route_intent: Literal["/finance_assistant"]
+    generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    platform_source_revision: SourceRevision
+    integration_bundle_digest: Digest
+    application_project: ApplicationProject
+    network: PlatformNetwork
+    identity: InfrastructureIdentityInput
+    attachment: InfrastructureAttachmentInput
+
+
 class ForwardingMode(StrEnum):
     PRESERVE = "preserve"
     STRIP_APPLICATION_PREFIX = "strip_application_prefix"
@@ -349,6 +384,45 @@ def consume_platform_integration_bundle(
     return bundle
 
 
+def build_infrastructure_integration_input(
+    bundle: PlatformIntegrationBundle,
+    *,
+    integration_bundle_digest: str,
+) -> FinanceInfrastructureIntegrationInput:
+    """Project a validated Platform bundle into the narrow infrastructure document interface.
+
+    ``bundle`` must already have passed ``consume_platform_integration_bundle`` and the separately
+    supplied digest must still match its canonical content. The returned immutable document
+    contains only application identity, project, network, caller, and assertion-verification facts
+    required by Finance infrastructure. OAuth material, Platform State, registration state, member
+    data, and provider payloads are excluded. Digest mismatch raises before a projection exists;
+    the pure function performs no file, provider, network, Terraform, or platform interaction.
+    """
+
+    if document_digest(bundle) != integration_bundle_digest:
+        raise ValueError("integration bundle digest mismatch")
+    return FinanceInfrastructureIntegrationInput(
+        environment=bundle.environment,
+        application_id=bundle.application_id,
+        route_intent=bundle.route_intent,
+        generation=bundle.generation,
+        platform_source_revision=bundle.platform_source_revision,
+        integration_bundle_digest=integration_bundle_digest,
+        application_project=bundle.application_project,
+        network=bundle.network,
+        identity=InfrastructureIdentityInput(
+            issuer=bundle.endpoints.issuer,
+            jwks_uri=bundle.endpoints.jwks_uri,
+            audience=bundle.identity.audience,
+            edge_caller_reference=bundle.identity.edge_caller_reference,
+        ),
+        attachment=InfrastructureAttachmentInput(
+            adapter_kind=bundle.attachment_contract.adapter_kind,
+            ingress_mode=bundle.attachment_contract.ingress_mode,
+        ),
+    )
+
+
 def canonical_document_bytes(document: BaseModel | Mapping[str, Any]) -> bytes:
     """Serialize one validated handoff document with App Platform canonical JSON rules."""
 
@@ -413,12 +487,11 @@ def build_application_handoff_request(
 ) -> ApplicationHandoffRequest:
     """Build one complete canonical Finance handoff request from exact target readbacks.
 
-    A consumed, active-owner operator readback must already be part of the validated selection.
     Both Finance attachments must be present with their accepted mounts and forwarding modes. Every
     target is matched to the bundle's application, project, region, network, caller, audience,
-    stage, readiness, and non-public posture. Invalid or partial input raises ``ValueError`` before
-    a request exists; the function performs no external interaction and does not emit the owner
-    readback to App Platform.
+    stage, readiness, and non-public posture. Owner bootstrap deliberately remains outside this
+    pre-registration request. Invalid or partial input raises ``ValueError`` before a request
+    exists; the function performs no external interaction.
     """
 
     _reject_prohibited_material(selection.model_dump(mode="json"))
@@ -439,6 +512,8 @@ def build_application_handoff_request(
         _validate_target(bundle, target)
 
     def attachment(target: TargetReadback) -> HandoffAttachment:
+        """Return one request attachment from an already validated provider readback."""
+
         return HandoffAttachment(
             attachment_id=target.attachment_id,
             resource_reference=target.resource_reference,

@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from ai_finance_assistant.deployment.foundation_plan import (
+from finance_assistant_infrastructure.foundation_plan import (
     DEFAULT_INPUT,
     DEFAULT_POLICY,
     DEFAULT_TERRAFORM_ROOT,
@@ -20,10 +20,10 @@ from ai_finance_assistant.deployment.foundation_plan import (
     review_foundation_plan,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-BUNDLE = (
+REPO_ROOT = Path(__file__).resolve().parents[3]
+INTEGRATION_INPUT = (
     REPO_ROOT / "backend/data/qualification/deployment/app-platform/"
-    "platform-integration-bundle.staging.synthetic.v3.json"
+    "finance-infrastructure-integration-input.staging.synthetic.v1.json"
 )
 FOUNDATION_MODULE = REPO_ROOT / "infrastructure/terraform/modules/app_platform_foundation/main.tf"
 MANAGED_STATE_MODULE = REPO_ROOT / "infrastructure/terraform/modules/managed_state_psc/main.tf"
@@ -47,7 +47,7 @@ def _document(path: Path) -> dict[str, object]:
 def _variables() -> dict[str, object]:
     """Return Terraform variables derived through the validated bundle seam."""
 
-    return build_foundation_variables(_document(DEFAULT_INPUT), _document(BUNDLE))
+    return build_foundation_variables(_document(DEFAULT_INPUT), _document(INTEGRATION_INPUT))
 
 
 def _plan_document(*, extra: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -213,7 +213,10 @@ def test_foundation_variables_are_bound_to_the_validated_bundle() -> None:
     assert "edge_caller_reference" not in variables
 
 
-@pytest.mark.parametrize("field", ["project_id", "project_number", "integration_bundle_digest"])
+@pytest.mark.parametrize(
+    "field",
+    ["project_id", "project_number", "infrastructure_integration_input_digest"],
+)
 def test_foundation_variables_reject_bundle_binding_drift(field: str) -> None:
     """A project or digest mismatch fails before any Terraform variable set exists."""
 
@@ -221,7 +224,7 @@ def test_foundation_variables_reject_bundle_binding_drift(field: str) -> None:
     plan_input[field] = "wrong-value"
 
     with pytest.raises(FoundationPlanError):
-        build_foundation_variables(plan_input, _document(BUNDLE))
+        build_foundation_variables(plan_input, _document(INTEGRATION_INPUT))
 
 
 def test_foundation_plan_policy_accepts_only_reviewed_finance_resources() -> None:
@@ -418,7 +421,7 @@ def test_foundation_qualification_replaces_the_historical_remote_plan_job() -> N
     assert "terraform/app-platform-bootstrap" in current_gate
     assert "terraform/environments/app-platform-staging-foundation" in current_gate
     assert "terraform/qualification/app-platform-foundation-plan" in current_gate
-    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
+    assert "finance_assistant_infrastructure.foundation_plan" in current_gate
     assert "terraform/environments/staging &&" not in current_gate
     assert "terraform/environments/staging-edge" not in current_gate
     assert "terraform/environments/staging-workloads" not in current_gate
