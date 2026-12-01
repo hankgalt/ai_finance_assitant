@@ -41,10 +41,10 @@ existing ID, missing create permission, or global collision stops safely. Other 
 failures remain closed. `gcp-project-check` is read-only and additionally requires the
 operator-supplied project number.
 
-Mutation failures preserve a bounded, single-line provider reason in the operator error. Known
-project-ID collisions and project-creation authorization failures are translated into direct
-corrective guidance without requiring access to local `gcloud` logs; full debug output and
-tracebacks are not emitted.
+Mutation failures never reflect raw provider output. Known project-ID collisions,
+project-creation authorization failures, and billing-link quota exhaustion are translated into
+fixed corrective guidance; every unrecognized provider failure collapses to the operation name.
+Billing identifiers, account data, local paths, full debug output, and tracebacks are not emitted.
 
 Cloud Billing may reject an otherwise valid link with a project-link quota failure that is not
 visible in billing-account `describe` output, so the read-only readiness check cannot pre-prove
@@ -89,10 +89,54 @@ one parent choice. The local file is ignored by Git and is never updated automat
 Terraform and deployment scripts still require the validated project ID and number to be exported
 as described above.
 
+## M12 App Platform foundation
+
+M12 Slice 3 is implemented by three new roots:
+
+1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
+2. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
+   GCS backend; and
+3. `qualification/app-platform-foundation-plan/` composes both layers without a backend so CI can
+   plan and review the complete foundation without credentials or cloud state.
+
+The foundation owns only Finance resources: required APIs, immutable Artifact Registry, staging
+Workload Identity Federation, least-privilege service accounts and IAM, alert-only budget, secret
+metadata without payloads, Cloud SQL PostgreSQL, migration/qualification/retention jobs, and the
+ADR-035 database endpoint/private DNS resources. It does not define either Cloud Run attachment
+service, an App Platform registration, Platform State, public DNS/OAuth, or former-project cleanup.
+
+ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
+public IPv4 disabled and allow-lists only the Finance project. Its internal address, forwarding
+rule, private zone, and `A` record live in the Finance project while referencing only the exact
+Shared VPC network and regional subnet in the digest-validated Platform Integration Bundle. Direct
+VPC egress and the Cloud SQL Auth Proxy `--psc` path are selected. No Finance VPC, subnet, peering,
+private-services-access connection, or platform service-connection policy is declared.
+
+Run the compatibility gate with:
+
+```bash
+make app-platform-foundation-check
+```
+
+The command validates the committed synthetic bundle and input, writes variables and a binary plan
+only inside a temporary directory, sets a non-credential placeholder token, runs
+`terraform plan -refresh=false`, policy-reviews the JSON plan, and emits only a secret-free summary.
+It rejects resource-type/count drift, non-Finance projects, unapproved Platform references, public
+database access, a non-PSC database, non-private DNS, or network/subnet drift. It never calls
+`terraform apply`, reads provider state, or retains expanded variables or a binary plan.
+
+Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
+neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed
+credential-free evidence is
+`backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
+VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
+Candidate gates.
+
+## Historical M11 Terraform
+
 The remaining roots and runbooks below record the M11 IAP implementation. Their project inputs are
-now parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle do not satisfy the
-M12 ADR-033 Shared VPC/private-connectivity design. Slice 3 must still produce and validate the new
-Finance-only foundation composition before any Candidate deployment.
+parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle are historical inputs
+and do not implement the M12 ADR-033/ADR-035 foundation.
 
 This capability-owned Terraform implements the M11 staging foundation selected by accepted
 ADR-030. It contains no secret payloads, service-account keys, or committed Terraform state. It

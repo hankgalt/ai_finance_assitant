@@ -43,6 +43,11 @@ locals {
     for identity, username in local.database_usernames :
     identity => replace(username, "@", "%40")
   }
+
+  cloud_sql_proxy_ip_flag = {
+    private = "--private-ip"
+    psc     = "--psc"
+  }[var.cloud_sql_proxy_ip_type]
 }
 
 resource "google_cloud_run_v2_job" "operator" {
@@ -127,7 +132,7 @@ resource "google_cloud_run_v2_job" "operator" {
         image = var.cloud_sql_proxy_image
         args = [
           "--structured-logs",
-          "--private-ip",
+          local.cloud_sql_proxy_ip_flag,
           "--auto-iam-authn",
           "--address=0.0.0.0",
           "--port=5432",
@@ -154,7 +159,7 @@ resource "google_cloud_run_v2_job" "operator" {
       }
 
       vpc_access {
-        egress = "PRIVATE_RANGES_ONLY"
+        egress = var.vpc_egress
 
         network_interfaces {
           network    = var.network_id

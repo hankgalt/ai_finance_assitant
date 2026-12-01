@@ -204,17 +204,15 @@ def test_backend_audience_moves_from_explicit_sentinel_to_generated_edge_id() ->
     assert "gh variable set GCP_IAP_AUDIENCE" in lifecycle
 
 
-def test_private_edge_workflow_is_conditional_keyless_plan_only() -> None:
+def test_historical_private_edge_root_is_static_validated_without_remote_plan() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
 
     assert "Validate staging private-edge root" in workflow
-    assert "Create reviewed staging private-edge plan" in workflow
-    assert "prefix=edge" in workflow
-    assert "TF_VAR_iap_oauth_client_id: ${{ vars.GCP_IAP_OAUTH_CLIENT_ID }}" in workflow
-    assert "TF_VAR_iap_oauth_secret_version: ${{ vars.GCP_IAP_OAUTH_SECRET_VERSION }}" in workflow
-    assert "staging-edge.tfplan.json" in workflow
-    assert "TF_VAR_iap_audience: ${{ vars.GCP_IAP_AUDIENCE }}" in workflow
-    assert "GCP_IAP_AUDIENCE ||" not in workflow
+    assert "Create reviewed staging private-edge plan" not in workflow
+    assert "TF_VAR_iap_oauth_client_id" not in workflow
+    assert "TF_VAR_iap_oauth_secret_version" not in workflow
+    assert "staging-edge.tfplan.json" not in workflow
+    assert "google-github-actions/auth@" not in workflow
     assert "terraform apply" not in workflow
     assert "secrets." not in workflow
     assert "credentials_json" not in workflow

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.4 | Repository work status: [milestone dashboard](plans/README.md) | 2026-11-29
+Version 4.5 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-01
 
 ## 1. Delivery rules
 
@@ -83,7 +83,7 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
-M9.1 + accepted PR-018/ADR-031–ADR-034 authority → M12, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-035 authority → M12, independent of M10
 M12 → M13 → M14
 ~~~
 

@@ -25,6 +25,8 @@ DEFAULT_PROJECT_ENVIRONMENT_FILE = Path(__file__).resolve().parents[4] / ".env" 
 
 
 def _accept(prompt: str) -> bool:
+    """Return true only for an explicit affirmative interactive operator response."""
+
     try:
         answer = input(prompt)
     except (EOFError, KeyboardInterrupt):
@@ -33,6 +35,8 @@ def _accept(prompt: str) -> bool:
 
 
 def _confirm_provider_readback(configuration: ProjectConfiguration) -> bool:
+    """Request approval before gcloud identity or selected-resource readback."""
+
     print("GCP PROJECT READINESS ACCESS", file=sys.stderr)
     print(f"Project ID: {configuration.project_id}", file=sys.stderr)
     print(f"Parent: {configuration.parent.reference}", file=sys.stderr)
@@ -46,6 +50,8 @@ def _confirm_provider_readback(configuration: ProjectConfiguration) -> bool:
 
 
 def _confirm(preview: ProjectBootstrapPreview) -> bool:
+    """Present the provider-resolved mutation scope and request a second approval."""
+
     print("GCP PROJECT BOOTSTRAP", file=sys.stderr)
     print(f"Action: {preview.action}", file=sys.stderr)
     print(f"Authenticated account: {preview.authenticated_account}", file=sys.stderr)

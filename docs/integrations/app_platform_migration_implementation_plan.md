@@ -1,6 +1,6 @@
 # App Platform migration implementation plan
 
-Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-034,
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-035,
 M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
@@ -26,6 +26,8 @@ adopted authority is:
 - `ADR-033` — greenfield Finance Application State;
 - `ADR-034` — operator-armed, browser-authenticated Finance owner bootstrap after candidate route
   activation;
+- `ADR-035` — Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
+  binding to exact Platform Integration Bundle network references;
 - `M12` — new-project staging adoption and qualification;
 - `M13` — separately qualified production activation;
 - `M14` — post-M13 former-project residual audit and separately authorized cleanup; and

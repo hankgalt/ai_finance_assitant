@@ -18,6 +18,7 @@ from ai_finance_assistant.deployment.gcp_project import (
     ProjectConfiguration,
     ProjectConfigurationError,
     ProjectOperationError,
+    _provider_failure_message,
     load_project_environment,
 )
 from ai_finance_assistant.deployment.gcp_project_cli import (
@@ -59,6 +60,18 @@ def _set_project_environment(
         monkeypatch.delenv(key, raising=False)
     for key, value in _environment(**overrides).items():
         monkeypatch.setenv(key, value)
+
+
+def test_unrecognized_provider_failure_does_not_reflect_sensitive_output() -> None:
+    """Unknown provider errors collapse to the safe operation label."""
+
+    result = CommandResult(
+        1,
+        "",
+        "ERROR: billingAccounts/ABCDEF-123456-ABCDEF failed for private@example.com",
+    )
+
+    assert _provider_failure_message("billing link", result) == "billing link failed"
 
 
 class FakeGcloudRunner:

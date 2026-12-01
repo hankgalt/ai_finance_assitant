@@ -91,6 +91,11 @@ does not read or mutate this state.
 
 **Private demonstration release:** A production-oriented release operated only in a controlled local or private environment for the owner and approved viewers. It is not a public multi-user deployment.
 
+**Private Service Connect endpoint:** The Finance-owned regional internal address and forwarding
+rule that map the Finance Cloud SQL service attachment into the exact App Platform Shared VPC
+network and subnet selected by a validated Platform Integration Bundle. It is not an App
+Platform-owned network resource, public database address, VPC peering, or service connection policy.
+
 **Private multi-user deployment:** An internet-routable deployment that requires strong identity, admits only approved Application Principals, and isolates every Principal's resources. It is neither anonymous public access nor a public product launch.
 _Avoid_: Public deployment, public app
 

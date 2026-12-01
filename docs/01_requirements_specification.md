@@ -1,6 +1,6 @@
 # AI Finance Assistant — Product requirements specification
 
-Version 1.12 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-11-29
+Version 1.13 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-12-01
 
 ## 1. Mission and product posture
 
@@ -201,8 +201,8 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 | PR-015 | ADR-010; historical M9 coursework baseline | M9 | MCP protocol/client and completed coursework evidence |
 | PR-016 | ADR-020/022; design §13 | Interface in M2; provider-independent implementation in M10 | cash-flow import, reconciliation, lifecycle, and summary suites |
 | PR-017 | ADR-019/029/030; design §12/14 | M11, independent of M10 | EVAL-13/18–20 plus identity, private-deployment MVP, and deferred hardening suites |
-| PR-018 | ADR-031/032/033/034; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
-| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033/034; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
+| PR-018 | ADR-031/032/033/034/035; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
+| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033/034/035; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
 
 ## 12. Resolved conflicts and open decisions
 
@@ -218,10 +218,13 @@ Resolved architectural conflicts:
   Entitlement, provider right, or resource grant.
 - App Platform adoption is greenfield Finance Application State; former Principals, product data,
   IAP edge resources, DNS, and Terraform ownership are not migration inputs.
+- App Platform staging database connectivity uses a Finance-owned manual Private Service Connect
+  endpoint and private DNS zone bound to the exact validated Shared VPC references; Finance does
+  not create a second VPC, peering topology, public database address, or platform connection policy.
 
 Open decisions that require implementation research or owner approval:
 
-- M12 destination project and billing inputs, private-connectivity validation, fresh Qdrant
+- M12 destination project and billing inputs, fresh Qdrant
   destination, exact platform contract and qualification digests, minimum predecessor retention,
   and least-data detachment evidence;
 - later Finance Principal admission, broader live-provider entitlements, authenticated public-member

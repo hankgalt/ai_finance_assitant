@@ -7,10 +7,12 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 2 are complete on the protected integration branch; Slice
-3 is current. External mutations have not started. M12 exits only after Accepted Source
-qualification evidence is accepted on Finance `main`.**
+3 implementation and Compatibility Qualification are complete on its feature branch and await
+integration review. Slice 4 is next after that merge. No Terraform apply, Cloud Run attachment,
+App Platform registration, DNS/OAuth operation, or former-project cleanup is established by Slice
+3. M12 exits only after Accepted Source qualification evidence is accepted on Finance `main`.**
 
-Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034; EVAL-21
+Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034, ADR-035; EVAL-21
 
 ## Outcome
 
@@ -61,8 +63,9 @@ bootstrap:
    multi-attachment fixture qualification must be readable and pinned;
 2. the owner must confirm the provider-assigned destination project number and select the region,
    budget, and remaining foundation inputs;
-3. a credential-free Terraform prototype must validate the selected Cloud SQL private-connectivity
-   topology; Private Service Connect is preferred but not pre-approved by file presence;
+3. the exact destination project and live Platform Shared VPC permissions must pass readback for
+   the ADR-035 topology before an apply or Candidate deployment; Slice 3 credential-free evidence
+   selects the design but does not assert those external prerequisites;
 4. the owner must select the fresh Qdrant destination and approve the catalogue summary;
 5. Finance and App Platform must agree on the least-data detachment evidence accepted by Finance
    destructive guards and the whole-generation rollback/restoration entry point; and
@@ -289,7 +292,8 @@ decisions.
 
 Branch: `feat/platform-project-foundation`
 
-Current delivery state: **current — project boundary implementation in progress**.
+Current delivery state: **implementation and Compatibility Qualification complete on
+`feat/platform-project-foundation`; protected-integration merge pending**.
 
 Implement project-parameterized bootstrap/state/WIF/registry/identity/budget/secret/Cloud SQL/
 migration/retention modules and the selected private-connectivity topology. Reviewed plans must
@@ -337,10 +341,62 @@ attachment, or registration. Because Google assigns the number only after creati
 bootstrap may omit `FA_GCP_PROJECT_NUMBER`; its returned number must then be recorded in
 `.env/.gcp.env` or exported and pass `gcp-project-check` before any later infrastructure action.
 
-This partial Slice 3 result is not the Slice exit. The credential-free private-connectivity
-prototype, topology selection, App Platform bundle network binding, new foundation composition,
-policy-plan proof, and remaining owner decisions are still required. The inherited M11 private VPC
-and IAP roots are historical implementation inputs and cannot qualify as the ADR-033 foundation.
+ADR-035 selects a Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
+zone cross-project bound to the exact Shared VPC network/subnet references in a digest-validated
+Platform Integration Bundle. The Cloud SQL instance has no public IPv4 and allow-lists only the
+Finance project. Finance declares no VPC, subnet, peering, private-services-access connection,
+service connection policy, public DNS record, or platform resource. Direct VPC egress and the Cloud
+SQL Auth Proxy PSC path are explicit. A later apply requires the live service-project association
+and least-privilege subnet/DNS-binding grants; Slice 3 does not claim those prerequisites exist.
+
+The delivered roots and interfaces are:
+
+- `app-platform-bootstrap/`, containing only the protected staging Terraform-state bucket;
+- `environments/app-platform-staging-foundation/`, composing the Finance-owned API enablement,
+  immutable registry, staging WIF, service identities and IAM, budget, secret metadata, Cloud SQL,
+  PSC/private DNS, and migration/qualification/retention jobs behind isolated foundation state;
+- `qualification/app-platform-foundation-plan/`, composing state plus foundation without a backend
+  for refresh-disabled credential-free plan qualification;
+- `contracts/deployment/app-platform-foundation.v1.json`, pinning the exact 56-resource type/count
+  allow-list, selected topology, exclusions, and negative claims;
+- a validated bundle-to-Terraform adapter and `make app-platform-foundation-check`, which use only
+  temporary expanded variables/provider data and retain a secret-free review summary; and
+- CI/static tests that reject non-Finance projects, arbitrary Platform references, later-slice
+  Cloud Run services, destructive actions, public Cloud SQL, topology drift, and resource drift.
+
+Running `make gcp-project-bootstrap-check`, `make gcp-project-bootstrap`, or
+`make gcp-project-check` during Slice 3 testing is permitted under its explicit prompts and bounded
+authority. None is required to satisfy the Slice 3 exit; a real project, Terraform apply, and live
+provider readback are intentionally not evidence for this credential-free gate.
+
+Slice 3 exits when the Finance-owned foundation is reproducible, its reviewed credential-free plan
+contains only Finance resources, and the private-connectivity topology is selected and structurally
+validated. At exit, no Terraform apply is required; no Cloud Run attachment is deployed; no App
+Platform registration exists; no DNS or OAuth operation occurs; and no former-project
+cleanup occurs. The inherited M11 private VPC and IAP roots remain historical implementation inputs
+and cannot qualify as the ADR-033/ADR-035 foundation.
+
+Slice 3 delivery evidence recorded on 2026-12-01:
+
+| Command or check | Actual result |
+|---|---|
+| `terraform fmt -check -recursive infrastructure/terraform` | passed |
+| `terraform init -backend=false -input=false && terraform validate` in `app-platform-bootstrap/`, `environments/app-platform-staging-foundation/`, and `qualification/app-platform-foundation-plan/` | passed for all three roots with Terraform 1.17-compatible configuration and pinned Google provider 8.9.0 |
+| `.venv/bin/python -m ai_finance_assistant.deployment.foundation_plan` from `backend/` | passed; reviewed 56 create-only Finance resources with manual PSC, private DNS, exact bundle references, reviewed IAM roles, protected state/registry posture, and all 11 policy assertions |
+| `.venv/bin/ruff format --check src tests` and `.venv/bin/ruff check src tests` from `backend/` | passed; 185 Python files formatted and no lint findings |
+| `.venv/bin/mypy src` from `backend/` | passed; 123 source files checked |
+| `.venv/bin/pytest -q` from `backend/` | 587 passed, 10 skipped, 4 deselected |
+| `.venv/bin/pytest -q tests/test_app_platform_foundation.py` from `backend/` | 13 passed |
+| `make infrastructure-check` | passed; all eight historical/new Terraform roots validated, the 56-resource credential-free plan passed policy review, and 103 infrastructure/deployment tests passed |
+
+The retained compatibility record is
+`backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. It contains
+synthetic non-secret inputs and plan-policy results only. It is not project/bootstrap readback,
+cloud permission, quota, apply, live connectivity, attachment, registration, Candidate, or Accepted
+Source evidence. No credential, expanded variable file, binary plan, provider state, secret payload,
+billing identifier, Platform Identity assertion, or user data is retained. Live cross-project IAM,
+Qdrant selection/release, exact destination values, detachment mapping, and remaining Candidate
+inputs stay gated before the applicable external operation; they do not reopen the Slice 3 design.
 
 ### Slice 4 — two Finance-owned attachments
 

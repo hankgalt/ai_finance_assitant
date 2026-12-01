@@ -189,13 +189,18 @@ class CommandResult:
 class CommandRunner(Protocol):
     """Minimal subprocess seam used by the project lifecycle."""
 
-    def run(self, arguments: Sequence[str]) -> CommandResult: ...
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        """Execute one allow-listed provider command and return captured output."""
+
+        ...
 
 
 class GcloudCommandRunner:
     """Run bounded gcloud commands without reading or changing its project default."""
 
     def __init__(self, executable: str = "gcloud") -> None:
+        """Select the gcloud executable without invoking it or reading configuration."""
+
         self._executable = executable
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
@@ -263,6 +268,8 @@ class ProjectBootstrapReadiness:
 
 
 def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
+    """Decode one successful provider result as a JSON object with bounded errors."""
+
     if result.returncode != 0:
         raise ProjectOperationError(f"{operation} failed")
     try:
@@ -275,6 +282,8 @@ def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
 
 
 def _json_array(result: CommandResult, operation: str) -> list[object]:
+    """Decode one successful provider result as a JSON array with bounded errors."""
+
     if result.returncode != 0:
         raise ProjectOperationError(f"{operation} failed")
     try:
@@ -287,6 +296,14 @@ def _json_array(result: CommandResult, operation: str) -> list[object]:
 
 
 def _provider_failure_message(operation: str, result: CommandResult) -> str:
+    """Translate recognized provider failures without reflecting provider output.
+
+    The operation label and captured command result are local adapter inputs. Only fixed corrective
+    messages for explicitly recognized conditions may be returned; all other failures collapse to
+    a generic operation label so billing identifiers, account data, paths, and provider internals
+    cannot enter operator output or logs.
+    """
+
     normalized = result.stderr.upper()
     if operation == "billing link" and (
         "GOOGLE.RPC.QUOTAFAILURE" in normalized and "CLOUD BILLING QUOTA EXCEEDED" in normalized
@@ -314,17 +331,12 @@ def _provider_failure_message(operation: str, result: CommandResult) -> str:
             "a project under the selected parent"
         )
 
-    for source_line in reversed(result.stderr.splitlines()):
-        line = " ".join(source_line.split())
-        if not line.startswith("ERROR:"):
-            continue
-        detail = re.sub(r"^ERROR:\s+\([^)]*\)\s*", "", line).strip()
-        if detail:
-            return f"{operation} failed: {detail[:500]}"
     return f"{operation} failed"
 
 
 def _parent_reference(value: object) -> str | None:
+    """Normalize supported Resource Manager parent representations or return ``None``."""
+
     if isinstance(value, str) and re.fullmatch(r"(?:folders|organizations)/[1-9][0-9]*", value):
         return value
     if isinstance(value, dict):
@@ -336,6 +348,8 @@ def _parent_reference(value: object) -> str | None:
 
 
 def _service_name(value: object) -> str | None:
+    """Extract one enabled Google API service name from supported gcloud JSON shapes."""
+
     if not isinstance(value, dict):
         return None
     candidates: list[object] = [value.get("name")]
@@ -356,15 +370,21 @@ class GcpProjectLifecycle:
     """Create or verify the Finance project while keeping Terraform ownership separate."""
 
     def __init__(self, runner: CommandRunner) -> None:
+        """Inject the bounded provider adapter without performing provider access."""
+
         self._runner = runner
 
     def _run(self, arguments: Sequence[str], operation: str) -> CommandResult:
+        """Execute one provider mutation and convert any failure to safe operator detail."""
+
         result = self._runner.run(arguments)
         if result.returncode != 0:
             raise ProjectOperationError(_provider_failure_message(operation, result))
         return result
 
     def _read_project_document(self, project_id: str) -> dict[str, object] | None:
+        """Read an exact project or distinguish confirmed absence from ambiguous access denial."""
+
         result = self._runner.run(["projects", "describe", project_id, "--format=json"])
         if result.returncode == 0:
             return _json_object(result, "project readback")
@@ -382,6 +402,8 @@ class GcpProjectLifecycle:
         raise ProjectOperationError("project readback failed; absence was not established")
 
     def _read_authenticated_account(self) -> str:
+        """Return the sole active gcloud account selected for the approved inspection."""
+
         accounts = _json_array(
             self._runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"]),
             "active gcloud account readback",
@@ -402,6 +424,8 @@ class GcpProjectLifecycle:
         return active_accounts[0]
 
     def _read_parent(self, parent: ProjectParent) -> tuple[str, str]:
+        """Validate and return the selected parent's display name and active state."""
+
         if parent.kind == "folders":
             arguments = [
                 "resource-manager",
@@ -428,6 +452,8 @@ class GcpProjectLifecycle:
         return display_name.strip(), state
 
     def _read_billing_account(self, billing_account_id: str) -> tuple[str, bool]:
+        """Validate the exact selected billing account and return non-secret display posture."""
+
         reference = f"billingAccounts/{billing_account_id}"
         document = _json_object(
             self._runner.run(
@@ -510,6 +536,8 @@ class GcpProjectLifecycle:
         *,
         require_services: bool,
     ) -> None:
+        """Require exact project, parent, billing, number, and optional service identity."""
+
         if readback.project_id != configuration.project_id:
             raise ProjectOperationError("project ID readback mismatch")
         if (

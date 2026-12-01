@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.26 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-11-29
+Version 1.27 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-01
 
 ## 1. Architecture principles
 
@@ -627,6 +627,15 @@ deployment, rollback, and destruction. App Platform owns the Shared VPC host and
 connection, shared OAuth and Platform Sessions, Platform Member admission, shared edge and
 DNS/TLS, assertion signing and JWKS, target validation, routing metadata, Registration
 Generations, and Platform State. Neither side imports or mutates the other's state.
+
+ADR-035 selects a Finance-owned manual Private Service Connect endpoint for Cloud SQL. Finance
+creates its internal address, forwarding rule, private DNS zone, and `A` record in the application
+project, using only the exact network and regional subnet from the validated Platform Integration
+Bundle. Cloud SQL has no public IPv4; clients use direct VPC egress and the Cloud SQL Auth Proxy
+PSC path. Finance creates no VPC, subnet, peering, private-services-access connection, service
+connection policy, or public DNS record. The eventual apply requires App Platform's live Shared VPC
+service-project and least-privilege subnet/DNS-binding grants; the credential-free plan does not
+claim those external prerequisites are already operational.
 
 One complete desired attachment set contains:
 

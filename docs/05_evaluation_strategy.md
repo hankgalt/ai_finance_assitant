@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.3 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-11-29
+Version 2.4 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-01
 
 ## 1. Evaluation principles
 
@@ -134,7 +134,7 @@ completed main-revision result; they do not run or inherit Release Qualification
 
 The gate contains these required groups:
 
-1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-034, exact selected Finance and App
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-035, exact selected Finance and App
    Platform revisions, Version 3 schema digests, integration bundle, request, and Version 2
    generation projection are mutually consistent and secret-free.
 2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
@@ -150,8 +150,8 @@ The gate contains these required groups:
    are denied.
 4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
    VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
-   database path, service identities, and readiness match the reviewed plans and readback; direct
-   origin remains denied.
+   ADR-035 manual PSC database endpoint/private DNS path, service identities, and readiness match
+   the reviewed plans and readback; direct origin remains denied.
 5. **EVAL-21-05 — Product parity:** browser navigation, REST, SSE, uploads, Assistant, Portfolio,
    Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
    the registered base path without weakening existing product gates.

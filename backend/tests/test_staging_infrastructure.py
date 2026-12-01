@@ -1247,7 +1247,8 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert '"--qualification-id"' in jobs
     assert '"staging-cloud-sql-v1"' in jobs
     assert 'depends_on = ["cloud-sql-proxy"]' in jobs
-    assert 'egress = "PRIVATE_RANGES_ONLY"' in jobs
+    assert "egress = var.vpc_egress" in jobs
+    assert 'default     = "PRIVATE_RANGES_ONLY"' in variables
     assert "network    = var.network_id" in jobs
     assert "subnetwork = var.subnetwork_id" in jobs
     assert re.search(r'name\s*=\s*"AIFA_STORAGE_BACKEND"', jobs)
@@ -1275,11 +1276,9 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert re.search(r"backend_image\s*=\s*var\.backend_image", staging)
     assert 'strcontains(var.backend_image, "@sha256:")' in staging_variables
     assert artifact_registry_prefix in staging_variables
-    assert "TF_VAR_backend_image: ${{ vars.GCP_BACKEND_IMAGE }}" in workflow
-    assert "TF_VAR_frontend_image: ${{ vars.GCP_FRONTEND_IMAGE }}" in workflow
-    assert "TF_VAR_qdrant_secret_version: ${{ vars.GCP_QDRANT_SECRET_VERSION }}" in workflow
     assert "cloud_sql_proxy_image    = var.cloud_sql_proxy_image" in staging
-    assert "TF_VAR_cloud_sql_proxy_image: ${{ vars.FA_CLOUD_SQL_PROXY_IMAGE }}" in workflow
+    assert "Compile and review credential-free App Platform foundation plan" in workflow
+    assert "TF_VAR_backend_image" not in workflow
     assert "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" not in staging
 
 
@@ -1390,22 +1389,19 @@ def test_cloud_sql_recovery_wizard_removes_elevation_and_temporary_instances() -
     assert "password=" not in wizard.lower()
 
 
-def test_terraform_workflow_is_manual_keyless_and_staging_only_for_apply() -> None:
+def test_terraform_workflow_is_credential_free_and_contains_no_remote_plan_or_apply() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
 
     assert "pull_request:" in workflow
     assert "workflow_dispatch:" in workflow
-    assert "id-token: write" in workflow
-    assert "google-github-actions/auth@" in workflow
-    assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER" in workflow
-    assert "vars.GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-    assert "terraform plan" in workflow
     assert "Validate staging workload root" in workflow
     assert "Validate staging private-edge root" in workflow
-    assert "Create reviewed staging workload plan" in workflow
-    assert "Create reviewed staging private-edge plan" in workflow
-    assert "staging-workloads.tfplan.json" in workflow
-    assert "staging-edge.tfplan.json" in workflow
+    assert "Validate App Platform staging foundation root" in workflow
+    assert "Compile and review credential-free App Platform foundation plan" in workflow
+    assert "ai_finance_assistant.deployment.foundation_plan" in workflow
+    assert "id-token: write" not in workflow
+    assert "google-github-actions/auth@" not in workflow
+    assert "staging-plan:" not in workflow
     assert "terraform apply" not in workflow
     assert "credentials_json" not in workflow
     assert "secrets." not in workflow

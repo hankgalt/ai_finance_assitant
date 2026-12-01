@@ -16,7 +16,7 @@ INTEGRATION_BUNDLE_DIGEST ?=
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-check container-build \
 	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
-	app-platform-contracts-check \
+	app-platform-contracts-check app-platform-foundation-check \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
 	live-providers-staging-up live-providers-staging-down
@@ -185,7 +185,11 @@ infrastructure-check:
 	cd infrastructure/terraform/environments/staging && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-workloads && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
-	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py tests/test_delivery_workflows.py
+	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate
+	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
+	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py tests/test_delivery_workflows.py tests/test_app_platform_foundation.py
 
 ## Build the local non-root backend and frontend container images.
 container-build:
@@ -237,6 +241,10 @@ delivery-check:
 ## Verify credential-free App Platform handoff and destruction guards.
 app-platform-contracts-check:
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py
+
+## Compile and policy-review the credential-free Finance-owned App Platform foundation plan.
+app-platform-foundation-check:
+	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
 
 
 
