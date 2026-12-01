@@ -306,8 +306,10 @@ credential-free foundation prerequisites:
   requires explicit project ID/name, billing-account ID, and exactly one organization/folder ID;
   missing process values may come from strict, Git-ignored `.env/.gcp.env`, while
   explicitly exported values—including empty values—take precedence;
-  before approval it uses the active authenticated `gcloud` account to resolve and display the
-  exact selected resources' names and active/open status without inferring any selection. When
+  before approval it uses the active authenticated `gcloud` account to resolve and validate the
+  exact selected resources without inferring any selection. Billing identifiers, display names,
+  and provider state are redacted from prompts and JSON; only a constant validation marker is
+  emitted. When
   Google conflates an inaccessible project ID with an unused ID, the confirmation labels existence
   unconfirmed and project creation must succeed before any billing or API mutation. A collision,
   authorization rejection, or other provider failure returns bounded operator-facing corrective

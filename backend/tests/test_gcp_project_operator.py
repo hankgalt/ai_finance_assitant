@@ -627,7 +627,7 @@ def test_cli_confirmation_displays_resolved_scope(
     assert f"Project ID: {PROJECT_ID}" in stderr
     assert "Project name: Finance Assistant Staging" in stderr
     assert f"Parent: folders/{PARENT_ID} (Finance Applications; ACTIVE)" in stderr
-    assert "Billing account: [redacted] (open)" in stderr
+    assert "Billing account: [redacted and provider-validated]" in stderr
     assert BILLING_ACCOUNT not in stderr
     assert "Finance Billing" not in stderr
 
@@ -659,8 +659,63 @@ def test_cli_requires_local_approval_before_provider_readback(
     assert prompts == ["Proceed with read-only gcloud inspection? [y/N] "]
     stderr = capsys.readouterr().err
     assert "GCP PROJECT READINESS ACCESS" in stderr
+    assert "Billing account: [configured; details redacted]" in stderr
+    assert BILLING_ACCOUNT not in stderr
     assert "No cloud mutation is authorized by this prompt" in stderr
     assert "gcloud readiness inspection was not approved" in stderr
+
+
+def test_cli_readiness_json_excludes_billing_details(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+
+    exit_code = gcp_project_cli.main(
+        ["bootstrap-check", "--environment-file", str(tmp_path / "missing.env")]
+    )
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert BILLING_ACCOUNT not in captured.out
+    assert BILLING_ACCOUNT not in captured.err
+    assert "Finance Billing" not in captured.out
+    assert "Finance Billing" not in captured.err
+    document = json.loads(captured.out)
+    assert document["selected_billing_account_validated"] is True
+    assert "billing_account_reference" not in document
+    assert "billing_account_display_name" not in document
+    assert "billing_account_open" not in document
+
+
+def test_cli_project_check_json_excludes_billing_details(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _set_project_environment(monkeypatch)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", FakeGcloudRunner)
+
+    exit_code = gcp_project_cli.main(["check", "--environment-file", str(tmp_path / "missing.env")])
+
+    assert exit_code == 0
+    captured = capsys.readouterr()
+    assert BILLING_ACCOUNT not in captured.out
+    assert BILLING_ACCOUNT not in captured.err
+    document = json.loads(captured.out)
+    assert document["billing_account_validated"] is True
+    assert "billing_account" not in document
+    assert "billing_enabled" not in document
 
 
 def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(

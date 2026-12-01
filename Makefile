@@ -120,6 +120,8 @@ response-cache-calibrate:
 response-cache-benchmark:
 	cd backend && AIFA_ENV_FILE=.test.env uv run python -m ai_finance_assistant.response_cache.benchmark --samples 20 --model-delay-ms 10
 
+
+
 ## Observability development and management tasks.
 
 ## Start the optional loopback OpenTelemetry Collector debug sink.
@@ -146,17 +148,6 @@ mcp-stdio:
 
 ## Managed-state development and management tasks.
 
-## Verify readiness for GCP project bootstrap without mutating cloud resources.
-gcp-project-bootstrap-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap-check
-
-## Create or repair only the operator-selected Finance GCP project boundary.
-gcp-project-bootstrap:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap
-
-## Read back and verify the exact operator-selected Finance GCP project.
-gcp-project-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli check
 
 ## Apply the configured application and checkpoint database migrations.
 managed-state-migrate:
@@ -219,7 +210,19 @@ rotate-qdrant-runtime-key-staging:
 
 
 
-## App Platform development and management tasks.
+## Project and App Platform development and management tasks.
+
+## Verify readiness for GCP project bootstrap without mutating cloud resources.
+gcp-project-bootstrap-check:
+	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap-check
+
+## Create or repair only the operator-selected Finance GCP project boundary.
+gcp-project-bootstrap:
+	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap
+
+## Read back and verify the exact operator-selected Finance GCP project.
+gcp-project-check:
+	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli check
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:

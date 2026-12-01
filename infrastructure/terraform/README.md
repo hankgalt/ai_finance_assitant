@@ -61,22 +61,25 @@ global ID availability or `resourcemanager.projects.create` permission without a
 confirmed create. The actual bootstrap repeats this same readiness path immediately before asking
 for approval.
 
-Both helper commands first show the locally selected project, parent, and billing-account IDs and
-require approval before invoking any `gcloud` read. That first prompt authorizes only read-only
-inspection of the active CLI identity and exact selected resources. If bootstrap would create or
-repair anything, it then shows the resolved active account, parent name/state, billing-account
-name/state, and action in a separate mutation prompt. Declining either prompt exits before the
-corresponding provider access; a complete no-op rerun has no mutation prompt.
+Both helper commands first show the locally selected project and parent, confirm that a billing
+account was configured while redacting its details, and require approval before invoking any
+`gcloud` read. That first prompt authorizes only read-only inspection of the active CLI identity and
+exact selected resources. If bootstrap would create or repair anything, it then shows the resolved
+active account, parent name/state, a constant marker that the selected billing account passed
+provider validation, and the action in a separate mutation prompt. Readiness and final JSON output
+similarly expose only a billing-validation boolean, never the billing identifier, display name, or
+provider state. Declining either prompt exits before the corresponding provider access; a complete
+no-op rerun has no mutation prompt.
 
 The four creation choices above are explicit operator inputs: project ID, project display name,
 billing-account ID, and exactly one organization/folder ID. No organization display-name variable
 is required, and `FA_GCP_PROJECT_NUMBER` does not exist until Google assigns it. Before asking for
 approval, the helper uses the active authenticated `gcloud` account to resolve and display that
-account, the selected parent resource and display name, and the selected billing account's display
-name and open status. This is confirmation-only discovery: the helper never chooses from the
-account's accessible organizations, folders, or billing accounts and never substitutes the active
-`gcloud` project. Unreadable, mismatched, inactive, or closed selections fail before confirmation
-or mutation.
+account and the selected parent resource and display name. The helper validates the selected billing
+account with the provider but redacts its identifier, display name, and state from terminal and JSON
+output. This is confirmation-only discovery: the helper never chooses from the account's accessible
+organizations, folders, or billing accounts and never substitutes the active `gcloud` project.
+Unreadable, mismatched, inactive, or closed selections fail before confirmation or mutation.
 
 Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
 only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and

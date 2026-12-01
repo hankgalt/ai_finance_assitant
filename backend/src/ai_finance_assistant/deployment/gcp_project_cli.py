@@ -7,15 +7,16 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from dataclasses import asdict
 from pathlib import Path
 
 from ai_finance_assistant.deployment.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
     ProjectBootstrapPreview,
+    ProjectBootstrapReadiness,
     ProjectConfiguration,
     ProjectConfigurationError,
+    ProjectLifecycleResult,
     ProjectOperationError,
     load_project_environment,
 )
@@ -35,10 +36,7 @@ def _confirm_provider_readback(configuration: ProjectConfiguration) -> bool:
     print("GCP PROJECT READINESS ACCESS", file=sys.stderr)
     print(f"Project ID: {configuration.project_id}", file=sys.stderr)
     print(f"Parent: {configuration.parent.reference}", file=sys.stderr)
-    print(
-        f"Billing account: billingAccounts/{configuration.billing_account_id}",
-        file=sys.stderr,
-    )
+    print("Billing account: [configured; details redacted]", file=sys.stderr)
     print(
         "Finance will now use gcloud for read-only inspection of the active CLI identity and "
         "these exact resources. No cloud mutation is authorized by this prompt.",
@@ -64,17 +62,50 @@ def _confirm(preview: ProjectBootstrapPreview) -> bool:
         f"({preview.parent_display_name}; {preview.parent_state})",
         file=sys.stderr,
     )
-    billing_state = "open" if preview.billing_account_open else "closed"
-    print(
-        f"Billing account: [redacted] ({billing_state})",
-        file=sys.stderr,
-    )
+    print("Billing account: [redacted and provider-validated]", file=sys.stderr)
     print(
         "This creates or repairs only the project, billing link, and minimum bootstrap APIs. "
         "It creates no Terraform state, workload, network connection, route, or registration.",
         file=sys.stderr,
     )
     return _accept(f"Proceed with project {preview.action.lower()}? [y/N] ")
+
+
+def _readiness_document(readiness: ProjectBootstrapReadiness) -> dict[str, object]:
+    """Serialize readiness without exposing provider-derived billing details."""
+
+    preview = readiness.preview
+    document: dict[str, object] = {
+        "outcome": readiness.outcome,
+        "complete": readiness.complete,
+        "action": preview.action,
+        "authenticated_account": preview.authenticated_account,
+        "project_id": preview.project_id,
+        "project_name": preview.project_name,
+        "parent_reference": preview.parent_reference,
+        "parent_display_name": preview.parent_display_name,
+        "parent_state": preview.parent_state,
+        "project_existence_unconfirmed": preview.project_existence_unconfirmed,
+        "selected_billing_account_validated": True,
+    }
+    if readiness.readback is not None:
+        document["project_number"] = readiness.readback.project_number
+    return document
+
+
+def _lifecycle_document(result: ProjectLifecycleResult) -> dict[str, object]:
+    """Serialize a successful lifecycle result using a safe billing marker."""
+
+    readback = result.readback
+    return {
+        "outcome": result.outcome,
+        "project_id": readback.project_id,
+        "project_number": readback.project_number,
+        "lifecycle_state": readback.lifecycle_state,
+        "parent": readback.parent,
+        "billing_account_validated": True,
+        "enabled_services": sorted(readback.enabled_services),
+    }
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -103,14 +134,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         lifecycle = GcpProjectLifecycle(GcloudCommandRunner())
         if selected.operation == "bootstrap-check":
             readiness = lifecycle.bootstrap_check(configuration)
-            document = {
-                "outcome": readiness.outcome,
-                "complete": readiness.complete,
-                **asdict(readiness.preview),
-            }
-            if readiness.readback is not None:
-                document["project_number"] = readiness.readback.project_number
-            print(json.dumps(document, indent=2, sort_keys=True))
+            print(json.dumps(_readiness_document(readiness), indent=2, sort_keys=True))
             return 0
         if selected.operation == "bootstrap":
             result = lifecycle.bootstrap(configuration, confirm=_confirm)
@@ -120,12 +144,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print(f"Finance project operation refused: {error}", file=sys.stderr)
         return 2
 
-    document = {
-        "outcome": result.outcome,
-        **asdict(result.readback),
-    }
-    document["enabled_services"] = sorted(result.readback.enabled_services)
-    print(json.dumps(document, indent=2, sort_keys=True))
+    print(json.dumps(_lifecycle_document(result), indent=2, sort_keys=True))
     if selected.operation == "bootstrap" and configuration.project_number is None:
         print(
             f"export FA_GCP_PROJECT_NUMBER={result.readback.project_number}",
