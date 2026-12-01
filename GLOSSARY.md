@@ -27,6 +27,11 @@ infrastructure tooling. It contains only the application project, network, calle
 and target-adapter facts required for Finance infrastructure; it is not the Platform bundle,
 Platform State, registration authority, or a cloud-mutation approval.
 
+**Finance Attachment Readback:** The Finance-normalized, non-secret proof emitted only after both
+`api` and `web` Cloud Run targets pass exact ownership, revision, image, identity, network, ingress,
+caller, and readiness validation. It is an input to handoff construction, not Platform State or a
+registration decision.
+
 **Application State:** Finance-owned infrastructure state, runtime configuration, secrets, and
 product data used to operate Finance Assistant. It excludes App Platform's shared resources and
 registration records.
@@ -47,6 +52,17 @@ The branch targeted by a pull request does not change this classification.
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
 Candidate.
+
+**Deployment Intent:** An immutable, operator-approved Finance record binding one exact clean,
+pushed source revision, Finance project, target environment, Candidate or Release qualification
+kind, derived workload label, runtime profile, and monotonic attachment revision. Later plan,
+apply, readback, handoff, and qualification records refer to its digest; they never update it.
+
+**Operator Record:** One immutable private document in a Finance deployment transaction. Operator
+records establish approved intent and execution history, while Terraform/provider readback remains
+authoritative for current cloud state and committed least-data evidence remains authoritative for a
+qualification claim. Operator records, saved plans, expanded plan JSON, and private handoff
+artifacts stay outside Git.
 
 **Coursework release:** The product release submitted for the capstone, including all mandatory rubric evidence.
 

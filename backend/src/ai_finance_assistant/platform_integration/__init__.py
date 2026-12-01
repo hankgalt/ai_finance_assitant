@@ -7,24 +7,28 @@ Platform State access, registration, or external mutation.
 
 from ai_finance_assistant.platform_integration.handoff import (
     ApplicationHandoffRequest,
+    FinanceAttachmentReadback,
     FinanceInfrastructureIntegrationInput,
-    HandoffSelection,
+    HandoffIntent,
     PlatformIntegrationBundle,
     build_application_handoff_request,
     build_infrastructure_integration_input,
     canonical_document_bytes,
+    consume_finance_attachment_readback,
     consume_platform_integration_bundle,
     document_digest,
 )
 
 __all__ = [
     "ApplicationHandoffRequest",
+    "FinanceAttachmentReadback",
     "FinanceInfrastructureIntegrationInput",
-    "HandoffSelection",
+    "HandoffIntent",
     "PlatformIntegrationBundle",
     "build_application_handoff_request",
     "build_infrastructure_integration_input",
     "canonical_document_bytes",
+    "consume_finance_attachment_readback",
     "consume_platform_integration_bundle",
     "document_digest",
 ]

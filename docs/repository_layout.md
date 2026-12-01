@@ -68,7 +68,8 @@ migration plan, and release evidence.
 | `contracts/inspector/` | Measured Inspector interface manifest |
 | `contracts/fixtures/` | Shared versioned contract fixtures |
 | `frontend/e2e/` | Behavior-named product-experience and capability browser journeys; generated output stays in ignored test-report directories |
-| `infrastructure/python/` | Independently installable Finance project, Terraform qualification, project-readback, and lifecycle-guard execution; designated owner of Slice 4 attachment execution/readback, without backend or former-deployment ownership |
+| `infrastructure/python/` | Independently installable Finance project, deployment-intent/operator-record, Terraform qualification, project/attachment readback, and lifecycle-guard execution; owner of strict `.gcp.env` project input plus `.finance.env` non-secret runtime overrides, without backend or former-deployment ownership |
+| `.operator-records/` | Ignored owner-private append-only deployment transactions segregated by target environment, qualification kind, and deployment ID; contains private inputs, Terraform assets, handoff artifacts, and readbacks, never committed evidence |
 
 Capability directories may contain internal subdirectories when they improve locality, such as one
 directory per knowledge base. Do not duplicate an artifact across capability and milestone trees;

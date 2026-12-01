@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.27 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-01
+Version 1.28 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-01
 
 ## 1. Architecture principles
 
@@ -692,12 +692,43 @@ Qualification rather than request construction.
 The application/infrastructure seam is document-based. Application-owned bundle validation,
 infrastructure-input projection, exact target-readback consumption, and handoff construction live
 under `backend/src/ai_finance_assistant/platform_integration/`. GCP project operation, Terraform
-qualification, project readback, and detachment execution live in the independently installable
-`infrastructure/python/` package; Slice 4 adds Cloud Run attachment execution and provider readback
-there. The application package emits a closed, digest-bound, non-secret Finance
-infrastructure-input document; infrastructure later emits a closed attachment-readback document.
+qualification, project/target readback, and detachment execution live in the independently
+installable `infrastructure/python/` package. The application package emits a closed, digest-bound,
+non-secret Finance infrastructure-input document; infrastructure emits a closed
+attachment-readback document only after the complete target set validates.
 Neither package imports the other, and infrastructure never reimplements Platform bundle or
 handoff validation.
+
+Project setup and application deployment both load only the operator-selected project identity from
+strict `.env/.gcp.env` data (with explicit process overrides). `.env/.finance.env` is a separate,
+strict non-secret runtime-override profile limited to diagnostics and observability; it cannot
+select a project, target environment, qualification kind, stage, source or attachment revision,
+image, provider/model mode, secret, data service, document path, or digest. M12 derives
+`credential_free` provider/model mode from accepted policy. Neither file is executed as shell code
+or committed, and local developer credentials in `backend/.env` never enter cloud deployment
+tooling.
+
+One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
+`.operator-records/staging/{candidate|release}/<deployment-id>/`. Before any provider read, the
+operator approves inspection of the active `gcloud` identity and exact project; after Git/project
+readback derives the clean pushed revision, monotonic attachment revision, and workload label, the
+operator separately approves the displayed intent. A changed input creates a new transaction; no
+record is promoted or edited. Production intent remains M13 authority and cannot be created by the
+M12 entry point.
+
+Subsequent private transaction directories segregate bounded records from Terraform assets and
+from imported/generated inputs. Platform bundles, Finance integration inputs, migration and target
+readbacks, handoff/compiled registration documents, saved `plan.tfplan`, rendered `plan.json`, and
+apply/readback records stay outside Git. A validated-plan record binds both private-plan digests,
+the exact intent and input-record digests, tool versions, action counts, and policy result. Apply
+must later consume that exact saved plan without replanning and append a separate result. Provider
+readback—not the local record alone—establishes current cloud state; committed EVAL-21 evidence
+retains only the least-data revision/digest/generation/result links required for qualification.
+
+Slice 4 implements and credential-free tests the record contracts, intent confirmation flow,
+record-derived attachment input, and canonical readback placement. It does not create a live saved
+plan or apply it. Slice 5 supplies the build/foundation/knowledge/migration record producers and the
+separately confirmed live plan/apply orchestration for the exact Candidate revision.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an

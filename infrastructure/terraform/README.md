@@ -2,20 +2,21 @@
 
 ## M12 operator-selected project boundary
 
-M12 Slice 3 removes the former project as an active configuration default. Before any Finance GCP
-operator script, export the exact Finance-owned project context:
+M12 removes the former project as an active configuration default. Record the exact Finance-owned
+project context in `.env/.gcp.env` or export it explicitly:
 
 ```bash
 export FA_GCP_PROJECT_ID=<new-finance-project-id>
 export FA_GCP_PROJECT_NUMBER=<provider-assigned-project-number>
 ```
 
-Every relevant script validates both values against provider readback and passes them to Terraform
-as `TF_VAR_project_id` and `TF_VAR_project_number`. Scripts never depend on, or change, the active
+Every relevant script validates both values against provider readback before using them. Scripts
+never depend on, or change, the active
 `gcloud` project. State bucket names, registry references, service-account names, IAM audiences,
 and workflow inputs are derived from the selected context. The selected Finance registry must also
-contain the digest-preserving Cloud SQL Auth Proxy mirror named by
-`FA_CLOUD_SQL_PROXY_IMAGE`; no workload plan may reuse a mirror from another project.
+contain the digest-preserving Cloud SQL Auth Proxy mirror resolved into the immutable attachment
+record; it is generated deployment data, not an environment variable, and no workload plan may
+reuse a mirror from another project.
 
 For a project that may not exist, copy the allow-listed local template, select the exact creation
 inputs, and run the separate helper:
@@ -85,9 +86,9 @@ Both project helper tasks load repository-local `.env/.gcp.env` when it exists. 
 only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
 rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
 precedence over the corresponding file entry, including an explicitly empty value used to clear
-one parent choice. The local file is ignored by Git and is never updated automatically. Later
-Terraform and deployment scripts still require the validated project ID and number to be exported
-as described above.
+one parent choice. The local file is ignored by Git and is never updated automatically. Project
+bootstrap and application runtime setup both load this file; an explicit exported value retains
+precedence.
 
 ## M12 App Platform foundation
 
@@ -151,6 +152,59 @@ credential-free evidence is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
 Candidate gates.
+
+## M12 App Platform attachments
+
+Slice 4 adds separate attachment roots without merging their state with the foundation:
+
+1. `environments/app-platform-staging-attachments/` composes the Finance-owned
+   `finance-frontend` and `finance-backend` services and their exact edge-caller grants; and
+2. `qualification/app-platform-attachments-plan/` composes the same module without a backend for
+   credential-free, refresh-free policy review.
+
+Project creation and deployment share `.env/.gcp.env` only for the project identity. Copy
+`.env/.finance.env.example` to `.env/.finance.env` only for optional non-secret runtime diagnostic
+and observability overrides. It cannot select a stage, source/attachment revision, image,
+provider/model mode, database/Qdrant output, Platform or migration document, path, digest, project,
+billing account, organization, or folder. Those values are derived from the exact repository,
+validated Platform input, generated foundation/build/migration records, and target environment.
+
+```bash
+cp .env/.finance.env.example .env/.finance.env
+make app-platform-deployment-intent QUALIFICATION_KIND=candidate
+make app-platform-attachments-check
+```
+
+Intent creation requires separate approval before provider inspection and before writing the exact
+derived transaction. It creates owner-private mode-0600 records in ignored
+`.operator-records/staging/{candidate|release}/<deployment-id>/`, segregates private Terraform
+assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
+The attachment gate validates both roots, runs the synthetic five-resource plan, rejects
+partial/public/wrong network or identity posture, tests all-or-none provider normalization and
+handoff construction, and exercises the application identity/runtime policy. Neither command
+applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.
+
+Once the later Candidate workflow has populated build, foundation, knowledge, migration, and
+integration records, validate the exact transaction rather than restating those values:
+
+```bash
+make app-platform-attachment-input-check DEPLOYMENT_ID=<exact-deployment-id>
+```
+
+The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
+separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
+action counts, and policy result. The later apply entry point must recheck those bindings, display
+the exact selected values and effects, obtain explicit approval, and apply only `plan.tfplan`
+without replanning. Slice 4 defines and tests this record contract; Slice 5 owns the live plan/apply
+orchestration and records its result.
+
+After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
+only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits
+one `finance-attachment-readback.v1` document only if both services are Ready and match the exact
+Finance project, source/image, service account, Shared VPC, identity configuration, private ingress,
+and edge caller. Supply `DEPLOYMENT_ID=<exact-deployment-id>`; the command creates canonical
+`attachments/readback.v1.json` mode 0600 inside that transaction, refuses to overwrite it, and
+reflects no provider values to the terminal. A missing or invalid target yields no partial document.
 
 ## Historical M11 Terraform
 

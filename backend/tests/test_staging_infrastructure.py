@@ -382,6 +382,10 @@ def test_cloud_sql_destroy_drops_application_database_before_iam_users() -> None
 
 def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> None:
     terraform = _terraform_text()
+    historical_edge = (TERRAFORM_ROOT / "modules/private_edge/main.tf").read_text(encoding="utf-8")
+    app_platform_attachments = (
+        TERRAFORM_ROOT / "modules/app_platform_attachments/main.tf"
+    ).read_text(encoding="utf-8")
 
     assert "google_secret_manager_regional_secret_version" not in terraform
     assert 'resource "google_secret_manager_secret_version"' not in terraform
@@ -389,8 +393,11 @@ def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> 
     assert "oauth2_client_secret_wo" in terraform
     assert "oauth2_client_secret =" not in terraform
     assert "password =" not in terraform
-    assert terraform.count('role     = "roles/run.invoker"') == 1
-    assert "local.iap_service_agent" in terraform
+    assert terraform.count('role     = "roles/run.invoker"') == 2
+    assert historical_edge.count('role     = "roles/run.invoker"') == 1
+    assert "member   = local.iap_service_agent" in historical_edge
+    assert app_platform_attachments.count('role     = "roles/run.invoker"') == 1
+    assert "member   = var.platform_identity.edge_caller_reference" in app_platform_attachments
     assert "allUsers" not in terraform
     assert "INGRESS_TRAFFIC_ALL" not in terraform
 

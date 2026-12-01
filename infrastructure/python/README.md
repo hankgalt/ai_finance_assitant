@@ -1,10 +1,10 @@
 # Finance infrastructure Python package
 
 This independently installable package owns Finance GCP project operations, credential-free
-Terraform plan qualification, GCP project readback, and fail-before-destruction guards. It is the
-designated home for the Slice 4 Cloud Run attachment definitions and provider-readback adapters,
-which are not yet implemented. It depends only on infrastructure-specific libraries and never
-imports the FastAPI/LangGraph application package.
+Terraform plan qualification, GCP project and Cloud Run target readback, and
+fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
+all-or-none provider-readback adapter, and operator checks. It depends only on
+infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 
 The package manages only the greenfield Finance Application State selected by M12. It does not
 import, migrate, reconcile, destroy, or clean resources, Terraform state, Principals, data, OAuth,
@@ -14,3 +14,35 @@ input; any former-project operation remains gated by M14.
 Application-owned Platform Integration Bundle validation and Application Handoff Request
 construction remain under `backend/src/ai_finance_assistant/platform_integration/`. The two
 packages exchange only bounded, versioned, non-secret documents under `contracts/deployment/`.
+
+`.env/.gcp.env` remains the only local source for the operator-selected GCP project and bootstrap
+scope. `.env/.finance.env` now accepts only allow-listed non-secret diagnostic/observability
+overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
+database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
+generated into immutable operator records; provider and model mode are fixed to `credential_free`
+for M12. Provider credentials and every other secret payload remain outside both files and enter
+Secret Manager only through separately approved activation paths.
+
+`make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
+the active `gcloud` account and exact project, then requires a second `y/yes` approval after it
+displays the derived clean pushed source, staging target, qualification kind, workload label,
+project, attachment/predecessor revisions, credential-free posture, and complete attachment set.
+Only then does it atomically create owner-private records under
+`.operator-records/staging/candidate/<deployment-id>/`. Release intent uses
+`QUALIFICATION_KIND=release`, requires exact pushed `main` plus a prior local Candidate transaction,
+and writes under the separate `release` directory. M12 rejects production intent.
+
+Each transaction has separate `records/`, `inputs/`, `terraform/foundation/`,
+`terraform/attachments/`, `migration/`, `attachments/`, `handoff/`, and `qualification/`
+directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
+mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
+runtime-profile, generated attachment-resolution, validated-plan, and apply-result shapes. Binary
+saved plans and rendered plan JSON are Terraform assets referenced by digest, not record documents.
+
+After Slice 5 producers populate an exact transaction, run
+`make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
+runtime profile, generated values, Platform input, and migration readback without provider access.
+`make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
+IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
+pass together. It refuses overwrite and reflects no provider values to the terminal. Neither
+command applies Terraform or contacts App Platform.

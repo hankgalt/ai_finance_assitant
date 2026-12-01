@@ -10,11 +10,13 @@ from typing import Any, cast
 import pytest
 
 from ai_finance_assistant.platform_integration import (
-    HandoffSelection,
+    FinanceAttachmentReadback,
+    HandoffIntent,
     PlatformIntegrationBundle,
     build_application_handoff_request,
     build_infrastructure_integration_input,
     canonical_document_bytes,
+    consume_finance_attachment_readback,
     consume_platform_integration_bundle,
     document_digest,
 )
@@ -29,6 +31,7 @@ INFRASTRUCTURE_INPUT = (
 INFRASTRUCTURE_INPUT_SCHEMA = (
     REPO_ROOT / "contracts/deployment/finance-infrastructure-integration-input.v1.schema.json"
 )
+ATTACHMENT_READBACK = FIXTURE_ROOT / "attachment-readback.staging.expected.v1.json"
 
 
 def _fixture(name: str) -> dict[str, Any]:
@@ -50,29 +53,45 @@ def _consume_bundle(document: dict[str, Any] | None = None) -> PlatformIntegrati
     )
 
 
+def _intent(document: dict[str, Any] | None = None) -> HandoffIntent:
+    """Validate a supplied or default application-owned handoff intent."""
+
+    selected = document or _fixture("handoff-intent.staging.synthetic.v1.json")
+    return HandoffIntent.model_validate(selected)
+
+
+def _readback(document: dict[str, Any] | None = None) -> FinanceAttachmentReadback:
+    """Digest-validate a supplied or default infrastructure attachment readback."""
+
+    selected = document or _fixture(ATTACHMENT_READBACK.name)
+    return consume_finance_attachment_readback(
+        selected,
+        expected_digest=document_digest(selected),
+    )
+
+
 def test_valid_readbacks_build_one_canonical_finance_handoff_request() -> None:
     """Build the exact complete request from two valid synthetic target readbacks."""
 
     bundle = _consume_bundle()
-    selection = HandoffSelection.model_validate(
-        _fixture("handoff-selection.staging.synthetic.v1.json")
-    )
+    intent = _intent()
+    readback = _readback()
 
-    request = build_application_handoff_request(bundle, selection)
+    request = build_application_handoff_request(bundle, intent, readback)
 
     assert request.model_dump(mode="json", exclude_none=True) == _fixture(
         "application-handoff-request.staging.expected.v1.json"
     )
 
 
-def test_handoff_selection_excludes_post_registration_owner_bootstrap_state() -> None:
+def test_handoff_intent_excludes_post_registration_owner_bootstrap_state() -> None:
     """Reject owner-bootstrap state before request construction or platform interaction."""
 
-    invalid = _fixture("handoff-selection.staging.synthetic.v1.json")
+    invalid = _fixture("handoff-intent.staging.synthetic.v1.json")
     invalid["owner_bootstrap"] = {"bootstrap": "consumed"}
 
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(invalid)
+        HandoffIntent.model_validate(invalid)
 
 
 def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
@@ -80,10 +99,8 @@ def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
 
     bundle_document = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     bundle = _consume_bundle(bundle_document)
-    selection = HandoffSelection.model_validate(
-        _fixture("handoff-selection.staging.synthetic.v1.json")
-    )
-    request = build_application_handoff_request(bundle, selection)
+    intent = _intent()
+    request = build_application_handoff_request(bundle, intent, _readback())
 
     assert (
         canonical_document_bytes(bundle)
@@ -160,8 +177,8 @@ def test_bundle_consumer_refuses_a_digest_mismatch() -> None:
         )
 
 
-def test_bundle_and_selection_refuse_json_type_coercion() -> None:
-    """Reject coerced bundle and selection values before a handoff request can exist."""
+def test_bundle_intent_and_readback_refuse_json_type_coercion() -> None:
+    """Reject coerced bundle, intent, and readback values before a request can exist."""
 
     string_generation = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     string_generation["generation"] = "1"
@@ -173,15 +190,21 @@ def test_bundle_and_selection_refuse_json_type_coercion() -> None:
     with pytest.raises(ValueError):
         _consume_bundle(numeric_boolean)
 
-    string_revision = _fixture("handoff-selection.staging.synthetic.v1.json")
+    string_revision = _fixture("handoff-intent.staging.synthetic.v1.json")
     string_revision["attachment_revision"] = "1"
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(string_revision)
+        HandoffIntent.model_validate(string_revision)
 
-    numeric_readiness = _fixture("handoff-selection.staging.synthetic.v1.json")
+    numeric_readiness = _fixture(ATTACHMENT_READBACK.name)
     numeric_readiness["targets"][0]["ready"] = 1
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(numeric_readiness)
+        _readback(numeric_readiness)
+
+    with pytest.raises(ValueError, match="attachment readback digest mismatch"):
+        consume_finance_attachment_readback(
+            _fixture(ATTACHMENT_READBACK.name),
+            expected_digest="sha256:" + "9" * 64,
+        )
 
 
 def test_bundle_consumer_and_request_builder_refuse_prohibited_material() -> None:
@@ -193,11 +216,11 @@ def test_bundle_consumer_and_request_builder_refuse_prohibited_material() -> Non
         _consume_bundle(credential_marker)
 
     bundle = _consume_bundle()
-    placeholder = _fixture("handoff-selection.staging.synthetic.v1.json")
+    placeholder = _fixture("handoff-intent.staging.synthetic.v1.json")
     placeholder["catalogue_summary"] = "TODO replace-me"
-    selection = HandoffSelection.model_validate(placeholder)
+    intent = HandoffIntent.model_validate(placeholder)
     with pytest.raises(ValueError, match="prohibited material"):
-        build_application_handoff_request(bundle, selection)
+        build_application_handoff_request(bundle, intent, _readback())
 
 
 @pytest.mark.parametrize(
@@ -211,67 +234,71 @@ def test_bundle_consumer_and_request_builder_refuse_prohibited_material() -> Non
         ("audience", "urn:comfforts:app-platform:audience:another-application"),
     ],
 )
-def test_request_builder_refuses_target_posture_mismatches(
+def test_readback_and_request_builder_refuse_target_posture_mismatches(
     field: str, invalid_value: object
 ) -> None:
-    """Reject any target posture that differs from the exact validated bundle facts."""
+    """Reject invalid literal or bundle-mismatched posture before a request can exist."""
 
-    bundle = _consume_bundle()
-    selection_value = _fixture("handoff-selection.staging.synthetic.v1.json")
-    selection_value["targets"][0][field] = invalid_value
-    selection = HandoffSelection.model_validate(selection_value)
+    readback_value = _fixture(ATTACHMENT_READBACK.name)
+    readback_value["targets"][0][field] = invalid_value
 
-    with pytest.raises(ValueError, match="target readback does not match integration bundle"):
-        build_application_handoff_request(bundle, selection)
+    with pytest.raises(ValueError):
+        build_application_handoff_request(_consume_bundle(), _intent(), _readback(readback_value))
 
 
 def test_request_builder_refuses_an_unapproved_finance_service_name() -> None:
     """Reject a provider reference that names a service outside the accepted attachment mapping."""
 
     bundle = _consume_bundle()
-    selection_value = _fixture("handoff-selection.staging.synthetic.v1.json")
-    selection_value["targets"][0]["resource_reference"] = (
+    readback_value = _fixture(ATTACHMENT_READBACK.name)
+    readback_value["targets"][0]["resource_reference"] = (
         "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:alternate-backend"
     )
-    selection = HandoffSelection.model_validate(selection_value)
+    readback = _readback(readback_value)
 
     with pytest.raises(ValueError, match="target readback does not match integration bundle"):
-        build_application_handoff_request(bundle, selection)
+        build_application_handoff_request(bundle, _intent(), readback)
 
 
 def test_request_builder_refuses_partial_duplicate_or_incorrect_attachment_sets() -> None:
-    """Reject partial, duplicate, stale, or incorrectly routed attachment selections."""
+    """Reject partial, duplicate, stale, or incorrectly routed readback and intent input."""
 
     bundle = _consume_bundle()
-    valid = _fixture("handoff-selection.staging.synthetic.v1.json")
-    invalid_selections = []
+    valid = _fixture(ATTACHMENT_READBACK.name)
+    invalid_readbacks = []
 
     missing_api = deepcopy(valid)
     missing_api["targets"] = missing_api["targets"][1:]
-    invalid_selections.append(missing_api)
+    invalid_readbacks.append(missing_api)
 
     duplicate_web = deepcopy(valid)
     duplicate_web["targets"][0]["attachment_id"] = "web"
-    invalid_selections.append(duplicate_web)
+    invalid_readbacks.append(duplicate_web)
 
     duplicate_resource = deepcopy(valid)
     duplicate_resource["targets"][0]["resource_reference"] = duplicate_resource["targets"][1][
         "resource_reference"
     ]
-    invalid_selections.append(duplicate_resource)
+    invalid_readbacks.append(duplicate_resource)
 
     wrong_api_route = deepcopy(valid)
-    wrong_api_route["targets"][0]["forwarding_mode"] = "strip_attachment_mount"
-    invalid_selections.append(wrong_api_route)
+    wrong_api_route["targets"][0]["forwarding_mode"] = "preserve"
+    invalid_readbacks.append(wrong_api_route)
 
-    stale_revision = deepcopy(valid)
-    stale_revision["previous_attachment_revision"] = 1
-    invalid_selections.append(stale_revision)
-
-    for value in invalid_selections:
+    for value in invalid_readbacks:
         with pytest.raises(ValueError):
-            selection = HandoffSelection.model_validate(value)
-            build_application_handoff_request(bundle, selection)
+            readback = _readback(value)
+            build_application_handoff_request(bundle, _intent(), readback)
+
+    stale_intent = _fixture("handoff-intent.staging.synthetic.v1.json")
+    stale_intent["previous_attachment_revision"] = 1
+    with pytest.raises(ValueError):
+        HandoffIntent.model_validate(stale_intent)
+
+    mismatched_readback = _fixture(ATTACHMENT_READBACK.name)
+    mismatched_readback["application_source_revision"] = "6" * 40
+    with pytest.raises(ValueError, match="does not match handoff intent"):
+        build_application_handoff_request(bundle, _intent(), _readback(mismatched_readback))
 
 
 def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> None:
@@ -282,6 +309,9 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     )
     adoption = cast(dict[str, Any], json.loads(ADOPTION_CONTRACT.read_text(encoding="utf-8")))
 
+    assert compatibility["status"] == "slice_4_credential_free_compatibility_qualified"
+    assert compatibility["qualification_claim"] == ("slice_4_credential_free_compatibility_only")
+    assert adoption["status"] == "slice_4_credential_free_compatibility_qualified"
     assert compatibility["platform"]["review_revision"] == (
         "b408bdfbc496de9d992c75b1e3f983748b7d573f"
     )
@@ -309,8 +339,17 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
         ),
     }
     assert compatibility["finance_schemas"] == {
+        "attachment_readback_v1": (
+            "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923"
+        ),
         "infrastructure_integration_input_v1": (
             "sha256:f19b2b9e1c4612863610f0025f05d61162ea053c70eb9382ab01b0c1b4f2ae93"
+        ),
+        "migration_readback_v1": (
+            "sha256:a5075c72be66f9c453ac7bfb99551b25fee3c5fe30a9c44704921cbc62906a29"
+        ),
+        "deployment_operator_records_v1": (
+            "sha256:856935d4741e1d383498ab4b6730c92b0b9574a1015d788605007354a18e6233"
         ),
         "detachment_evidence_v1": (
             "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3"
@@ -322,11 +361,13 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert compatibility["finance_outputs"] == ["application-handoff-request.v1"]
     assert compatibility["finance_inputs"] == [
         "platform-integration-bundle.v3",
-        "exact-finance-target-readback",
+        "finance-attachment-readback.v1",
     ]
     assert compatibility["finance_internal_interfaces"] == [
         "finance-infrastructure-integration-input.v1",
-        "exact-finance-attachment-readback",
+        "finance-migration-readback.v1",
+        "finance-attachment-readback.v1",
+        "finance-deployment-operator-records.v1",
     ]
     assert compatibility["finance_candidate_qualification_inputs"] == [
         "exact-owner-bootstrap-readback"

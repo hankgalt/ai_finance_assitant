@@ -2,6 +2,9 @@ QDRANT_URL ?= http://127.0.0.1:6333
 DEPLOYMENT_ENVIRONMENT ?= staging
 INTEGRATION_BUNDLE ?=
 INTEGRATION_BUNDLE_DIGEST ?=
+QUALIFICATION_KIND ?= candidate
+TARGET_ENVIRONMENT ?= staging
+DEPLOYMENT_ID ?=
 
 .PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
 	infrastructure-python-check frontend-install frontend-dev frontend-check \
@@ -20,6 +23,9 @@ INTEGRATION_BUNDLE_DIGEST ?=
 	container-build \
 	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
 	app-platform-contracts-check app-platform-foundation-check \
+	app-platform-deployment-intent \
+	app-platform-attachments-check app-platform-attachment-input-check \
+	app-platform-attachments-readback \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
 	live-providers-staging-up live-providers-staging-down
@@ -204,13 +210,16 @@ historical-infrastructure-check: infrastructure-format-check
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
 	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py
 
-## Validate only the M12 App Platform foundation roots, plan, and Finance contracts.
+## Validate only the M12 App Platform foundation and attachment roots, plans, and contracts.
 app-platform-infrastructure-check: infrastructure-format-check infrastructure-python-check
 	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/environments/app-platform-staging-attachments && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
-	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Run both the historical M11 and current M12 infrastructure regression gates.
 infrastructure-check: historical-infrastructure-check app-platform-infrastructure-check
@@ -270,6 +279,28 @@ app-platform-contracts-check:
 ## Compile and policy-review the credential-free Finance-owned App Platform foundation plan.
 app-platform-foundation-check:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
+
+## Create one approved immutable staging Candidate or Release deployment intent.
+app-platform-deployment-intent:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli intent-create --qualification-kind "$(QUALIFICATION_KIND)" --target-environment "$(TARGET_ENVIRONMENT)"
+
+## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
+app-platform-attachments-check:
+	cd infrastructure/terraform/environments/app-platform-staging-attachments && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
+	cd infrastructure/python && uv run pytest -q tests/test_attachments.py tests/test_operator_records.py tests/test_package_boundary.py
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_runtime_config.py tests/test_platform_identity.py
+
+## Validate one exact immutable deployment transaction without provider access.
+app-platform-attachment-input-check:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli check --deployment-id "$(DEPLOYMENT_ID)"
+
+## Read and validate both deployed Cloud Run targets without changing provider or Platform state.
+app-platform-attachments-readback:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
 
 
 

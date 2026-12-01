@@ -1,0 +1,144 @@
+{
+  "api": {
+    "iam_policy": {
+      "bindings": [
+        {
+          "members": [
+            "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
+          ],
+          "role": "roles/run.invoker"
+        }
+      ],
+      "version": 1
+    },
+    "service": {
+      "defaultUriDisabled": true,
+      "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+      "labels": {
+        "application": "finance-assistant",
+        "attachment": "api",
+        "attachment-rev": "1",
+        "environment": "qualification",
+        "managed-by": "terraform",
+        "source-revision": "5555555555555555555555555555555555555555",
+        "state-owner": "application",
+        "tier": "backend"
+      },
+      "latestReadyRevision": "finance-backend-00001-abc",
+      "name": "projects/finance-app-staging/locations/us-west1/services/finance-backend",
+      "template": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "AIFA_APP_PLATFORM_ISSUER",
+                "value": "https://apps-staging.comfforts.com/_platform"
+              },
+              {
+                "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                "value": "urn:comfforts:app-platform:audience:finance-assistant"
+              },
+              {
+                "name": "AIFA_APP_PLATFORM_JWKS_URI",
+                "value": "https://apps-staging.comfforts.com/.well-known/jwks.json"
+              },
+              {
+                "name": "AIFA_IDENTITY_MODE",
+                "value": "app_platform"
+              },
+              {
+                "name": "AIFA_STORAGE_MIGRATION_MODE",
+                "value": "verify_only"
+              }
+            ],
+            "image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "backend"
+          },
+          {
+            "image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/cloud-sql-proxy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "name": "cloud-sql-proxy"
+          }
+        ],
+        "serviceAccount": "finance-backend@finance-app-staging.iam.gserviceaccount.com",
+        "vpcAccess": {
+          "egress": "ALL_TRAFFIC",
+          "networkInterfaces": [
+            {
+              "network": "projects/platform-staging/global/networks/app-platform-shared",
+              "subnetwork": "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
+            }
+          ]
+        }
+      },
+      "terminalCondition": {
+        "state": "CONDITION_SUCCEEDED",
+        "type": "Ready"
+      }
+    }
+  },
+  "web": {
+    "iam_policy": {
+      "bindings": [
+        {
+          "members": [
+            "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
+          ],
+          "role": "roles/run.invoker"
+        }
+      ],
+      "version": 1
+    },
+    "service": {
+      "defaultUriDisabled": true,
+      "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+      "labels": {
+        "application": "finance-assistant",
+        "attachment": "web",
+        "attachment-rev": "1",
+        "environment": "qualification",
+        "managed-by": "terraform",
+        "source-revision": "5555555555555555555555555555555555555555",
+        "state-owner": "application",
+        "tier": "frontend"
+      },
+      "latestReadyRevision": "finance-frontend-00001-def",
+      "name": "projects/finance-app-staging/locations/us-west1/services/finance-frontend",
+      "template": {
+        "containers": [
+          {
+            "env": [
+              {
+                "name": "AIFA_APP_PLATFORM_ISSUER",
+                "value": "https://apps-staging.comfforts.com/_platform"
+              },
+              {
+                "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                "value": "urn:comfforts:app-platform:audience:finance-assistant"
+              },
+              {
+                "name": "AIFA_APP_PLATFORM_JWKS_URI",
+                "value": "https://apps-staging.comfforts.com/.well-known/jwks.json"
+              }
+            ],
+            "image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/frontend@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "name": "frontend"
+          }
+        ],
+        "serviceAccount": "finance-frontend@finance-app-staging.iam.gserviceaccount.com",
+        "vpcAccess": {
+          "egress": "ALL_TRAFFIC",
+          "networkInterfaces": [
+            {
+              "network": "projects/platform-staging/global/networks/app-platform-shared",
+              "subnetwork": "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
+            }
+          ]
+        }
+      },
+      "terminalCondition": {
+        "state": "CONDITION_SUCCEEDED",
+        "type": "Ready"
+      }
+    }
+  }
+}

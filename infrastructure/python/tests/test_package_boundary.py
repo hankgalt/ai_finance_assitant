@@ -48,7 +48,7 @@ def test_infrastructure_package_excludes_former_deployment_ownership() -> None:
 
 
 def test_operator_entry_points_select_the_infrastructure_package() -> None:
-    """Route current project, plan, and detachment commands through the independent package."""
+    """Route current project, plans, readback, and guards through the independent package."""
 
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     guard = (
@@ -57,6 +57,9 @@ def test_operator_entry_points_select_the_infrastructure_package() -> None:
 
     assert "finance_assistant_infrastructure.gcp_project_cli" in makefile
     assert "finance_assistant_infrastructure.foundation_plan" in makefile
+    assert "finance_assistant_infrastructure.deployment_cli" in makefile
+    assert "finance_assistant_infrastructure.attachment_plan" in makefile
+    assert "finance_assistant_infrastructure.attachment_cli" in makefile
     assert "finance_assistant_infrastructure.detachment_cli" in guard
     assert "ai_finance_assistant.deployment" not in makefile
     assert "ai_finance_assistant.deployment" not in guard

@@ -16,6 +16,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -293,8 +294,51 @@ class TargetReadback(_ClosedModel):
     public_invoker: StrictBool
 
 
-class HandoffSelection(_ClosedModel):
-    """Finance-owned catalogue, revision, route, and target-readback choices."""
+class AttachmentReadbackTarget(TargetReadback):
+    """Target posture plus exact image, identity, and ready-revision provider facts."""
+
+    service_account_email: str = Field(
+        pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$"
+    )
+    image: str = Field(pattern=r"^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$")
+    latest_ready_revision: str = Field(min_length=1, max_length=255)
+
+
+class FinanceAttachmentReadback(_ClosedModel):
+    """Complete infrastructure-produced attachment readback consumed by Finance."""
+
+    contract_version: Literal[1]
+    document_kind: Literal["finance-attachment-readback"]
+    platform_environment: Literal["staging", "production"]
+    application_id: Literal["finance-assistant"]
+    application_source_revision: SourceRevision
+    attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
+    integration_bundle_digest: Digest
+    observed_at: AwareDatetime
+    targets: tuple[AttachmentReadbackTarget, AttachmentReadbackTarget]
+
+    @model_validator(mode="after")
+    def validate_complete_set(self) -> FinanceAttachmentReadback:
+        """Require canonical api/web ordering, exact routes, and unique references."""
+
+        if [target.attachment_id for target in self.targets] != ["api", "web"]:
+            raise ValueError("attachment readback must contain canonical api and web targets")
+        if len({target.resource_reference for target in self.targets}) != 2:
+            raise ValueError("attachment resource references must be unique")
+        expected_routes = {
+            "api": ("/api", ForwardingMode.STRIP_APPLICATION_PREFIX),
+            "web": ("/", ForwardingMode.PRESERVE),
+        }
+        if any(
+            (target.mount_path, target.forwarding_mode) != expected_routes[target.attachment_id]
+            for target in self.targets
+        ):
+            raise ValueError("attachment readback routes do not match Finance attachment policy")
+        return self
+
+
+class HandoffIntent(_ClosedModel):
+    """Finance-owned catalogue and monotonic attachment-revision choices."""
 
     application_source_revision: SourceRevision
     attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
@@ -302,10 +346,9 @@ class HandoffSelection(_ClosedModel):
     catalogue_visibility: CatalogueVisibility
     catalogue_title: CatalogueText = Field(max_length=80)
     catalogue_summary: CatalogueText = Field(max_length=240)
-    targets: tuple[TargetReadback, ...] = Field(min_length=2, max_length=2)
 
     @model_validator(mode="after")
-    def validate_monotonic_revision(self) -> HandoffSelection:
+    def validate_monotonic_revision(self) -> HandoffIntent:
         """Require every successor attachment revision to increase monotonically."""
 
         if (
@@ -423,6 +466,25 @@ def build_infrastructure_integration_input(
     )
 
 
+def consume_finance_attachment_readback(
+    document: Mapping[str, Any],
+    *,
+    expected_digest: str,
+) -> FinanceAttachmentReadback:
+    """Validate one complete attachment readback and its independently transferred digest.
+
+    The caller supplies decoded, non-secret infrastructure output. Closed-shape, canonical order,
+    prohibited-material, and digest checks run before a usable readback is returned. The function
+    performs no file, credential, provider, network, Terraform, or Platform State access.
+    """
+
+    _reject_prohibited_material(document)
+    readback = FinanceAttachmentReadback.model_validate(document)
+    if document_digest(readback) != expected_digest:
+        raise ValueError("attachment readback digest mismatch")
+    return readback
+
+
 def canonical_document_bytes(document: BaseModel | Mapping[str, Any]) -> bytes:
     """Serialize one validated handoff document with App Platform canonical JSON rules."""
 
@@ -483,27 +545,43 @@ def _validate_target(bundle: PlatformIntegrationBundle, target: TargetReadback) 
 
 def build_application_handoff_request(
     bundle: PlatformIntegrationBundle,
-    selection: HandoffSelection,
+    intent: HandoffIntent,
+    readback: FinanceAttachmentReadback,
 ) -> ApplicationHandoffRequest:
     """Build one complete canonical Finance handoff request from exact target readbacks.
 
     Both Finance attachments must be present with their accepted mounts and forwarding modes. Every
-    target is matched to the bundle's application, project, region, network, caller, audience,
-    stage, readiness, and non-public posture. Owner bootstrap deliberately remains outside this
-    pre-registration request. Invalid or partial input raises ``ValueError`` before a request
-    exists; the function performs no external interaction.
+    ``intent`` supplies only application-owned catalogue and revision choices. ``readback`` is the
+    separately digest-verified infrastructure output. Both targets are matched to the bundle's
+    application, source, revision, project, region, network, caller, audience, stage, readiness,
+    and non-public posture. Owner bootstrap deliberately remains outside this pre-registration
+    request. Invalid or partial input raises before a request exists; no external interaction
+    occurs.
     """
 
-    _reject_prohibited_material(selection.model_dump(mode="json"))
-    targets = {target.attachment_id: target for target in selection.targets}
-    if set(targets) != {"web", "api"} or len(targets) != len(selection.targets):
+    _reject_prohibited_material(intent.model_dump(mode="json"))
+    bundle_digest = document_digest(bundle)
+    bindings = {
+        "environment": readback.platform_environment == bundle.environment,
+        "application": readback.application_id == bundle.application_id,
+        "source": readback.application_source_revision == intent.application_source_revision,
+        "revision": readback.attachment_revision == intent.attachment_revision,
+        "bundle digest": readback.integration_bundle_digest == bundle_digest,
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise ValueError(
+            f"attachment readback does not match handoff intent: {', '.join(failures)}"
+        )
+    targets = {target.attachment_id: target for target in readback.targets}
+    if set(targets) != {"web", "api"} or len(targets) != len(readback.targets):
         raise ValueError("handoff requires exactly one web and one api target")
     expected_routes = {
         "web": ("/", ForwardingMode.PRESERVE),
         "api": ("/api", ForwardingMode.STRIP_APPLICATION_PREFIX),
     }
-    resource_references = {target.resource_reference for target in selection.targets}
-    mount_paths = {target.mount_path for target in selection.targets}
+    resource_references = {target.resource_reference for target in readback.targets}
+    mount_paths = {target.mount_path for target in readback.targets}
     if len(resource_references) != 2 or len(mount_paths) != 2:
         raise ValueError("attachment resource references and mounts must be unique")
     for attachment_id, target in targets.items():
@@ -524,11 +602,11 @@ def build_application_handoff_request(
     return ApplicationHandoffRequest(
         environment=bundle.environment,
         application_id=bundle.application_id,
-        application_source_revision=selection.application_source_revision,
-        attachment_revision=selection.attachment_revision,
-        catalogue_visibility=selection.catalogue_visibility,
-        catalogue_title=selection.catalogue_title,
-        catalogue_summary=selection.catalogue_summary,
+        application_source_revision=intent.application_source_revision,
+        attachment_revision=intent.attachment_revision,
+        catalogue_visibility=intent.catalogue_visibility,
+        catalogue_title=intent.catalogue_title,
+        catalogue_summary=intent.catalogue_summary,
         root_attachment=attachment(targets["web"]),
         additional_attachments=(attachment(targets["api"]),),
     )

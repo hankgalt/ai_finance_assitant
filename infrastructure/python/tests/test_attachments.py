@@ -1,0 +1,488 @@
+"""Finance App Platform attachment configuration, plan, and readback tests."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from copy import deepcopy
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from finance_assistant_infrastructure.attachment_cli import _write_readback
+from finance_assistant_infrastructure.attachment_plan import (
+    AttachmentPlanError,
+    build_qualification_variables,
+    review_attachment_plan,
+)
+from finance_assistant_infrastructure.attachments import (
+    AttachmentConfiguration,
+    FinanceAttachmentReadback,
+    load_attachment_configuration,
+)
+from finance_assistant_infrastructure.cloud_run_readback import (
+    CloudRunReadbackError,
+    GcloudCloudRunProvider,
+    ProviderTargetDocuments,
+    compile_attachment_readback,
+)
+from finance_assistant_infrastructure.environment import (
+    FinanceEnvironmentError,
+    load_finance_environment,
+)
+from finance_assistant_infrastructure.integration_input import (
+    consume_infrastructure_integration_input,
+    document_digest,
+)
+from finance_assistant_infrastructure.operator_records import (
+    INTEGRATION_INPUT_RELATIVE_PATH,
+    MIGRATION_READBACK_RELATIVE_PATH,
+    RESOLUTION_RELATIVE_PATH,
+    AttachmentResolution,
+    OperatorRecordStore,
+    RepositoryState,
+    build_deployment_intent,
+    build_runtime_profile,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FIXTURE_ROOT = REPO_ROOT / "backend/data/qualification/deployment/app-platform"
+PLAN_INPUT = FIXTURE_ROOT / "attachment-plan-input.staging.synthetic.v1.json"
+PROVIDER_READBACK = FIXTURE_ROOT / "cloud-run-provider-readback.staging.synthetic.v1.json"
+EXPECTED_READBACK = FIXTURE_ROOT / "attachment-readback.staging.expected.v1.json"
+
+
+def _object(path: Path) -> dict[str, Any]:
+    """Load one committed synthetic JSON object."""
+
+    value = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(value, dict)
+    return cast(dict[str, Any], value)
+
+
+def _plan_input() -> dict[str, Any]:
+    """Return a mutable copy of the synthetic qualification envelope."""
+
+    return _object(PLAN_INPUT)
+
+
+def _configuration(document: dict[str, Any] | None = None) -> AttachmentConfiguration:
+    """Return the strict configuration from one qualification envelope."""
+
+    selected = document or _plan_input()
+    return AttachmentConfiguration.model_validate(selected["configuration"])
+
+
+def _integration(document: dict[str, Any] | None = None):  # type: ignore[no-untyped-def]
+    """Return the independently validated infrastructure integration input."""
+
+    selected = document or _plan_input()
+    configuration = _configuration(selected)
+    return consume_infrastructure_integration_input(
+        selected["infrastructure_integration_input"],
+        expected_digest=configuration.integration_input_digest,
+    )
+
+
+def _provider_documents(
+    document: dict[str, Any] | None = None,
+) -> dict[str, ProviderTargetDocuments]:
+    """Return normalized ephemeral provider input documents for both targets."""
+
+    selected = document or _object(PROVIDER_READBACK)
+    return {
+        attachment_id: ProviderTargetDocuments(
+            service=value["service"],
+            iam_policy=value["iam_policy"],
+        )
+        for attachment_id, value in selected.items()
+    }
+
+
+def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
+    """Build the minimal exact Terraform JSON shape consumed by the plan reviewer."""
+
+    identity = cast(dict[str, object], variables["platform_identity"])
+    network = cast(dict[str, object], variables["platform_network"])
+
+    def service(name: str, attachment: str, container: str, image_key: str, identity_key: str):  # type: ignore[no-untyped-def]
+        """Return one planned Cloud Run service change."""
+
+        return {
+            "type": "google_cloud_run_v2_service",
+            "change": {
+                "actions": ["create"],
+                "after": {
+                    "name": name,
+                    "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+                    "default_uri_disabled": True,
+                    "labels": {
+                        "application": "finance-assistant",
+                        "attachment": attachment,
+                        "attachment-rev": str(variables["attachment_revision"]),
+                        "environment": variables["deployment_stage"],
+                        "managed-by": "terraform",
+                        "source-revision": variables["application_source_revision"],
+                        "state-owner": "application",
+                        "tier": container,
+                    },
+                    "template": [
+                        {
+                            "service_account": variables[identity_key],
+                            "containers": [
+                                {
+                                    "name": container,
+                                    "image": variables[image_key],
+                                    "env": [
+                                        *(
+                                            [
+                                                {
+                                                    "name": "AIFA_PROVIDER_MODE",
+                                                    "value": "credential_free",
+                                                },
+                                                {
+                                                    "name": "AIFA_MODEL_MODE",
+                                                    "value": "credential_free",
+                                                },
+                                            ]
+                                            if name == "finance-backend"
+                                            else []
+                                        ),
+                                        {
+                                            "name": "AIFA_APP_PLATFORM_ISSUER",
+                                            "value": identity["issuer"],
+                                        },
+                                        {
+                                            "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                                            "value": identity["audience"],
+                                        },
+                                        {
+                                            "name": "AIFA_APP_PLATFORM_JWKS_URI",
+                                            "value": identity["jwks_uri"],
+                                        },
+                                    ],
+                                }
+                            ],
+                            "vpc_access": [
+                                {
+                                    "egress": "ALL_TRAFFIC",
+                                    "network_interfaces": [
+                                        {
+                                            "network": network["network_reference"],
+                                            "subnetwork": network["subnetwork_reference"],
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            },
+        }
+
+    changes = [
+        service(
+            "finance-backend",
+            "api",
+            "backend",
+            "backend_image",
+            "backend_service_account_email",
+        ),
+        service(
+            "finance-frontend",
+            "web",
+            "frontend",
+            "frontend_image",
+            "frontend_service_account_email",
+        ),
+        {
+            "type": "google_cloud_run_v2_service_iam_member",
+            "change": {
+                "actions": ["create"],
+                "after": {
+                    "name": "finance-backend",
+                    "role": "roles/run.invoker",
+                    "member": identity["edge_caller_reference"],
+                },
+            },
+        },
+        {
+            "type": "google_cloud_run_v2_service_iam_member",
+            "change": {
+                "actions": ["create"],
+                "after": {
+                    "name": "finance-frontend",
+                    "role": "roles/run.invoker",
+                    "member": identity["edge_caller_reference"],
+                },
+            },
+        },
+        {
+            "type": "terraform_data",
+            "change": {"actions": ["create"], "after": {"input": {"status": "succeeded"}}},
+        },
+    ]
+    return {"resource_changes": changes}
+
+
+def test_runtime_configuration_comes_from_immutable_operator_records(tmp_path: Path) -> None:
+    """Only project identity remains environmental; workload values come from records."""
+
+    input_document = _plan_input()
+    configuration = _configuration(input_document)
+    project_file = tmp_path / ".gcp.env"
+    project_file.write_text(
+        "\n".join(
+            [
+                f"FA_GCP_PROJECT_ID={configuration.project_id}",
+                f"FA_GCP_PROJECT_NUMBER={configuration.project_number}",
+                "FA_GCP_PROJECT_NAME='Finance Assistant Staging'",
+                "FA_GCP_BILLING_ACCOUNT_ID=ABCDEF-123456-ABCDEF",
+                "FA_GCP_FOLDER_ID=123456789012",
+                "FA_GCP_ORGANIZATION_ID=",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    integration_document = cast(dict[str, Any], input_document["infrastructure_integration_input"])
+    migration_document = cast(dict[str, Any], input_document["migration_readback"])
+    records_root = tmp_path / ".operator-records"
+    store = OperatorRecordStore(records_root)
+    runtime_profile = build_runtime_profile(
+        qualification_kind="candidate",
+        runtime_overrides={"AIFA_LOG_LEVEL": "INFO"},
+    )
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=RepositoryState(
+            revision=configuration.application_source_revision,
+            branch="feat/app-platform-migration",
+            clean=True,
+            pushed=True,
+        ),
+        project_id=configuration.project_id,
+        project_number=configuration.project_number,
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=runtime_profile,
+        approved_at=datetime(2026, 12, 1, 20, 0, tzinfo=UTC),
+    )
+    deployment_directory = store.write_intent(intent, runtime_profile)
+    integration_path = deployment_directory / INTEGRATION_INPUT_RELATIVE_PATH
+    integration_path.write_text(json.dumps(integration_document), encoding="utf-8")
+    integration_path.chmod(0o600)
+    migration_path = deployment_directory / MIGRATION_READBACK_RELATIVE_PATH
+    migration_path.write_text(json.dumps(migration_document), encoding="utf-8")
+    migration_path.chmod(0o600)
+    resolution = AttachmentResolution(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        runtime_profile_digest=document_digest(runtime_profile),
+        integration_input_digest=document_digest(integration_document),
+        migration_readback_digest=document_digest(migration_document),
+        backend_image=configuration.backend_image,
+        frontend_image=configuration.frontend_image,
+        cloud_sql_proxy_image=configuration.cloud_sql_proxy_image,
+        backend_service_account_email=configuration.backend_service_account_email,
+        frontend_service_account_email=configuration.frontend_service_account_email,
+        instance_connection_name=configuration.instance_connection_name,
+        database_name=configuration.database_name,
+        qdrant_url=configuration.qdrant_url,
+        qdrant_secret_id=configuration.qdrant_secret_id,
+        qdrant_secret_version=configuration.qdrant_secret_version,
+        resolved_at=datetime(2026, 12, 1, 20, 1, tzinfo=UTC),
+    )
+    resolution_path = deployment_directory / RESOLUTION_RELATIVE_PATH
+    resolution_path.write_text(json.dumps(resolution.model_dump(mode="json")), encoding="utf-8")
+    resolution_path.chmod(0o600)
+
+    loaded = load_attachment_configuration(
+        environment={},
+        project_environment_file=project_file,
+        records_root=records_root,
+        deployment_directory=deployment_directory,
+    )
+
+    assert loaded.project_id == configuration.project_id
+    assert loaded.project_number == configuration.project_number
+    assert loaded.deployment_stage == "qualification"
+    assert loaded.backend_image == configuration.backend_image
+    assert loaded.backend_service_account_email == configuration.backend_service_account_email
+    assert loaded.instance_connection_name == configuration.instance_connection_name
+    assert loaded.backend_runtime_overrides == {"AIFA_LOG_LEVEL": "INFO"}
+
+    finance_file = tmp_path / ".finance.env"
+    finance_file.write_text("FA_GCP_PROJECT_ID=wrong-project\n", encoding="utf-8")
+    with pytest.raises(FinanceEnvironmentError, match="unsupported key"):
+        load_finance_environment({}, finance_file)
+
+
+def test_readback_output_is_new_absolute_and_owner_readable(tmp_path: Path) -> None:
+    """Retain normalized output privately without overwriting an earlier observation."""
+
+    output = tmp_path / "attachment-readback.json"
+
+    _write_readback(output, '{"status":"passed"}')
+
+    assert output.read_text(encoding="utf-8") == '{"status":"passed"}\n'
+    assert output.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(ValueError, match="could not be created"):
+        _write_readback(output, '{"status":"replacement"}')
+    with pytest.raises(ValueError, match="must be absolute"):
+        _write_readback(Path("relative.json"), '{"status":"passed"}')
+
+
+def test_attachment_variables_require_exact_migration_and_bundle_bindings() -> None:
+    """Generate variables only when project, source, image, stage, and document digests agree."""
+
+    document = _plan_input()
+    variables = build_qualification_variables(document)
+
+    assert variables["project_id"] == "finance-app-staging"
+    assert variables["deployment_stage"] == "qualification"
+    assert cast(dict[str, object], variables["platform_identity"])["audience"] == (
+        "urn:comfforts:app-platform:audience:finance-assistant"
+    )
+    assert cast(dict[str, object], variables["migration_readback"])["status"] == "succeeded"
+
+    for field, value in (
+        ("project_number", "999999999999"),
+        ("deployment_stage", "production"),
+        ("backend_image", str(document["configuration"]["backend_image"]).replace("a", "d")),
+    ):
+        invalid = deepcopy(document)
+        invalid["migration_readback"][field] = value
+        with pytest.raises(AttachmentPlanError):
+            build_qualification_variables(invalid)
+
+
+def test_exact_attachment_plan_passes_and_policy_drift_fails() -> None:
+    """Accept only the two private services, exact caller grants, and migration gate."""
+
+    variables = build_qualification_variables(_plan_input())
+    plan = _plan_document(variables)
+
+    summary = review_attachment_plan(plan, variables)
+
+    assert summary["status"] == "passed"
+    assert summary["resource_count"] == 5
+    assert summary["services"] == ["finance-backend", "finance-frontend"]
+
+    invalid_plans: list[dict[str, Any]] = []
+    public = deepcopy(plan)
+    public["resource_changes"][2]["change"]["after"]["member"] = "allUsers"
+    invalid_plans.append(public)
+    public_ingress = deepcopy(plan)
+    public_ingress["resource_changes"][0]["change"]["after"]["ingress"] = "INGRESS_TRAFFIC_ALL"
+    invalid_plans.append(public_ingress)
+    missing_web = deepcopy(plan)
+    missing_web["resource_changes"].pop(1)
+    invalid_plans.append(missing_web)
+    for invalid in invalid_plans:
+        with pytest.raises(AttachmentPlanError):
+            review_attachment_plan(invalid, variables)
+
+
+def test_provider_readback_emits_complete_canonical_pair_only() -> None:
+    """Two valid provider targets produce the exact retained readback fixture."""
+
+    readback = compile_attachment_readback(
+        _configuration(),
+        _integration(),
+        _provider_documents(),
+        observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+    )
+
+    assert readback.model_dump(mode="json") == _object(EXPECTED_READBACK)
+
+    wrong_route = _object(EXPECTED_READBACK)
+    wrong_route["targets"][0]["forwarding_mode"] = "preserve"
+    with pytest.raises(ValueError, match="routes do not match"):
+        FinanceAttachmentReadback.model_validate(wrong_route)
+
+
+@pytest.mark.parametrize(
+    ("target", "path", "value"),
+    [
+        ("api", ("service", "terminalCondition", "state"), "CONDITION_FAILED"),
+        ("web", ("service", "template", "containers", 0, "image"), "wrong-image"),
+        ("api", ("service", "labels", "attachment-rev"), "2"),
+        ("api", ("iam_policy", "bindings", 0, "members", 0), "allUsers"),
+        ("web", ("service", "template", "vpcAccess", "egress"), "PRIVATE_RANGES_ONLY"),
+    ],
+)
+def test_provider_readback_rejects_one_invalid_target_without_partial_output(
+    target: str,
+    path: tuple[str | int, ...],
+    value: object,
+) -> None:
+    """Any stale, public, unready, wrong-image, or wrong-network target rejects the pair."""
+
+    document = _object(PROVIDER_READBACK)
+    cursor: Any = document[target]
+    for segment in path[:-1]:
+        cursor = cursor[segment]
+    cursor[path[-1]] = value
+
+    with pytest.raises(CloudRunReadbackError):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(document),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+    partial = _provider_documents()
+    partial.pop("web")
+    with pytest.raises(CloudRunReadbackError, match="exactly api and web"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            partial,
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+
+class FakeGcloudRunner:
+    """Return deterministic JSON documents while recording bounded read-only commands."""
+
+    def __init__(self) -> None:
+        """Prepare service and IAM responses from the committed API fixture."""
+
+        self.calls: list[tuple[str, ...]] = []
+        self.documents = cast(dict[str, Any], _object(PROVIDER_READBACK)["api"])
+
+    def run(self, arguments: Sequence[str]) -> str:
+        """Return a service or policy response for the exact read-only command."""
+
+        self.calls.append(tuple(arguments))
+        key = "iam_policy" if "get-iam-policy" in arguments else "service"
+        return json.dumps(self.documents[key])
+
+
+def test_gcloud_provider_uses_read_only_explicit_project_and_region_commands() -> None:
+    """Provider acquisition never changes active gcloud configuration or calls a mutation."""
+
+    runner = FakeGcloudRunner()
+    provider = GcloudCloudRunProvider(runner)
+
+    documents = provider.read_target(
+        service_name="finance-backend",
+        project_id="finance-app-staging",
+        region="us-west1",
+    )
+
+    assert documents.service["name"].endswith("/finance-backend")
+    assert [call[:3] for call in runner.calls] == [
+        ("run", "services", "describe"),
+        ("run", "services", "get-iam-policy"),
+    ]
+    assert all("--project=finance-app-staging" in call for call in runner.calls)
+    assert all("--region=us-west1" in call for call in runner.calls)
+    assert not any(
+        token in {"deploy", "update", "delete", "add-iam-policy-binding"}
+        for call in runner.calls
+        for token in call
+    )

@@ -7,11 +7,12 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current on `feat/platform-application-attachments`; its
-application/infrastructure package seam is implemented and credential-free gates pass, while its
-`web` and `api` workload definitions remain open. No Terraform apply, Cloud Run attachment, App
-Platform registration, DNS/OAuth operation, or former-project cleanup has occurred. M12 exits only
-after Accepted Source qualification evidence is accepted on Finance `main`.**
+revision `6aa98b2`. Slice 4 is credential-free compatibility qualified on
+`feat/platform-application-attachments` and awaits integration. Its package seam, `web`/`api`
+definitions, migration gate, all-or-none provider readback, and readback-derived handoff path pass.
+No Terraform apply, Cloud Run attachment deployment, App Platform registration, DNS/OAuth
+operation, or former-project cleanup occurred. M12 exits only after Accepted Source qualification
+evidence is accepted on Finance `main`.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034, ADR-035; EVAL-21
 
@@ -411,9 +412,9 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress; branch created from protected integration revision
-`6aa98b2`; application/infrastructure package seam implemented and verified; `web` and `api`
-workload definitions, target readback, and handoff completion remain open**.
+Current delivery state: **complete on the Slice 4 work branch and awaiting integration; branch
+created from protected integration revision `6aa98b2`; credential-free compatibility qualification
+passed without a Terraform apply, live attachment, registration, or App Platform mutation**.
 
 Build and test-deploy separate frontend/backend definitions with exact network, audience, caller
 grants, identity verification, base-path/API behavior, migrations, policy tests, and provider
@@ -481,16 +482,69 @@ The current branch has completed the package-seam portion of Slice 4:
 | `make infrastructure-check` | passed; retained M11 regression roots and current M12 infrastructure gates remain independently valid |
 | `git diff --check` | passed |
 
-This checkpoint is not Slice 4 completion evidence. It created no workload, target readback,
+This checkpoint was not Slice 4 completion evidence. It created no workload, target readback,
 handoff request for deployed targets, registration, Candidate route, Principal, or cloud mutation.
-The two workload definitions and their deterministic test-deployment/readback gates are the next
-Slice 4 work.
+The two workload definitions and deterministic test-deployment/readback gates were the next work.
 
-Slice 4 exits when the package seam and both workload definitions are independently testable, both
-test attachments pass deterministic policy/runtime/readback checks, and the complete request is
-generated only from two passing readbacks. No App Platform registration, active candidate route,
-owner bootstrap, Candidate Qualification, staging Release Qualification, production operation, or
-former-project cleanup occurs.
+#### Slice 4 delivery record — 2026-12-01
+
+The work branch now satisfies the Slice 4 credential-free exit:
+
+- `.env/.gcp.env` remains project/bootstrap input while strict ignored `.env/.finance.env` accepts
+  only non-secret diagnostic/observability runtime overrides; source/stage/attachment revisions,
+  images, identities, data-service outputs, document paths, and digests are derived or generated
+  records rather than ambient deployment variables;
+- an operator-approved Deployment Intent freezes the exact clean pushed source, project, staging
+  Candidate/Release kind, derived `qualification`/`staging` label, monotonic attachment revision,
+  and credential-free runtime profile in an atomic owner-private transaction under
+  `.operator-records/staging/{candidate|release}/<deployment-id>/`; separate prompts authorize
+  provider inspection and record creation, while M12 rejects production intent;
+- `finance-deployment-operator-records.v1` closes the secret-free intent, runtime profile,
+  generated attachment resolution, validated Terraform-plan, and exact-plan apply-result records;
+  private Platform/handoff documents plus `plan.tfplan`/`plan.json` remain ignored transaction
+  assets, and Slice 5—not this credential-free slice—owns their live production and execution;
+- `app_platform_attachments` defines exactly `finance-backend` (`api`) and `finance-frontend`
+  (`web`) with digest-pinned Finance images, separate service identities, direct all-traffic Shared
+  VPC egress, shared-edge-only ingress, disabled default origins, independent App Platform
+  assertion configuration, bounded scaling/probes, and only the exact edge invoker grant;
+- the backend service depends on a successful schema-v6 migration readback bound to the same
+  project, region, stage, source revision, and backend image;
+- the infrastructure package validates project identity against one exact immutable transaction
+  and its digest-bound infrastructure/migration documents, policy-reviews the refresh-free
+  five-resource plan, and normalizes read-only Cloud Run/IAM provider data only when both exact
+  targets pass;
+- `finance-migration-readback.v1` and `finance-attachment-readback.v1` are closed Finance contracts.
+  The application package constructs its complete handoff request from the normalized pair plus
+  application-level intent, so an operator cannot restate or partially patch target posture; and
+- CI and Make gates validate both new Terraform roots, plan policy, package independence, runtime
+  identity behavior at both targets, base-path behavior, complete-set failures, handoff generation,
+  and retained M11 regression scope.
+
+| Check | Actual result |
+|---|---|
+| `make app-platform-attachments-check` | passed; both Terraform roots validated, 21 focused infrastructure tests passed, the five-resource attachment plan passed all 12 assertions, and 63 handoff/runtime/identity tests passed |
+| `make app-platform-infrastructure-check` | passed; independent infrastructure format/lint/type gates and 73 tests passed, all five current M12 roots validated, both credential-free plans passed, and 83 scoped backend tests passed |
+| `make container-build` | passed; rebuilt the non-root backend image and the independently verifying frontend image locally from their pinned base images; Vite retained its non-failing third-party `use no memo` warning |
+| `make verify` | passed after narrowing one historical M11 invoker-count assertion to recognize the separate M12 attachment module; backend Ruff/mypy and 539 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build passed, and infrastructure Ruff/mypy plus 73 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make infrastructure-check` | passed; 39 historical M11 regression tests and all current M12 gates passed independently |
+| `git diff --check` | passed |
+
+Security/privacy impact: neither environment file accepts secret payloads; `.finance.env` also
+rejects provider modes, credentials, deployment selectors, generated outputs, and document
+bindings. Private transaction directories and documents are owner-only and ignored; provider reads
+are bounded, and public invokers/origins fail policy/readback. Limitations: all target/provider
+documents are synthetic, no live intent transaction was created, no saved plan was retained or
+applied, no image was deployed, no live Shared VPC connectivity was observed, and no App Platform
+registration, route, owner bootstrap, Candidate evidence, release evidence, DNS/OAuth action, or
+former-project cleanup occurred. Slice 5 must produce the build/foundation/knowledge/migration
+records and implement the separately approved exact-plan apply path before Candidate deployment.
+
+Slice 4 has exited on its work branch: the package seam and both workload definitions are
+independently testable, both synthetic attachments pass deterministic policy/runtime/readback
+checks, and the complete request is generated only from two passing readbacks. No App Platform
+registration, active candidate route, owner bootstrap, Candidate Qualification, staging Release
+Qualification, production operation, or former-project cleanup occurred. After this branch merges
+to the protected integration branch, Slice 5 is the next permitted implementation slice.
 
 ### Slice 5 — knowledge and Candidate Source Qualification
 
