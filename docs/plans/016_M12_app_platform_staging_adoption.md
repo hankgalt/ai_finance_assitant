@@ -390,7 +390,7 @@ Slice 3 delivery evidence recorded on 2026-12-01:
 | `terraform fmt -check -recursive infrastructure/terraform` | passed |
 | `terraform init -backend=false -input=false && terraform validate` in `app-platform-bootstrap/`, `environments/app-platform-staging-foundation/`, and `qualification/app-platform-foundation-plan/` | passed for all three roots with Terraform 1.17-compatible configuration and pinned Google provider 8.9.0 |
 | `.venv/bin/python -m ai_finance_assistant.deployment.foundation_plan` from `backend/` | passed; reviewed 56 create-only Finance resources with manual PSC, required database TLS, private DNS, exact bundle references, reviewed IAM roles, protected state/registry posture, and all 12 policy assertions |
-| `make backend-check` | passed; all 198 Python files formatted, no lint findings, 185 source files type-checked, and 588 tests passed with 10 skipped and 4 deselected |
+| `make backend-check` | passed; all 198 Python files formatted, no lint findings, 185 source files type-checked, and 590 tests passed with 10 skipped and 4 deselected |
 | `.venv/bin/pytest -q tests/test_app_platform_foundation.py` from `backend/` | 14 passed |
 | `make app-platform-infrastructure-check` | passed; the three current M12 Terraform roots validated, the 56-resource credential-free plan passed all 12 assertions, and the scoped App Platform/deployment tests passed |
 | `make historical-infrastructure-check` | passed; the five retained M11 Terraform roots and their historical regression contracts validated independently of the M12 gate |
@@ -414,6 +414,30 @@ Build and deploy separate frontend/backend definitions with exact network, audie
 identity verification, base-path/API behavior, migrations, policy tests, and provider readback.
 Emit the request only when both targets pass exact readback. Owner bootstrap is not a request input,
 and neither target is registered at this slice's exit.
+
+Before adding attachment execution code, split the current mixed
+`backend/src/ai_finance_assistant/deployment/` package at the Finance application/infrastructure
+seam:
+
+- retain App Platform bundle validation, handoff construction, and other application-owned
+  integration behavior behind a narrowly named Finance application interface rather than an
+  infrastructure namespace;
+- move GCP project operation, Terraform plan qualification, detachment execution, and their CLIs
+  into a dedicated, independently installable and testable Finance infrastructure package under
+  `infrastructure/python/`, with its own package metadata, dependency declarations, tests, and
+  entry points;
+- permit the infrastructure package to consume only the narrow application-integration interface;
+  if doing so would require the complete backend distribution, extract the shared contract
+  interface into a minimal package in the same change rather than duplicating validators or
+  contract models; and
+- complete the ADR-029 path migration atomically across imports, code defaults, Make targets,
+  scripts, workflows, fixtures, manifests, checksums, tests, documentation, and release audits.
+
+The refactor must preserve the existing project-bootstrap, credential-free plan-review, and
+fail-before-destruction behavior and authority boundaries. Infrastructure tooling must be runnable
+and testable without installing the FastAPI/LangGraph application dependency set; the backend must
+not import infrastructure execution code. No cloud mutation, attachment deployment, registration,
+DNS operation, OAuth operation, or former-project cleanup is authorized by the package move.
 
 ### Slice 5 — knowledge and Candidate Source Qualification
 

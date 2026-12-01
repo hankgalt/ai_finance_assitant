@@ -318,11 +318,35 @@ def test_local_project_environment_rejects_ambiguous_input(
     contents: str,
     message: str,
 ) -> None:
+    """Reject one malformed local file without disclosing its operator-local path.
+
+    The parametrized input is written beneath the isolated temporary directory, then parsed with
+    no process overrides. Each unsupported, duplicate, syntactically incomplete, or improperly
+    quoted selection must raise ``ProjectConfigurationError`` containing the bounded reason but
+    not the file path. The test performs local fixture I/O only and grants no provider authority.
+    """
+
     environment_file = _local_project_environment_file(tmp_path)
     environment_file.write_text(contents, encoding="utf-8")
 
-    with pytest.raises(ProjectConfigurationError, match=message):
+    with pytest.raises(ProjectConfigurationError, match=message) as captured:
         load_project_environment({}, environment_file)
+
+    assert str(environment_file) not in str(captured.value)
+
+
+def test_local_project_environment_read_failure_does_not_disclose_path(tmp_path: Path) -> None:
+    """Reject an unreadable local selection without exposing its path.
+
+    The temporary directory is deliberately passed where a file is required, exercising the local
+    read failure without provider access. ``ProjectConfigurationError`` must report only the
+    bounded read failure and must exclude the supplied path; no file or cloud state is mutated.
+    """
+
+    with pytest.raises(ProjectConfigurationError, match="could not be read") as captured:
+        load_project_environment({}, tmp_path)
+
+    assert str(tmp_path) not in str(captured.value)
 
 
 def test_project_environment_file_defaults_to_repository_root() -> None:
@@ -676,6 +700,32 @@ def test_cli_requires_local_approval_before_provider_readback(
     assert BILLING_ACCOUNT not in stderr
     assert "No cloud mutation is authorized by this prompt" in stderr
     assert "gcloud readiness inspection was not approved" in stderr
+
+
+def test_cli_configuration_failure_does_not_disclose_environment_file_path(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Keep a rejected local environment-file path out of terminal output.
+
+    The test clears all allow-listed process overrides, writes one unsupported key to a temporary
+    file, and invokes the public CLI ``check`` operation. The command must return status two and
+    emit the bounded configuration reason to captured stderr without the selected path. Parsing
+    fails before gcloud construction, provider access, or any state transition.
+    """
+
+    for key in PROJECT_ENVIRONMENT_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    environment_file = _local_project_environment_file(tmp_path)
+    environment_file.write_text("UNSUPPORTED=value\n", encoding="utf-8")
+
+    exit_code = gcp_project_cli.main(["check", "--environment-file", str(environment_file)])
+
+    assert exit_code == 2
+    stderr = capsys.readouterr().err
+    assert "unsupported key" in stderr
+    assert str(environment_file) not in stderr
 
 
 def test_cli_readiness_json_excludes_billing_details(

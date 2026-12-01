@@ -13,7 +13,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol, TypeAlias
 
 PROJECT_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 PROJECT_NUMBER_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
@@ -40,6 +40,11 @@ BOOTSTRAP_SERVICES = frozenset(
     }
 )
 
+ProjectParentKind: TypeAlias = Literal["folders", "organizations"]
+ProjectBootstrapAction: TypeAlias = Literal["Create", "Repair", "No change"]
+ProjectLifecycleOutcome: TypeAlias = Literal["verified", "unchanged", "bootstrapped"]
+ProjectReadinessOutcome: TypeAlias = Literal["ready"]
+
 
 class ProjectConfigurationError(ValueError):
     """Raised before provider access when operator project inputs are incomplete."""
@@ -57,7 +62,15 @@ def load_project_environment(
     environment: Mapping[str, str],
     environment_file: Path,
 ) -> dict[str, str]:
-    """Load allow-listed local values, with explicit process values taking precedence."""
+    """Load one optional allow-listed local environment and apply process overrides.
+
+    ``environment_file`` is read as UTF-8 data without shell evaluation; a missing file is treated
+    as empty. Only ``PROJECT_ENVIRONMENT_KEYS`` are returned, and a key present in ``environment``
+    replaces the file value even when explicitly empty. Malformed, duplicate, unsupported,
+    improperly quoted, or unreadable input raises ``ProjectConfigurationError`` with the line
+    number when applicable but never the local path. The function performs no provider access or
+    mutation.
+    """
 
     file_values: dict[str, str] = {}
     try:
@@ -65,9 +78,7 @@ def load_project_environment(
     except FileNotFoundError:
         contents = ""
     except OSError as error:
-        raise ProjectConfigurationError(
-            f"could not read project environment file {environment_file}"
-        ) from error
+        raise ProjectConfigurationError("project environment file could not be read") from error
 
     for line_number, source_line in enumerate(contents.splitlines(), start=1):
         line = source_line.strip()
@@ -77,21 +88,23 @@ def load_project_environment(
         key = key.strip()
         if not separator or not key:
             raise ProjectConfigurationError(
-                f"{environment_file}:{line_number} must use KEY=VALUE syntax"
+                f"project environment file line {line_number} must use KEY=VALUE syntax"
             )
         if key not in PROJECT_ENVIRONMENT_KEYS:
             raise ProjectConfigurationError(
-                f"{environment_file}:{line_number} contains unsupported key {key}"
+                f"project environment file line {line_number} contains unsupported key {key}"
             )
         if key in file_values:
-            raise ProjectConfigurationError(f"{environment_file}:{line_number} repeats {key}")
+            raise ProjectConfigurationError(
+                f"project environment file line {line_number} repeats {key}"
+            )
         value = raw_value.strip()
         begins_with_quote = value.startswith(("'", '"'))
         ends_with_quote = value.endswith(("'", '"'))
         if begins_with_quote or ends_with_quote:
             if len(value) < 2 or value[0] != value[-1] or value[0] not in {"'", '"'}:
                 raise ProjectConfigurationError(
-                    f"{environment_file}:{line_number} has unmatched quotes"
+                    f"project environment file line {line_number} has unmatched quotes"
                 )
             value = value[1:-1]
         file_values[key] = value
@@ -104,20 +117,24 @@ def load_project_environment(
 
 @dataclass(frozen=True, slots=True)
 class ProjectParent:
-    """Exact organization or folder selected by the Finance operator."""
+    """Exact validated organization or folder selected by the Finance operator."""
 
-    kind: str
+    kind: ProjectParentKind
     identifier: str
 
     @property
     def reference(self) -> str:
-        """Return the canonical Resource Manager parent reference."""
+        """Return the canonical Resource Manager reference without external access or failure."""
 
         return f"{self.kind}/{self.identifier}"
 
     @property
     def create_flag(self) -> str:
-        """Return the explicit gcloud project-create parent flag."""
+        """Return the exact gcloud create flag for this already validated parent.
+
+        The property performs no provider access and cannot select a parent implicitly; callers may
+        pass the returned value only to the bounded project-create operation.
+        """
 
         singular = "folder" if self.kind == "folders" else "organization"
         return f"--{singular}={self.identifier}"
@@ -141,7 +158,14 @@ class ProjectConfiguration:
         require_number: bool,
         require_name: bool,
     ) -> ProjectConfiguration:
-        """Build an exact configuration without accepting implicit gcloud defaults."""
+        """Validate operator values and return one exact Finance project configuration.
+
+        ``environment`` supplies only named ``FA_GCP_*`` selections. ``require_number`` and
+        ``require_name`` tighten the fields required by readback and bootstrap operations. The
+        method returns an immutable configuration with exactly one validated organization/folder
+        parent. Invalid or ambiguous values raise ``ProjectConfigurationError`` before provider
+        access; no active gcloud project, account, parent, or billing default is inspected.
+        """
 
         project_id = environment.get("FA_GCP_PROJECT_ID", "").strip()
         project_number = environment.get("FA_GCP_PROJECT_NUMBER", "").strip() or None
@@ -190,7 +214,12 @@ class CommandRunner(Protocol):
     """Minimal subprocess seam used by the project lifecycle."""
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
-        """Execute one allow-listed provider command and return captured output."""
+        """Execute one caller-allow-listed gcloud argument vector and return captured output.
+
+        Implementations must avoid shell expansion and active-project mutation. A nonzero provider
+        status is returned inside ``CommandResult``; failure to start or finish the executable may
+        raise ``ProjectOperationError``. Callers remain responsible for redacting captured output.
+        """
 
         ...
 
@@ -199,12 +228,22 @@ class GcloudCommandRunner:
     """Run bounded gcloud commands without reading or changing its project default."""
 
     def __init__(self, executable: str = "gcloud") -> None:
-        """Select the gcloud executable without invoking it or reading configuration."""
+        """Store the gcloud executable name without invoking it or reading configuration.
+
+        Construction has no external side effect. The executable is used only by later bounded
+        calls through ``run`` and does not imply authority for a cloud mutation.
+        """
 
         self._executable = executable
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
-        """Execute one non-interactive command and capture its complete result."""
+        """Execute one non-interactive gcloud command and capture its complete result.
+
+        The supplied argument vector is invoked without a shell, with ``--quiet`` appended and a
+        120-second deadline. Stdout, stderr, and the return code are returned without printing.
+        Missing executables and timeouts raise a generic ``ProjectOperationError``. The adapter does
+        not set or change the active gcloud project; mutation authority is constrained by callers.
+        """
 
         try:
             completed = subprocess.run(
@@ -236,7 +275,7 @@ class ProjectReadback:
 class ProjectLifecycleResult:
     """Secret-free result returned by bootstrap or a read-only check."""
 
-    outcome: str
+    outcome: ProjectLifecycleOutcome
     readback: ProjectReadback
 
 
@@ -244,7 +283,7 @@ class ProjectLifecycleResult:
 class ProjectBootstrapPreview:
     """Exact provider-resolved scope shown before a project mutation."""
 
-    action: str
+    action: ProjectBootstrapAction
     authenticated_account: str
     project_id: str
     project_name: str
@@ -261,14 +300,20 @@ class ProjectBootstrapPreview:
 class ProjectBootstrapReadiness:
     """Read-only result shared by bootstrap preflight and the mutating operation."""
 
-    outcome: str
+    outcome: ProjectReadinessOutcome
     preview: ProjectBootstrapPreview
     readback: ProjectReadback | None
     complete: bool
 
 
 def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
-    """Decode one successful provider result as a JSON object with bounded errors."""
+    """Decode one successful provider result as a mutable JSON object.
+
+    ``result`` is captured provider output and ``operation`` is a non-sensitive label used only in
+    fixed error text. A nonzero status, invalid JSON, or non-object document raises
+    ``ProjectOperationError`` without reflecting provider output. The function performs no external
+    access, logging, mutation, or partial return.
+    """
 
     if result.returncode != 0:
         raise ProjectOperationError(f"{operation} failed")
@@ -282,7 +327,13 @@ def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
 
 
 def _json_array(result: CommandResult, operation: str) -> list[object]:
-    """Decode one successful provider result as a JSON array with bounded errors."""
+    """Decode one successful provider result as a mutable JSON array.
+
+    ``result`` is captured provider output and ``operation`` is a non-sensitive label used only in
+    fixed error text. A nonzero status, invalid JSON, or non-array document raises
+    ``ProjectOperationError`` without reflecting provider output. The function performs no external
+    access, logging, mutation, or partial return.
+    """
 
     if result.returncode != 0:
         raise ProjectOperationError(f"{operation} failed")
@@ -335,7 +386,12 @@ def _provider_failure_message(operation: str, result: CommandResult) -> str:
 
 
 def _parent_reference(value: object) -> str | None:
-    """Normalize supported Resource Manager parent representations or return ``None``."""
+    """Normalize one supported Resource Manager parent representation.
+
+    The input may be a canonical string or the legacy provider object shape. A validated
+    ``folders/ID`` or ``organizations/ID`` reference is returned; unsupported or malformed values
+    return ``None``. The pure helper never raises, performs external access, or chooses a parent.
+    """
 
     if isinstance(value, str) and re.fullmatch(r"(?:folders|organizations)/[1-9][0-9]*", value):
         return value
@@ -348,7 +404,12 @@ def _parent_reference(value: object) -> str | None:
 
 
 def _service_name(value: object) -> str | None:
-    """Extract one enabled Google API service name from supported gcloud JSON shapes."""
+    """Extract one enabled service name from supported gcloud JSON shapes.
+
+    A direct or nested provider name is normalized to its ``*.googleapis.com`` suffix. Unsupported
+    input returns ``None``. The pure helper never raises, mutates input, performs provider access,
+    or treats an unrecognized value as an enabled service.
+    """
 
     if not isinstance(value, dict):
         return None
@@ -367,15 +428,30 @@ def _service_name(value: object) -> str | None:
 
 
 class GcpProjectLifecycle:
-    """Create or verify the Finance project while keeping Terraform ownership separate."""
+    """Create or verify the Finance project while keeping Terraform ownership separate.
+
+    The module reads exact provider state and may create/repair only the project, billing link, and
+    minimum bootstrap APIs after caller confirmation. It never creates Terraform state,
+    Application State, workload, networking, route, registration, or Platform-owned resources.
+    """
 
     def __init__(self, runner: CommandRunner) -> None:
-        """Inject the bounded provider adapter without performing provider access."""
+        """Inject the bounded provider adapter without performing provider access.
+
+        The runner supplies every later gcloud interaction and enables deterministic fake-based
+        tests. Construction changes no lifecycle state and grants no mutation authority.
+        """
 
         self._runner = runner
 
     def _run(self, arguments: Sequence[str], operation: str) -> CommandResult:
-        """Execute one provider mutation and convert any failure to safe operator detail."""
+        """Execute one authorized provider mutation and return its successful result.
+
+        ``arguments`` must already be the allow-listed vector selected by ``bootstrap``;
+        ``operation`` selects fixed corrective guidance. The injected runner is the only external
+        interaction. A nonzero provider status raises ``ProjectOperationError`` with redacted,
+        bounded text; raw provider output is never returned through the exception.
+        """
 
         result = self._runner.run(arguments)
         if result.returncode != 0:
@@ -383,7 +459,14 @@ class GcpProjectLifecycle:
         return result
 
     def _read_project_document(self, project_id: str) -> dict[str, object] | None:
-        """Read an exact project or distinguish confirmed absence from ambiguous access denial."""
+        """Read one exact project and distinguish absence from ambiguous access denial.
+
+        The project ID is passed explicitly to gcloud; no active-project default is used. A valid
+        provider object is returned, confirmed absence returns ``None``, and Google's combined
+        inaccessible-or-missing response raises ``ProjectExistenceUnconfirmedError``. Every other
+        provider or shape failure raises ``ProjectOperationError`` without raw output. This method
+        is read-only and changes no project state.
+        """
 
         result = self._runner.run(["projects", "describe", project_id, "--format=json"])
         if result.returncode == 0:
@@ -402,7 +485,13 @@ class GcpProjectLifecycle:
         raise ProjectOperationError("project readback failed; absence was not established")
 
     def _read_authenticated_account(self) -> str:
-        """Return the sole active gcloud account selected for the approved inspection."""
+        """Return the sole active gcloud account after approved read-only inspection.
+
+        The injected runner reads gcloud account configuration and returns the normalized account
+        string only when exactly one entry is active. Missing, failed, malformed, empty, or
+        ambiguous readback raises ``ProjectOperationError``. The method does not log in, switch
+        accounts, select a project, or authorize mutation.
+        """
 
         accounts = _json_array(
             self._runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"]),
@@ -424,7 +513,13 @@ class GcpProjectLifecycle:
         return active_accounts[0]
 
     def _read_parent(self, parent: ProjectParent) -> tuple[str, str]:
-        """Validate and return the selected parent's display name and active state."""
+        """Validate the exact selected parent and return its display name and active state.
+
+        The immutable ``parent`` determines the organization/folder read command. Provider access
+        is read-only. Reference, display-name, shape, or lifecycle drift raises
+        ``ProjectOperationError``; only an exact active parent returns. The method never discovers,
+        selects, creates, moves, or mutates a parent.
+        """
 
         if parent.kind == "folders":
             arguments = [
@@ -452,7 +547,13 @@ class GcpProjectLifecycle:
         return display_name.strip(), state
 
     def _read_billing_account(self, billing_account_id: str) -> tuple[str, bool]:
-        """Validate the exact selected billing account and return non-secret display posture."""
+        """Validate the selected billing account and return its display name and open state.
+
+        The bare operator-selected ID is read exactly through gcloud. Provider failure, identity
+        mismatch, incomplete shape, or a closed account raises ``ProjectOperationError``. The
+        method is read-only and does not choose, link, print, or persist the account; callers may
+        use the returned display name only in the separately approved confirmation ceremony.
+        """
 
         reference = f"billingAccounts/{billing_account_id}"
         document = _json_object(
@@ -476,7 +577,15 @@ class GcpProjectLifecycle:
         return display_name.strip(), is_open
 
     def read(self, project_id: str) -> ProjectReadback | None:
-        """Read the project, billing link, and minimum bootstrap APIs exactly."""
+        """Read exact project identity, billing linkage, and enabled-service posture.
+
+        ``project_id`` is used for every project-scoped gcloud call, so no active-project default is
+        consulted. Confirmed absence returns ``None``; an existing project returns immutable
+        ``ProjectReadback`` only after its identity, parent, billing shape, and service response are
+        structurally valid. Provider, access, parse, or shape failures raise
+        ``ProjectOperationError``. The method performs read-only external calls and never mutates,
+        prints, or persists provider state.
+        """
 
         project = self._read_project_document(project_id)
         if project is None:
@@ -536,7 +645,13 @@ class GcpProjectLifecycle:
         *,
         require_services: bool,
     ) -> None:
-        """Require exact project, parent, billing, number, and optional service identity."""
+        """Require readback to match the operator-selected project configuration exactly.
+
+        The immutable configuration and provider readback are compared for project ID, optional
+        assigned number, active lifecycle, parent, billing link, and—when ``require_services`` is
+        true—the complete minimum bootstrap API set. Success returns ``None``; any drift raises
+        ``ProjectOperationError``. The pure validation performs no provider access or mutation.
+        """
 
         if readback.project_id != configuration.project_id:
             raise ProjectOperationError("project ID readback mismatch")
@@ -556,7 +671,14 @@ class GcpProjectLifecycle:
             raise ProjectOperationError("project bootstrap services are incomplete")
 
     def check(self, configuration: ProjectConfiguration) -> ProjectLifecycleResult:
-        """Require exact readback before a later infrastructure operation."""
+        """Verify the complete selected project posture for a later infrastructure operation.
+
+        ``configuration`` must include the provider-assigned project number. The method performs
+        read-only provider access through ``read`` and returns a ``verified`` result only after
+        exact identity, parent, billing, lifecycle, and bootstrap-service validation. Absence,
+        ambiguity, or drift raises ``ProjectOperationError``. It never repairs or mutates cloud
+        state and is the prerequisite for later separately authorized infrastructure actions.
+        """
 
         readback = self.read(configuration.project_id)
         if readback is None:
@@ -565,7 +687,17 @@ class GcpProjectLifecycle:
         return ProjectLifecycleResult("verified", readback)
 
     def bootstrap_check(self, configuration: ProjectConfiguration) -> ProjectBootstrapReadiness:
-        """Validate every read-only bootstrap prerequisite without requesting mutation."""
+        """Resolve and validate every bootstrap prerequisite without mutation.
+
+        The selected configuration supplies the exact project, parent, billing account, and
+        optional assigned number. Read-only gcloud calls determine existing posture, the sole active
+        account, active parent, and open billing account. The returned ``ready`` result contains a
+        ``Create``, ``Repair``, or ``No change`` preview plus any project readback. Invalid,
+        conflicting, inaccessible, or incomplete selections raise ``ProjectOperationError``;
+        provider ambiguity is labelled for a confirmed create attempt. No confirmation is requested
+        here and no project, billing, service, Terraform, network, workload, or Platform state is
+        mutated.
+        """
 
         project_existence_unconfirmed = False
         try:
@@ -593,7 +725,9 @@ class GcpProjectLifecycle:
 
         if configuration.project_name is None:
             raise ProjectOperationError("project name is required for project bootstrap")
-        action = "No change" if complete else "Create" if before is None else "Repair"
+        action: ProjectBootstrapAction = (
+            "No change" if complete else "Create" if before is None else "Repair"
+        )
         authenticated_account = self._read_authenticated_account()
         parent_display_name, parent_state = self._read_parent(configuration.parent)
         billing_display_name, billing_open = self._read_billing_account(
@@ -620,7 +754,18 @@ class GcpProjectLifecycle:
         *,
         confirm: Callable[[ProjectBootstrapPreview], bool],
     ) -> ProjectLifecycleResult:
-        """Create or repair only the project boundary, then verify provider readback."""
+        """Create or repair the bounded project boundary and verify exact final readback.
+
+        ``configuration`` names the exact target and ``confirm`` is invoked once with the resolved
+        preview only when a mutation is required. The method repeats ``bootstrap_check`` before
+        confirmation, returns ``unchanged`` for an already complete target, and otherwise may create
+        the project, link billing, and enable only ``BOOTSTRAP_SERVICES``. Declined approval,
+        provider failure, ambiguous state, or final drift raises ``ProjectOperationError``; partial
+        provider success is not described as complete and a rerun enters the readback-driven repair
+        path. Success returns ``bootstrapped`` with exact post-mutation readback. The method never
+        creates Terraform state, Application State, workload, network attachment, route,
+        registration, or another App Platform resource.
+        """
 
         readiness = self.bootstrap_check(configuration)
         before = readiness.readback

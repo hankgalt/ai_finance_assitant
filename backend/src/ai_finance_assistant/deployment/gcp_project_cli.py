@@ -25,7 +25,12 @@ DEFAULT_PROJECT_ENVIRONMENT_FILE = Path(__file__).resolve().parents[4] / ".env" 
 
 
 def _accept(prompt: str) -> bool:
-    """Return true only for an explicit affirmative interactive operator response."""
+    """Read one acknowledgment prompt and accept only an explicit ``y`` or ``yes``.
+
+    ``prompt`` is displayed by Python's input function. EOF, interruption, empty input, and every
+    non-affirmative value return ``False``; no exception or partial approval escapes. The helper
+    performs terminal I/O only and grants no provider authority by itself.
+    """
 
     try:
         answer = input(prompt)
@@ -35,7 +40,13 @@ def _accept(prompt: str) -> bool:
 
 
 def _confirm_provider_readback(configuration: ProjectConfiguration) -> bool:
-    """Request approval before gcloud identity or selected-resource readback."""
+    """Display the selected read-only scope and request provider-inspection approval.
+
+    ``configuration`` supplies the already validated project and parent. The function writes only
+    bounded non-secret scope to stderr, redacts billing details, and returns the result of one
+    interactive acknowledgment. It performs no gcloud call or mutation; denial leaves provider
+    state untouched and is converted to a lifecycle refusal by ``main``.
+    """
 
     print("GCP PROJECT READINESS ACCESS", file=sys.stderr)
     print(f"Project ID: {configuration.project_id}", file=sys.stderr)
@@ -50,7 +61,13 @@ def _confirm_provider_readback(configuration: ProjectConfiguration) -> bool:
 
 
 def _confirm(preview: ProjectBootstrapPreview) -> bool:
-    """Present the provider-resolved mutation scope and request a second approval."""
+    """Present the provider-resolved mutation scope and request separate approval.
+
+    ``preview`` contains exact values established by the read-only readiness pass. The function
+    writes the account, project, parent, action, and redacted billing posture to stderr, labels an
+    ambiguous project lookup, and returns one interactive acknowledgment. It performs no provider
+    access or mutation; only ``GcpProjectLifecycle.bootstrap`` may act on an affirmative result.
+    """
 
     print("GCP PROJECT BOOTSTRAP", file=sys.stderr)
     print(f"Action: {preview.action}", file=sys.stderr)
@@ -78,7 +95,13 @@ def _confirm(preview: ProjectBootstrapPreview) -> bool:
 
 
 def _readiness_document(readiness: ProjectBootstrapReadiness) -> dict[str, object]:
-    """Serialize readiness without exposing provider-derived billing details."""
+    """Serialize one readiness result into a bounded operator JSON document.
+
+    The returned mapping includes action, exact project/parent posture, account, and an optional
+    assigned project number. Billing identity and display data, credentials, raw provider output,
+    and local paths are excluded. The pure transformation performs no I/O, mutation, or validation
+    beyond the invariants already established by ``bootstrap_check``.
+    """
 
     preview = readiness.preview
     document: dict[str, object] = {
@@ -100,7 +123,13 @@ def _readiness_document(readiness: ProjectBootstrapReadiness) -> dict[str, objec
 
 
 def _lifecycle_document(result: ProjectLifecycleResult) -> dict[str, object]:
-    """Serialize a successful lifecycle result using a safe billing marker."""
+    """Serialize a verified lifecycle result into a bounded operator JSON document.
+
+    The immutable result supplies the exact project identity and enabled services. The returned
+    mapping replaces billing identity with a boolean validation marker and excludes credentials,
+    raw provider output, and local paths. The pure transformation performs no external access,
+    state transition, or mutation.
+    """
 
     readback = result.readback
     return {
@@ -115,7 +144,18 @@ def _lifecycle_document(result: ProjectLifecycleResult) -> dict[str, object]:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Run one explicit project operation and emit a secret-free JSON result."""
+    """Run one explicit project operation and emit bounded operator output.
+
+    ``arguments`` selects ``bootstrap-check``, ``bootstrap``, or ``check`` and may select a local
+    allow-listed environment file; ``None`` uses process arguments. The command loads and validates
+    configuration, requires readback approval before bootstrap inspection, requires a separate
+    resolved-scope approval before mutation, then delegates all gcloud access to
+    ``GcpProjectLifecycle``. Success prints redacted JSON and returns zero; initial bootstrap also
+    prints the assigned-number export instruction. Configuration, denial, provider, or readback
+    failure prints one bounded refusal to stderr and returns two. The command never changes the
+    active gcloud project or creates Terraform state, workloads, networking, routes, registration,
+    or Platform-owned resources.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("bootstrap", "bootstrap-check", "check"))

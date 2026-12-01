@@ -51,7 +51,13 @@ class CommandRunner(Protocol):
         cwd: Path,
         environment: Mapping[str, str],
     ) -> str:
-        """Return stdout or raise ``FoundationPlanError`` without logging command output."""
+        """Execute one bounded Terraform argument vector and return captured stdout.
+
+        ``cwd`` selects the qualification-only root and ``environment`` supplies the isolated,
+        credential-free process context. Implementations must avoid shell expansion, logging, apply,
+        and provider-state access. Missing commands, timeouts, nonzero status, or unsafe invocation
+        raise ``FoundationPlanError`` without reflecting command output.
+        """
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,7 +106,8 @@ def _json_object(path: Path, description: str) -> dict[str, Any]:
 
     The path and a non-sensitive description are inputs. The returned mapping is mutable only for
     local normalization. Missing, unreadable, malformed, or non-object files raise
-    ``FoundationPlanError`` without returning partial content or performing external I/O.
+    ``FoundationPlanError`` without returning partial content. The function performs only the
+    selected local file read; it makes no provider, Terraform, network, or Platform State call.
     """
 
     try:
@@ -222,7 +229,13 @@ def _resource_changes(plan: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
 
 
 def _walk_strings(value: object) -> tuple[str, ...]:
-    """Return every string nested in JSON-compatible plan values without modifying them."""
+    """Return every string nested in one JSON-compatible plan value.
+
+    ``value`` may contain mappings, lists, tuples, primitives, or nested combinations. The pure
+    recursive traversal preserves encounter order, ignores non-string leaves, returns an immutable
+    tuple, and never mutates input, raises for supported JSON-compatible values, or performs
+    external access.
+    """
 
     if isinstance(value, str):
         return (value,)
@@ -234,7 +247,12 @@ def _walk_strings(value: object) -> tuple[str, ...]:
 
 
 def _nested_values(value: object, key: str) -> tuple[object, ...]:
-    """Return values for every exact key nested in JSON-compatible plan content."""
+    """Return every value associated with an exact nested plan key.
+
+    ``value`` is recursively traversed through mappings, lists, and tuples; ``key`` is matched
+    literally rather than as a path. Values are returned in encounter order as an immutable tuple.
+    The pure helper ignores unsupported leaves, mutates nothing, and performs no external access.
+    """
 
     if isinstance(value, Mapping):
         matches = (value[key],) if key in value else ()
@@ -250,7 +268,13 @@ def _single_resource_values(
     values_by_type: Mapping[str, Sequence[Mapping[str, Any]]],
     resource_type: str,
 ) -> Mapping[str, Any]:
-    """Return the sole planned value object for one topology-defining resource type."""
+    """Return the sole planned value object for one topology-defining resource type.
+
+    ``values_by_type`` contains normalized post-plan values and ``resource_type`` selects the
+    required family. Exactly one match is an invariant; zero or multiple matches raise
+    ``FoundationPlanError`` before topology evidence can pass. The pure helper returns the existing
+    mapping without mutation or external access.
+    """
 
     matches = values_by_type.get(resource_type, ())
     if len(matches) != 1:
@@ -262,7 +286,13 @@ def _review_iam_roles(
     values_by_type: Mapping[str, Sequence[Mapping[str, Any]]],
     policy: Mapping[str, Any],
 ) -> None:
-    """Require exact reviewed IAM role counts for every foundation IAM resource family."""
+    """Require exact reviewed IAM role counts for every foundation IAM resource family.
+
+    Planned resource values and the committed policy are the only inputs. Each policy family and
+    positive count is validated, planned roles are counted, and any malformed or unequal posture
+    raises ``FoundationPlanError``. Success returns ``None``. The deterministic review performs no
+    mutation, provider access, logging, or inference beyond the exact role allow-list.
+    """
 
     required_role_counts = policy.get("required_iam_role_counts")
     if not isinstance(required_role_counts, Mapping):

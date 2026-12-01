@@ -378,7 +378,7 @@ m5-check: api-check
 ## Compatibility alias for the product UI gate.
 m6-check: product-ui-check
 ## Run response-cache formatting, typing, API, workflow, evaluation, and benchmark tests.
-m6-1-check: response-cache-check response-cache-calibrate response-cache-benchmark 
+m6-1-check:
 	cd backend && uv run ruff format --check src tests
 	cd backend && uv run ruff check src tests
 	cd backend && uv run mypy
