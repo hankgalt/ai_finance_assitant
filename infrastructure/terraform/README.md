@@ -17,16 +17,15 @@ and workflow inputs are derived from the selected context. The selected Finance 
 contain the digest-preserving Cloud SQL Auth Proxy mirror named by
 `FA_CLOUD_SQL_PROXY_IMAGE`; no workload plan may reuse a mirror from another project.
 
-For a project that may not exist, supply the creation inputs and run the separate helper:
+For a project that may not exist, copy the allow-listed local template, select the exact creation
+inputs, and run the separate helper:
 
 ```bash
-export FA_GCP_PROJECT_ID=<new-finance-project-id>
-export FA_GCP_PROJECT_NAME='Finance Assistant Staging'
-export FA_GCP_BILLING_ACCOUNT_ID=<XXXXXX-XXXXXX-XXXXXX>
-export FA_GCP_FOLDER_ID=<numeric-folder-id> # or FA_GCP_ORGANIZATION_ID, never both
-
+cp .env/.gcp.env.example .env/.gcp.env
+# Edit .env/.gcp.env: set project ID/name, billing-account ID, and exactly one parent ID.
+make gcp-project-bootstrap-check
 make gcp-project-bootstrap
-export FA_GCP_PROJECT_NUMBER=<number returned by bootstrap>
+# Add the provider-assigned project number returned above to .env/.gcp.env.
 make gcp-project-check
 ```
 
@@ -34,9 +33,40 @@ make gcp-project-check
 creates or repairs only the exact project, parent, billing link, and the Resource Manager, Service
 Usage, and Cloud Storage APIs needed for Terraform bootstrap. It creates no state bucket, registry,
 identity, workload, database, network connection, App Platform route, or registration. Existing
-projects under another parent, ambiguous read failures, number mismatches, inactive lifecycle, and
-incomplete post-mutation readback fail closed. `gcp-project-check` is read-only and additionally
-requires the operator-supplied project number.
+projects under another parent, number mismatches, inactive lifecycle, and incomplete post-mutation
+readback fail closed. Google may intentionally report that a globally unique project ID is either
+inaccessible or unused. Only that exact provider response enters a confirmation-labelled
+create-only path: project creation must succeed before billing or API mutation, so an inaccessible
+existing ID, missing create permission, or global collision stops safely. Other ambiguous read
+failures remain closed. `gcp-project-check` is read-only and additionally requires the
+operator-supplied project number.
+
+Mutation failures preserve a bounded, single-line provider reason in the operator error. Known
+project-ID collisions and project-creation authorization failures are translated into direct
+corrective guidance without requiring access to local `gcloud` logs; full debug output and
+tracebacks are not emitted.
+
+Cloud Billing may reject an otherwise valid link with a project-link quota failure that is not
+visible in billing-account `describe` output, so the read-only readiness check cannot pre-prove
+that capacity. The helper identifies the nested `QuotaFailure`, gives the provider quota-increase
+route, and explains that selecting another eligible billing account is also valid. If project
+creation already succeeded, rerunning bootstrap after resolving the quota enters `Repair` and does
+not create a second project.
+
+`gcp-project-bootstrap-check` is the non-mutating readiness gate consumed by the actual bootstrap.
+It validates the same local configuration, active `gcloud` account, exact parent, billing account,
+and any readable existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
+inaccessible-or-unused ID it can prove that the surrounding inputs are ready, but it cannot prove
+global ID availability or `resourcemanager.projects.create` permission without attempting the
+confirmed create. The actual bootstrap repeats this same readiness path immediately before asking
+for approval.
+
+Both helper commands first show the locally selected project, parent, and billing-account IDs and
+require approval before invoking any `gcloud` read. That first prompt authorizes only read-only
+inspection of the active CLI identity and exact selected resources. If bootstrap would create or
+repair anything, it then shows the resolved active account, parent name/state, billing-account
+name/state, and action in a separate mutation prompt. Declining either prompt exits before the
+corresponding provider access; a complete no-op rerun has no mutation prompt.
 
 The four creation choices above are explicit operator inputs: project ID, project display name,
 billing-account ID, and exactly one organization/folder ID. No organization display-name variable
@@ -47,6 +77,14 @@ name and open status. This is confirmation-only discovery: the helper never choo
 account's accessible organizations, folders, or billing accounts and never substitutes the active
 `gcloud` project. Unreadable, mismatched, inactive, or closed selections fail before confirmation
 or mutation.
+
+Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
+only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
+rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
+precedence over the corresponding file entry, including an explicitly empty value used to clear
+one parent choice. The local file is ignored by Git and is never updated automatically. Later
+Terraform and deployment scripts still require the validated project ID and number to be exported
+as described above.
 
 The remaining roots and runbooks below record the M11 IAP implementation. Their project inputs are
 now parameterized, but their Finance-owned VPC, IAP edge, and former lifecycle do not satisfy the

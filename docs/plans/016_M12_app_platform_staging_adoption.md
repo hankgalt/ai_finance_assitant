@@ -39,13 +39,28 @@ protected `feat/app-platform-migration` integration branch. Slice 0 requires no 
 plan, selection, registration, deployment, or infrastructure change. The current accepted platform
 interfaces and qualification evidence are external inputs that Finance implements against.
 
-Before Candidate Source Qualification or another external operation:
+Slice 3 explicitly authorizes the bounded `make gcp-project-bootstrap` external operation after:
+
+1. the exact helper revision is reviewed and accepted into the protected integration branch;
+2. the owner selects the destination project ID/name, organization/folder, billing account, and
+   project-creation operator; and
+3. the operator separately approves read-only `gcloud` identity/resource inspection,
+   `make gcp-project-bootstrap-check` passes for that exact authenticated operator and selections,
+   and a second prompt confirms the same resolved identity and scope before mutation.
+
+This authorization covers only creation or repair of the Finance-owned project boundary, billing
+link, and minimum bootstrap APIs. It does not authorize Terraform state, Application State,
+connectivity, workload, App Platform, registration, or route mutation. The provider-assigned
+project number must pass `make gcp-project-check` before any later infrastructure action.
+
+Before Candidate Source Qualification or any external operation other than that bounded project
+bootstrap:
 
 1. the exact current App Platform revision, applicable platform/fixture generation, absence of any
    predecessor Finance generation, Version 3 schema digests, platform qualification, and separate
    multi-attachment fixture qualification must be readable and pinned;
-2. the owner must select the destination project ID/number, organization/folder, billing account,
-   region, budget, and project-creation owner;
+2. the owner must confirm the provider-assigned destination project number and select the region,
+   budget, and remaining foundation inputs;
 3. a credential-free Terraform prototype must validate the selected Cloud SQL private-connectivity
    topology; Private Service Connect is preferred but not pre-approved by file presence;
 4. the owner must select the fresh Qdrant destination and approve the catalogue summary;
@@ -280,8 +295,8 @@ Implement project-parameterized bootstrap/state/WIF/registry/identity/budget/sec
 migration/retention modules and the selected private-connectivity topology. Reviewed plans must
 contain only Finance-owned resources and no Platform State mutation.
 
-The current Slice 3 branch establishes the first prerequisite without selecting or creating a live
-project:
+The current Slice 3 branch implements the reviewed, bounded project-creation action and the
+credential-free foundation prerequisites:
 
 - `FA_GCP_PROJECT_ID` and, after provider assignment, `FA_GCP_PROJECT_NUMBER` are required operator
   inputs for every relevant script; active Terraform roots have no former-project identifier
@@ -289,8 +304,21 @@ project:
 - `make gcp-project-bootstrap` creates or repairs only the exact project, selected parent, billing
   link, and minimum APIs needed to hand off to Terraform, then returns Google's project number. It
   requires explicit project ID/name, billing-account ID, and exactly one organization/folder ID;
+  missing process values may come from strict, Git-ignored `.env/.gcp.env`, while
+  explicitly exported values—including empty values—take precedence;
   before approval it uses the active authenticated `gcloud` account to resolve and display the
-  exact selected resources' names and active/open status without inferring any selection;
+  exact selected resources' names and active/open status without inferring any selection. When
+  Google conflates an inaccessible project ID with an unused ID, the confirmation labels existence
+  unconfirmed and project creation must succeed before any billing or API mutation. A collision,
+  authorization rejection, or other provider failure returns bounded operator-facing corrective
+  detail rather than requiring access to local `gcloud` logs. A nested Cloud Billing project-link
+  quota failure explains the quota-increase/alternate-account recovery and preserves the created
+  project for idempotent `Repair` on rerun;
+- `make gcp-project-bootstrap-check` runs that same configuration, identity, parent, billing, and
+  readable project-posture preflight without mutation and reports whether the bootstrap would
+  create, repair, or make no change. It cannot prove global ID availability or the parent-level
+  create permission until the confirmed create is attempted. It requires local approval before
+  reading the active `gcloud` identity or any selected provider resource;
 - `make gcp-project-check` requires the operator-supplied ID and number and verifies exact active
   project, parent, billing, and minimum-service readback;
 - the shared shell adapter rejects missing, malformed, inactive, or mismatched project identity and
@@ -300,11 +328,12 @@ project:
   workflows, Terraform defaults, registry paths, state-bucket paths, and IAP sentinels no longer
   select that project.
 
-Project bootstrap is a separate explicit operator action. It creates no Terraform state bucket,
-WIF identity, registry, service account, secret, database, VPC, App Platform project connection,
-route, attachment, or registration. Because Google assigns the number only after creation, an
-initial bootstrap may omit `FA_GCP_PROJECT_NUMBER`; its returned number must then be exported and
-pass `gcp-project-check` before any later infrastructure action.
+Project bootstrap is a separate, Slice 3-authorized operator action after the exact helper revision
+and selected inputs satisfy the entry gate above. It creates no Terraform state bucket, WIF
+identity, registry, service account, secret, database, VPC, App Platform project connection, route,
+attachment, or registration. Because Google assigns the number only after creation, an initial
+bootstrap may omit `FA_GCP_PROJECT_NUMBER`; its returned number must then be recorded in
+`.env/.gcp.env` or exported and pass `gcp-project-check` before any later infrastructure action.
 
 This partial Slice 3 result is not the Slice exit. The credential-free private-connectivity
 prototype, topology selection, App Platform bundle network binding, new foundation composition,

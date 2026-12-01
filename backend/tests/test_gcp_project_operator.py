@@ -8,16 +8,22 @@ from pathlib import Path
 
 import pytest
 
+from ai_finance_assistant.deployment import gcp_project_cli
 from ai_finance_assistant.deployment.gcp_project import (
     BOOTSTRAP_SERVICES,
+    PROJECT_ENVIRONMENT_KEYS,
     CommandResult,
     GcpProjectLifecycle,
     ProjectBootstrapPreview,
     ProjectConfiguration,
     ProjectConfigurationError,
     ProjectOperationError,
+    load_project_environment,
 )
-from ai_finance_assistant.deployment.gcp_project_cli import _confirm
+from ai_finance_assistant.deployment.gcp_project_cli import (
+    DEFAULT_PROJECT_ENVIRONMENT_FILE,
+    _confirm,
+)
 
 PROJECT_ID = "finance-assistant-staging"
 PROJECT_NUMBER = "123456789012"
@@ -39,6 +45,22 @@ def _environment(**overrides: str) -> dict[str, str]:
     return values
 
 
+def _local_project_environment_file(tmp_path: Path) -> Path:
+    environment_directory = tmp_path / ".env"
+    environment_directory.mkdir()
+    return environment_directory / ".gcp.env"
+
+
+def _set_project_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    **overrides: str,
+) -> None:
+    for key in PROJECT_ENVIRONMENT_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    for key, value in _environment(**overrides).items():
+        monkeypatch.setenv(key, value)
+
+
 class FakeGcloudRunner:
     """Stateful provider double for project lifecycle behavior."""
 
@@ -56,6 +78,9 @@ class FakeGcloudRunner:
         billing_display_name: str = "Finance Billing",
         billing_open: bool = True,
         active_account: str = ACTIVE_ACCOUNT,
+        ambiguous_missing_project: bool = False,
+        project_create_fails: bool = False,
+        billing_link_fails_with_quota: bool = False,
     ) -> None:
         self.exists = exists
         self.project_number = project_number
@@ -68,6 +93,9 @@ class FakeGcloudRunner:
         self.billing_display_name = billing_display_name
         self.billing_open = billing_open
         self.active_account = active_account
+        self.ambiguous_missing_project = ambiguous_missing_project
+        self.project_create_fails = project_create_fails
+        self.billing_link_fails_with_quota = billing_link_fails_with_quota
         self.calls: list[tuple[str, ...]] = []
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
@@ -75,6 +103,13 @@ class FakeGcloudRunner:
         self.calls.append(command)
         if command[:2] == ("projects", "describe"):
             if not self.exists:
+                if self.ambiguous_missing_project:
+                    return CommandResult(
+                        1,
+                        "",
+                        "does not have permission to access projects instance "
+                        "(or it may not exist): The caller does not have permission",
+                    )
                 return CommandResult(1, "", "NOT_FOUND: project does not exist")
             parent_kind, parent_id = self.parent.split("/", maxsplit=1)
             parent_type = "folder" if parent_kind == "folders" else "organization"
@@ -149,9 +184,26 @@ class FakeGcloudRunner:
                 "",
             )
         if command[:2] == ("projects", "create"):
+            if self.project_create_fails:
+                return CommandResult(
+                    1,
+                    "",
+                    "ERROR: (gcloud.projects.create) Project creation failed. The project ID "
+                    "you specified is already in use by another project. Please try an "
+                    "alternative ID.",
+                )
             self.exists = True
             return CommandResult(0, "", "")
         if command[:3] == ("billing", "projects", "link"):
+            if self.billing_link_fails_with_quota:
+                return CommandResult(
+                    1,
+                    "",
+                    "ERROR: (gcloud.billing.projects.link) FAILED_PRECONDITION: Precondition "
+                    "check failed.\n- '@type': type.googleapis.com/google.rpc.QuotaFailure\n"
+                    "  violations:\n  - description: 'Cloud billing quota exceeded: "
+                    "https://support.google.com/code/contact/billing_quota_increase'\n",
+                )
             self.billing_enabled = True
             self.billing_account = f"billingAccounts/{BILLING_ACCOUNT}"
             return CommandResult(0, "", "")
@@ -183,6 +235,85 @@ def test_project_configuration_requires_exact_id_number_billing_and_one_parent()
         _configuration(_environment(FA_GCP_BILLING_ACCOUNT_ID="billingAccounts/invalid"))
     with pytest.raises(ProjectConfigurationError, match="exactly one"):
         _configuration(_environment(FA_GCP_ORGANIZATION_ID="987654321098"))
+
+
+def test_local_project_environment_supplies_unexported_values(tmp_path: Path) -> None:
+    environment_file = _local_project_environment_file(tmp_path)
+    environment_file.write_text(
+        "\n".join(
+            (
+                "# Finance-owned project selection",
+                f"FA_GCP_PROJECT_ID={PROJECT_ID}",
+                "FA_GCP_PROJECT_NAME='Finance Assistant Staging'",
+                f"FA_GCP_PROJECT_NUMBER={PROJECT_NUMBER}",
+                f"FA_GCP_BILLING_ACCOUNT_ID={BILLING_ACCOUNT}",
+                f"FA_GCP_FOLDER_ID={PARENT_ID}",
+                "FA_GCP_ORGANIZATION_ID=",
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_project_environment({}, environment_file)
+    configuration = _configuration(loaded)
+
+    assert configuration.project_id == PROJECT_ID
+    assert configuration.project_name == "Finance Assistant Staging"
+    assert configuration.parent.reference == f"folders/{PARENT_ID}"
+
+
+def test_explicit_environment_overrides_local_file_including_empty_value(tmp_path: Path) -> None:
+    organization_id = "987654321098"
+    environment_file = _local_project_environment_file(tmp_path)
+    environment_file.write_text(
+        "\n".join(
+            (
+                "FA_GCP_PROJECT_ID=wrong-project",
+                "FA_GCP_PROJECT_NAME=Wrong Project",
+                f"FA_GCP_PROJECT_NUMBER={PROJECT_NUMBER}",
+                f"FA_GCP_BILLING_ACCOUNT_ID={BILLING_ACCOUNT}",
+                f"FA_GCP_FOLDER_ID={PARENT_ID}",
+            )
+        ),
+        encoding="utf-8",
+    )
+    explicit = {
+        "FA_GCP_PROJECT_ID": PROJECT_ID,
+        "FA_GCP_PROJECT_NAME": "Finance Assistant Staging",
+        "FA_GCP_FOLDER_ID": "",
+        "FA_GCP_ORGANIZATION_ID": organization_id,
+    }
+
+    loaded = load_project_environment(explicit, environment_file)
+    configuration = _configuration(loaded)
+
+    assert configuration.project_id == PROJECT_ID
+    assert configuration.parent.reference == f"organizations/{organization_id}"
+
+
+@pytest.mark.parametrize(
+    "contents, message",
+    [
+        ("UNRELATED=value", "unsupported key"),
+        (f"FA_GCP_PROJECT_ID={PROJECT_ID}\nFA_GCP_PROJECT_ID=duplicate", "repeats"),
+        ("FA_GCP_PROJECT_ID", "KEY=VALUE"),
+        ("FA_GCP_PROJECT_NAME='unfinished", "unmatched quotes"),
+    ],
+)
+def test_local_project_environment_rejects_ambiguous_input(
+    tmp_path: Path,
+    contents: str,
+    message: str,
+) -> None:
+    environment_file = _local_project_environment_file(tmp_path)
+    environment_file.write_text(contents, encoding="utf-8")
+
+    with pytest.raises(ProjectConfigurationError, match=message):
+        load_project_environment({}, environment_file)
+
+
+def test_project_environment_file_defaults_to_repository_root() -> None:
+    assert DEFAULT_PROJECT_ENVIRONMENT_FILE == REPO_ROOT / ".env" / ".gcp.env"
 
 
 def test_read_only_check_requires_matching_project_identity_and_posture() -> None:
@@ -251,6 +382,125 @@ def test_bootstrap_creates_missing_project_and_returns_provider_number() -> None
     assert any(call[:2] == ("services", "enable") for call in runner.calls)
 
 
+def test_bootstrap_check_reports_create_readiness_without_mutation() -> None:
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+    )
+
+    readiness = GcpProjectLifecycle(runner).bootstrap_check(
+        _configuration(_environment(FA_GCP_PROJECT_NUMBER=""), require_number=False)
+    )
+
+    assert readiness.outcome == "ready"
+    assert readiness.complete is False
+    assert readiness.preview.action == "Create"
+    assert readiness.preview.project_existence_unconfirmed is True
+    assert not any(
+        call[:2] in {("projects", "create"), ("services", "enable")}
+        or call[:3] == ("billing", "projects", "link")
+        for call in runner.calls
+    )
+
+
+def test_bootstrap_check_reports_repair_or_no_change_for_existing_project() -> None:
+    repair_runner = FakeGcloudRunner(
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+    )
+    repair = GcpProjectLifecycle(repair_runner).bootstrap_check(_configuration())
+
+    complete_runner = FakeGcloudRunner()
+    complete = GcpProjectLifecycle(complete_runner).bootstrap_check(_configuration())
+
+    assert repair.preview.action == "Repair"
+    assert repair.complete is False
+    assert complete.preview.action == "No change"
+    assert complete.complete is True
+    for runner in (repair_runner, complete_runner):
+        assert not any(
+            call[:2] in {("projects", "create"), ("services", "enable")}
+            or call[:3] == ("billing", "projects", "link")
+            for call in runner.calls
+        )
+
+
+def test_bootstrap_uses_confirmed_create_to_resolve_permission_or_absence_response() -> None:
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+    )
+    previews: list[ProjectBootstrapPreview] = []
+
+    def approve(preview: ProjectBootstrapPreview) -> bool:
+        previews.append(preview)
+        return True
+
+    result = GcpProjectLifecycle(runner).bootstrap(
+        _configuration(_environment(FA_GCP_PROJECT_NUMBER=""), require_number=False),
+        confirm=approve,
+    )
+
+    assert result.outcome == "bootstrapped"
+    assert previews[0].project_existence_unconfirmed is True
+    assert any(call[:2] == ("projects", "create") for call in runner.calls)
+    assert any(call[:3] == ("billing", "projects", "link") for call in runner.calls)
+
+
+def test_unconfirmed_project_collision_stops_before_billing_or_service_mutation() -> None:
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+        project_create_fails=True,
+    )
+
+    with pytest.raises(
+        ProjectOperationError,
+        match="FA_GCP_PROJECT_ID is already in use; choose a globally unique project ID",
+    ):
+        GcpProjectLifecycle(runner).bootstrap(
+            _configuration(_environment(FA_GCP_PROJECT_NUMBER=""), require_number=False),
+            confirm=lambda _preview: True,
+        )
+
+    assert any(call[:2] == ("projects", "create") for call in runner.calls)
+    assert not any(call[:3] == ("billing", "projects", "link") for call in runner.calls)
+    assert not any(call[:2] == ("services", "enable") for call in runner.calls)
+
+
+def test_billing_quota_failure_returns_recovery_guidance() -> None:
+    runner = FakeGcloudRunner(
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        billing_link_fails_with_quota=True,
+    )
+
+    with pytest.raises(
+        ProjectOperationError,
+        match="Cloud Billing project-link quota is exhausted",
+    ) as captured:
+        GcpProjectLifecycle(runner).bootstrap(
+            _configuration(),
+            confirm=lambda _preview: True,
+        )
+
+    assert "billing_quota_increase" in str(captured.value)
+    assert "select another eligible billing account" in str(captured.value)
+    assert any(call[:3] == ("billing", "projects", "link") for call in runner.calls)
+    assert not any(call[:2] == ("services", "enable") for call in runner.calls)
+
+
 def test_bootstrap_is_unchanged_when_exact_readback_is_already_complete() -> None:
     runner = FakeGcloudRunner()
     result = GcpProjectLifecycle(runner).bootstrap(
@@ -259,7 +509,7 @@ def test_bootstrap_is_unchanged_when_exact_readback_is_already_complete() -> Non
     )
 
     assert result.outcome == "unchanged"
-    assert len(runner.calls) == 3
+    assert len(runner.calls) == 6
 
 
 def test_bootstrap_refuses_wrong_existing_parent_before_any_mutation() -> None:
@@ -380,6 +630,128 @@ def test_cli_confirmation_displays_resolved_scope(
     assert f"Billing account: billingAccounts/{BILLING_ACCOUNT} (Finance Billing; open)" in stderr
 
 
+def test_cli_requires_local_approval_before_provider_readback(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
+    prompts: list[str] = []
+
+    def decline(prompt: str) -> str:
+        prompts.append(prompt)
+        return "no"
+
+    monkeypatch.setattr("builtins.input", decline)
+    monkeypatch.setattr(
+        gcp_project_cli,
+        "GcloudCommandRunner",
+        lambda: pytest.fail("declined readback must not construct a provider runner"),
+    )
+
+    exit_code = gcp_project_cli.main(
+        ["bootstrap-check", "--environment-file", str(tmp_path / "missing.env")]
+    )
+
+    assert exit_code == 2
+    assert prompts == ["Proceed with read-only gcloud inspection? [y/N] "]
+    stderr = capsys.readouterr().err
+    assert "GCP PROJECT READINESS ACCESS" in stderr
+    assert "No cloud mutation is authorized by this prompt" in stderr
+    assert "gcloud readiness inspection was not approved" in stderr
+
+
+def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+    )
+    answers = iter(("yes", "no"))
+    prompts: list[str] = []
+
+    def answer(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+
+    exit_code = gcp_project_cli.main(
+        ["bootstrap", "--environment-file", str(tmp_path / "missing.env")]
+    )
+
+    assert exit_code == 2
+    assert prompts == [
+        "Proceed with read-only gcloud inspection? [y/N] ",
+        "Proceed with project create? [y/N] ",
+    ]
+    assert f"Authenticated account: {ACTIVE_ACCOUNT}" in capsys.readouterr().err
+    assert not any(
+        call[:2] in {("projects", "create"), ("services", "enable")}
+        or call[:3] == ("billing", "projects", "link")
+        for call in runner.calls
+    )
+
+
+def test_cli_reports_actionable_project_id_collision(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _set_project_environment(monkeypatch, FA_GCP_PROJECT_NUMBER="")
+    runner = FakeGcloudRunner(
+        exists=False,
+        billing_account=None,
+        billing_enabled=False,
+        services=frozenset(),
+        ambiguous_missing_project=True,
+        project_create_fails=True,
+    )
+    answers = iter(("yes", "yes"))
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+
+    exit_code = gcp_project_cli.main(
+        ["bootstrap", "--environment-file", str(tmp_path / "missing.env")]
+    )
+
+    assert exit_code == 2
+    stderr = capsys.readouterr().err
+    assert "FA_GCP_PROJECT_ID is already in use" in stderr
+    assert "choose a globally unique project ID" in stderr
+
+
+def test_cli_confirmation_labels_unconfirmed_project_existence(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    preview = ProjectBootstrapPreview(
+        action="Create",
+        authenticated_account=ACTIVE_ACCOUNT,
+        project_id=PROJECT_ID,
+        project_name="Finance Assistant Staging",
+        parent_reference=f"folders/{PARENT_ID}",
+        parent_display_name="Finance Applications",
+        parent_state="ACTIVE",
+        billing_account_reference=f"billingAccounts/{BILLING_ACCOUNT}",
+        billing_account_display_name="Finance Billing",
+        billing_account_open=True,
+        project_existence_unconfirmed=True,
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: "no")
+
+    assert _confirm(preview) is False
+    assert "Project lookup: inaccessible or unused" in capsys.readouterr().err
+
+
 def test_active_infrastructure_contains_no_former_project_identifier() -> None:
     active_paths = [
         REPO_ROOT / ".env.example",
@@ -402,6 +774,8 @@ def test_active_infrastructure_contains_no_former_project_identifier() -> None:
 def test_makefile_exposes_explicit_project_bootstrap_and_check() -> None:
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
 
+    assert "gcp-project-bootstrap-check:" in makefile
+    assert "gcp_project_cli bootstrap-check" in makefile
     assert "gcp-project-bootstrap:" in makefile
     assert "gcp_project_cli bootstrap" in makefile
     assert "gcp-project-check:" in makefile

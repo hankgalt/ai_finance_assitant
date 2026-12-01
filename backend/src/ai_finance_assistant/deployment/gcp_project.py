@@ -12,6 +12,7 @@ import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 PROJECT_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
@@ -19,6 +20,17 @@ PROJECT_NUMBER_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
 PROJECT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'!-]{2,28}[A-Za-z0-9]$")
 BILLING_ACCOUNT_PATTERN = re.compile(r"^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$")
 PARENT_ID_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
+
+PROJECT_ENVIRONMENT_KEYS = frozenset(
+    {
+        "FA_GCP_PROJECT_ID",
+        "FA_GCP_PROJECT_NUMBER",
+        "FA_GCP_PROJECT_NAME",
+        "FA_GCP_BILLING_ACCOUNT_ID",
+        "FA_GCP_FOLDER_ID",
+        "FA_GCP_ORGANIZATION_ID",
+    }
+)
 
 BOOTSTRAP_SERVICES = frozenset(
     {
@@ -35,6 +47,59 @@ class ProjectConfigurationError(ValueError):
 
 class ProjectOperationError(RuntimeError):
     """Raised when project readback or a bounded provider mutation fails."""
+
+
+class ProjectExistenceUnconfirmedError(ProjectOperationError):
+    """Raised when Google intentionally conflates inaccessible and absent projects."""
+
+
+def load_project_environment(
+    environment: Mapping[str, str],
+    environment_file: Path,
+) -> dict[str, str]:
+    """Load allow-listed local values, with explicit process values taking precedence."""
+
+    file_values: dict[str, str] = {}
+    try:
+        contents = environment_file.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        contents = ""
+    except OSError as error:
+        raise ProjectConfigurationError(
+            f"could not read project environment file {environment_file}"
+        ) from error
+
+    for line_number, source_line in enumerate(contents.splitlines(), start=1):
+        line = source_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, separator, raw_value = line.partition("=")
+        key = key.strip()
+        if not separator or not key:
+            raise ProjectConfigurationError(
+                f"{environment_file}:{line_number} must use KEY=VALUE syntax"
+            )
+        if key not in PROJECT_ENVIRONMENT_KEYS:
+            raise ProjectConfigurationError(
+                f"{environment_file}:{line_number} contains unsupported key {key}"
+            )
+        if key in file_values:
+            raise ProjectConfigurationError(f"{environment_file}:{line_number} repeats {key}")
+        value = raw_value.strip()
+        begins_with_quote = value.startswith(("'", '"'))
+        ends_with_quote = value.endswith(("'", '"'))
+        if begins_with_quote or ends_with_quote:
+            if len(value) < 2 or value[0] != value[-1] or value[0] not in {"'", '"'}:
+                raise ProjectConfigurationError(
+                    f"{environment_file}:{line_number} has unmatched quotes"
+                )
+            value = value[1:-1]
+        file_values[key] = value
+
+    for key in PROJECT_ENVIRONMENT_KEYS:
+        if key in environment:
+            file_values[key] = environment[key]
+    return file_values
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +249,17 @@ class ProjectBootstrapPreview:
     billing_account_reference: str
     billing_account_display_name: str
     billing_account_open: bool
+    project_existence_unconfirmed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectBootstrapReadiness:
+    """Read-only result shared by bootstrap preflight and the mutating operation."""
+
+    outcome: str
+    preview: ProjectBootstrapPreview
+    readback: ProjectReadback | None
+    complete: bool
 
 
 def _json_object(result: CommandResult, operation: str) -> dict[str, object]:
@@ -208,6 +284,44 @@ def _json_array(result: CommandResult, operation: str) -> list[object]:
     if not isinstance(document, list):
         raise ProjectOperationError(f"{operation} returned an unexpected document")
     return document
+
+
+def _provider_failure_message(operation: str, result: CommandResult) -> str:
+    normalized = result.stderr.upper()
+    if operation == "billing link" and (
+        "GOOGLE.RPC.QUOTAFAILURE" in normalized and "CLOUD BILLING QUOTA EXCEEDED" in normalized
+    ):
+        return (
+            "billing link failed: Cloud Billing project-link quota is exhausted for "
+            "FA_GCP_BILLING_ACCOUNT_ID; request an increase at "
+            "https://support.google.com/code/contact/billing_quota_increase or select another "
+            "eligible billing account, then rerun project bootstrap to repair the existing project"
+        )
+    if operation == "project creation" and (
+        "ALREADY IN USE BY ANOTHER PROJECT" in normalized
+        or "REQUESTED ENTITY ALREADY EXISTS" in normalized
+        or "ALREADY_EXISTS" in normalized
+    ):
+        return (
+            "project creation failed: FA_GCP_PROJECT_ID is already in use; "
+            "choose a globally unique project ID"
+        )
+    if operation == "project creation" and (
+        "PERMISSION_DENIED" in normalized or "DOES NOT HAVE PERMISSION" in normalized
+    ):
+        return (
+            "project creation failed: the effective gcloud identity is not authorized to create "
+            "a project under the selected parent"
+        )
+
+    for source_line in reversed(result.stderr.splitlines()):
+        line = " ".join(source_line.split())
+        if not line.startswith("ERROR:"):
+            continue
+        detail = re.sub(r"^ERROR:\s+\([^)]*\)\s*", "", line).strip()
+        if detail:
+            return f"{operation} failed: {detail[:500]}"
+    return f"{operation} failed"
 
 
 def _parent_reference(value: object) -> str | None:
@@ -247,7 +361,7 @@ class GcpProjectLifecycle:
     def _run(self, arguments: Sequence[str], operation: str) -> CommandResult:
         result = self._runner.run(arguments)
         if result.returncode != 0:
-            raise ProjectOperationError(f"{operation} failed")
+            raise ProjectOperationError(_provider_failure_message(operation, result))
         return result
 
     def _read_project_document(self, project_id: str) -> dict[str, object] | None:
@@ -257,6 +371,14 @@ class GcpProjectLifecycle:
         normalized = result.stderr.upper()
         if "NOT_FOUND" in normalized or "NOT FOUND" in normalized or "DOES NOT EXIST" in normalized:
             return None
+        if (
+            "DOES NOT HAVE PERMISSION TO ACCESS PROJECTS INSTANCE" in normalized
+            and "OR IT MAY NOT EXIST" in normalized
+            and "CALLER DOES NOT HAVE PERMISSION" in normalized
+        ):
+            raise ProjectExistenceUnconfirmedError(
+                "project existence is unconfirmed by provider readback"
+            )
         raise ProjectOperationError("project readback failed; absence was not established")
 
     def _read_authenticated_account(self) -> str:
@@ -414,16 +536,17 @@ class GcpProjectLifecycle:
         self._validate_identity(configuration, readback, require_services=True)
         return ProjectLifecycleResult("verified", readback)
 
-    def bootstrap(
-        self,
-        configuration: ProjectConfiguration,
-        *,
-        confirm: Callable[[ProjectBootstrapPreview], bool],
-    ) -> ProjectLifecycleResult:
-        """Create or repair only the project boundary, then verify provider readback."""
+    def bootstrap_check(self, configuration: ProjectConfiguration) -> ProjectBootstrapReadiness:
+        """Validate every read-only bootstrap prerequisite without requesting mutation."""
 
-        before = self.read(configuration.project_id)
+        project_existence_unconfirmed = False
+        try:
+            before = self.read(configuration.project_id)
+        except ProjectExistenceUnconfirmedError:
+            before = None
+            project_existence_unconfirmed = True
         expected_billing = f"billingAccounts/{configuration.billing_account_id}"
+        complete = False
         if before is not None:
             if before.lifecycle_state != "ACTIVE":
                 raise ProjectOperationError("existing project is not active")
@@ -439,12 +562,10 @@ class GcpProjectLifecycle:
                 and before.billing_account == expected_billing
                 and BOOTSTRAP_SERVICES.issubset(before.enabled_services)
             )
-            if complete:
-                return ProjectLifecycleResult("unchanged", before)
 
         if configuration.project_name is None:
             raise ProjectOperationError("project name is required for project bootstrap")
-        action = "Create" if before is None else "Repair"
+        action = "No change" if complete else "Create" if before is None else "Repair"
         authenticated_account = self._read_authenticated_account()
         parent_display_name, parent_state = self._read_parent(configuration.parent)
         billing_display_name, billing_open = self._read_billing_account(
@@ -461,11 +582,29 @@ class GcpProjectLifecycle:
             billing_account_reference=expected_billing,
             billing_account_display_name=billing_display_name,
             billing_account_open=billing_open,
+            project_existence_unconfirmed=project_existence_unconfirmed,
         )
-        if not confirm(preview):
+        return ProjectBootstrapReadiness("ready", preview, before, complete)
+
+    def bootstrap(
+        self,
+        configuration: ProjectConfiguration,
+        *,
+        confirm: Callable[[ProjectBootstrapPreview], bool],
+    ) -> ProjectLifecycleResult:
+        """Create or repair only the project boundary, then verify provider readback."""
+
+        readiness = self.bootstrap_check(configuration)
+        before = readiness.readback
+        expected_billing = f"billingAccounts/{configuration.billing_account_id}"
+        if readiness.complete:
+            assert before is not None
+            return ProjectLifecycleResult("unchanged", before)
+        if not confirm(readiness.preview):
             raise ProjectOperationError("project bootstrap was not approved")
 
         if before is None:
+            assert configuration.project_name is not None
             self._run(
                 [
                     "projects",
