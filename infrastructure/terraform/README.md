@@ -106,10 +106,13 @@ ADR-035 database endpoint/private DNS resources. It does not define either Cloud
 service, an App Platform registration, Platform State, public DNS/OAuth, or former-project cleanup.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
-public IPv4 disabled and allow-lists only the Finance project. Its internal address, forwarding
-rule, private zone, and `A` record live in the Finance project while referencing only the exact
-Shared VPC network and regional subnet in the digest-validated Platform Integration Bundle. Direct
-VPC egress and the Cloud SQL Auth Proxy `--psc` path are selected. No Finance VPC, subnet, peering,
+public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
+project. Its internal address, forwarding rule, private zone, and `A` record live in the Finance
+project while referencing only the exact Shared VPC network and regional subnet in the
+digest-validated Platform Integration Bundle. Direct VPC egress and the Cloud SQL Auth Proxy
+`--psc` path are selected. The proxy-to-Cloud SQL leg is encrypted and certificate-verified; the
+application's passwordless `sslmode=disable` DSN is permitted only for its loopback connection to
+that sidecar and is not a direct database path. No Finance VPC, subnet, peering,
 private-services-access connection, or platform service-connection policy is declared.
 
 Run the compatibility gate with:
@@ -122,8 +125,24 @@ The command validates the committed synthetic bundle and input, writes variables
 only inside a temporary directory, sets a non-credential placeholder token, runs
 `terraform plan -refresh=false`, policy-reviews the JSON plan, and emits only a secret-free summary.
 It rejects resource-type/count drift, non-Finance projects, unapproved Platform references, public
-database access, a non-PSC database, non-private DNS, or network/subnet drift. It never calls
-`terraform apply`, reads provider state, or retains expanded variables or a binary plan.
+database access, a database that permits unencrypted connections, a non-PSC database, non-private
+DNS, or network/subnet drift. It never calls `terraform apply`, reads provider state, or retains
+expanded variables or a binary plan.
+
+Use the scoped infrastructure gates according to the authority being checked:
+
+```bash
+make app-platform-infrastructure-check  # current M12 Slice 3 roots, plan, and contracts
+make historical-infrastructure-check    # retained M11 roots and regression contracts
+make infrastructure-check               # both scopes; aggregate maintenance convenience
+```
+
+The required Terraform `static-validation` job runs the current and historical scopes as separate
+steps, so both remain merge-blocking without conflating their authority. Only
+`app-platform-infrastructure-check` qualifies the active App Platform foundation. The historical
+job prevents accidental breakage of retained M11 implementation and evidence, but passing it does
+not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
+one recursive Terraform formatting prerequisite.
 
 Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
 neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed

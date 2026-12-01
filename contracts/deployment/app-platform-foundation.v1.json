@@ -11,6 +11,7 @@
     "endpoint_subnetwork": "validated_platform_bundle_subnetwork_reference",
     "dns": "finance_owned_private_zone_cross_project_bound_to_platform_network",
     "public_database_ipv4": false,
+    "database_ssl_mode": "ENCRYPTED_ONLY",
     "finance_vpc_or_peering": false,
     "platform_service_connection_policy_mutation": false
   },

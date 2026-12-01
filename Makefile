@@ -14,7 +14,9 @@ INTEGRATION_BUNDLE_DIGEST ?=
 	mcp-stdio m9-check managed-state-migrate managed-state-status managed-state-retention \
 	bootstrap-owner \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
-	managed-state-postgres-check delivery-check infrastructure-check container-build \
+	managed-state-postgres-check delivery-check infrastructure-format-check \
+	historical-infrastructure-check app-platform-infrastructure-check infrastructure-check \
+	container-build \
 	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
 	app-platform-contracts-check app-platform-foundation-check \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
@@ -177,19 +179,29 @@ managed-state-postgres-stop:
 managed-state-postgres-check:
 	cd backend && AIFA_TEST_POSTGRES_DSN=postgresql://aifa_qualification@127.0.0.1:55432/aifa_qualification uv run pytest -q -m postgres tests/test_managed_persistence.py
 
-## Format and validate all Terraform roots and run infrastructure contract tests.
-infrastructure-check:
+## Verify formatting shared by the historical and current Terraform scopes.
+infrastructure-format-check:
 	terraform fmt -check -recursive infrastructure/terraform
+
+## Validate the historical M11 Terraform roots and their retained regression contracts.
+historical-infrastructure-check: infrastructure-format-check
 	cd infrastructure/terraform/bootstrap && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/shared && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-workloads && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
+	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py
+
+## Validate only the M12 App Platform foundation roots, plan, and Finance contracts.
+app-platform-infrastructure-check: infrastructure-format-check
 	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate
 	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
-	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py tests/test_delivery_workflows.py tests/test_app_platform_foundation.py
+	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_app_platform_handoff.py tests/test_app_platform_foundation.py tests/test_delivery_workflows.py
+
+## Run both the historical M11 and current M12 infrastructure regression gates.
+infrastructure-check: historical-infrastructure-check app-platform-infrastructure-check
 
 ## Build the local non-root backend and frontend container images.
 container-build:

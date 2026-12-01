@@ -55,6 +55,7 @@
     "secret_payloads": false,
     "reviewed_iam_roles": true,
     "protected_state_and_registry": true,
+    "database_tls_required": true,
     "terraform_apply": false
   },
   "limitations": [

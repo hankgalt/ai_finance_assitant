@@ -23,6 +23,7 @@ resource "google_sql_database_instance" "postgres" {
 
     ip_configuration {
       ipv4_enabled = false
+      ssl_mode     = "ENCRYPTED_ONLY"
 
       psc_config {
         psc_enabled               = true

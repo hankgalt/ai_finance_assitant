@@ -434,6 +434,8 @@ def review_foundation_plan(
     )
     if _nested_values(sql_instance, "ipv4_enabled") != (False,):
         raise FoundationPlanError("Cloud SQL must disable public IPv4")
+    if _nested_values(sql_instance, "ssl_mode") != ("ENCRYPTED_ONLY",):
+        raise FoundationPlanError("Cloud SQL must require TLS for every database connection")
     if _nested_values(sql_instance, "psc_enabled") != (True,):
         raise FoundationPlanError("Cloud SQL must enable Private Service Connect")
     allowed_consumers = _nested_values(sql_instance, "allowed_consumer_projects")
@@ -490,6 +492,7 @@ def review_foundation_plan(
             "secret_payloads": False,
             "reviewed_iam_roles": True,
             "protected_state_and_registry": True,
+            "database_tls_required": True,
             "terraform_apply": False,
         },
     }

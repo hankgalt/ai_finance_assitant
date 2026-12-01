@@ -1277,7 +1277,7 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert 'strcontains(var.backend_image, "@sha256:")' in staging_variables
     assert artifact_registry_prefix in staging_variables
     assert "cloud_sql_proxy_image    = var.cloud_sql_proxy_image" in staging
-    assert "Compile and review credential-free App Platform foundation plan" in workflow
+    assert "make historical-infrastructure-check" in workflow
     assert "TF_VAR_backend_image" not in workflow
     assert "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:" not in staging
 
@@ -1391,14 +1391,22 @@ def test_cloud_sql_recovery_wizard_removes_elevation_and_temporary_instances() -
 
 def test_terraform_workflow_is_credential_free_and_contains_no_remote_plan_or_apply() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    historical_gate = makefile.split("historical-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    current_gate = makefile.split("app-platform-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
     assert "pull_request:" in workflow
     assert "workflow_dispatch:" in workflow
-    assert "Validate staging workload root" in workflow
-    assert "Validate staging private-edge root" in workflow
-    assert "Validate App Platform staging foundation root" in workflow
-    assert "Compile and review credential-free App Platform foundation plan" in workflow
-    assert "ai_finance_assistant.deployment.foundation_plan" in workflow
+    assert "make historical-infrastructure-check" in workflow
+    assert "make app-platform-infrastructure-check" in workflow
+    assert "terraform/environments/staging-workloads" in historical_gate
+    assert "terraform/environments/staging-edge" in historical_gate
+    assert "terraform/environments/app-platform-staging-foundation" in current_gate
+    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
     assert "id-token: write" not in workflow
     assert "google-github-actions/auth@" not in workflow
     assert "staging-plan:" not in workflow

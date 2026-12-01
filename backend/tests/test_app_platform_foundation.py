@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -125,6 +126,7 @@ def _plan_document(*, extra: Mapping[str, object] | None = None) -> dict[str, ob
                     "ip_configuration": [
                         {
                             "ipv4_enabled": False,
+                            "ssl_mode": "ENCRYPTED_ONLY",
                             "psc_config": [
                                 {
                                     "allowed_consumer_projects": [variables["project_number"]],
@@ -245,6 +247,7 @@ def test_foundation_plan_policy_accepts_only_reviewed_finance_resources() -> Non
         "secret_payloads": False,
         "reviewed_iam_roles": True,
         "protected_state_and_registry": True,
+        "database_tls_required": True,
         "terraform_apply": False,
     }
     assert "billing_account" not in json.dumps(summary)
@@ -311,6 +314,27 @@ def test_foundation_plan_policy_rejects_public_database_connectivity() -> None:
         review_foundation_plan(plan, _document(DEFAULT_POLICY), _variables())
 
 
+def test_foundation_plan_policy_rejects_database_connections_without_required_tls() -> None:
+    """A plan that relaxes Cloud SQL TLS cannot qualify the selected topology."""
+
+    plan = _plan_document()
+    changes = cast(list[dict[str, object]], plan["resource_changes"])
+    sql_change = next(
+        change for change in changes if change["type"] == "google_sql_database_instance"
+    )
+    change_values = cast(dict[str, object], sql_change["change"])
+    after = cast(dict[str, object], change_values["after"])
+    settings = cast(list[dict[str, object]], after["settings"])
+    ip_configurations = cast(
+        list[dict[str, object]],
+        settings[0]["ip_configuration"],
+    )
+    ip_configurations[0]["ssl_mode"] = "ALLOW_UNENCRYPTED_AND_ENCRYPTED"
+
+    with pytest.raises(FoundationPlanError, match="require TLS"):
+        review_foundation_plan(plan, _document(DEFAULT_POLICY), _variables())
+
+
 def test_qualification_runner_uses_refresh_free_plan_and_never_apply() -> None:
     """The executable journey retains only a reviewed summary and never invokes apply."""
 
@@ -344,6 +368,7 @@ def test_selected_psc_topology_is_finance_owned_and_bundle_bound() -> None:
     assert 'resource "google_dns_managed_zone" "database_psc"' in managed_state
     assert "psc_enabled               = true" in managed_state
     assert "ipv4_enabled = false" in managed_state
+    assert re.search(r'ssl_mode\s*=\s*"ENCRYPTED_ONLY"', managed_state)
     assert "var.platform_network.network_reference" in managed_state
     assert "var.platform_network.subnetwork_reference" in managed_state
     assert 'visibility  = "private"' in managed_state
@@ -372,16 +397,34 @@ def test_committed_foundation_evidence_matches_reviewed_resource_policy() -> Non
     assert assertions["terraform_apply"] is False
     assert assertions["cloud_run_attachment_services"] is False
     assert assertions["application_registration"] is False
+    assert assertions["database_tls_required"] is True
 
 
 def test_foundation_qualification_replaces_the_historical_remote_plan_job() -> None:
-    """CI and Make expose the offline foundation gate without an M11 remote-plan entry point."""
+    """CI separates current M12 qualification from retained M11 regression coverage."""
 
     makefile = MAKEFILE.read_text(encoding="utf-8")
     workflow = TERRAFORM_WORKFLOW.read_text(encoding="utf-8")
+    current_gate = makefile.split("app-platform-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    historical_gate = makefile.split("historical-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
     assert "app-platform-foundation-check:" in makefile
-    assert "ai_finance_assistant.deployment.foundation_plan" in makefile
-    assert "Compile and review credential-free App Platform foundation plan" in workflow
+    assert "infrastructure-check: historical-infrastructure-check " in makefile
+    assert "app-platform-infrastructure-check" in makefile
+    assert "terraform/app-platform-bootstrap" in current_gate
+    assert "terraform/environments/app-platform-staging-foundation" in current_gate
+    assert "terraform/qualification/app-platform-foundation-plan" in current_gate
+    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
+    assert "terraform/environments/staging &&" not in current_gate
+    assert "terraform/environments/staging-edge" not in current_gate
+    assert "terraform/environments/staging-workloads" not in current_gate
+    assert "terraform/environments/staging-edge" in historical_gate
+    assert "terraform/environments/staging-workloads" in historical_gate
+    assert "make app-platform-infrastructure-check" in workflow
+    assert "make historical-infrastructure-check" in workflow
     assert "staging-plan:" not in workflow
     assert "google-github-actions/auth" not in workflow

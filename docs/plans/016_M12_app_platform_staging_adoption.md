@@ -343,11 +343,13 @@ bootstrap may omit `FA_GCP_PROJECT_NUMBER`; its returned number must then be rec
 
 ADR-035 selects a Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
 zone cross-project bound to the exact Shared VPC network/subnet references in a digest-validated
-Platform Integration Bundle. The Cloud SQL instance has no public IPv4 and allow-lists only the
-Finance project. Finance declares no VPC, subnet, peering, private-services-access connection,
-service connection policy, public DNS record, or platform resource. Direct VPC egress and the Cloud
-SQL Auth Proxy PSC path are explicit. A later apply requires the live service-project association
-and least-privilege subnet/DNS-binding grants; Slice 3 does not claim those prerequisites exist.
+Platform Integration Bundle. The Cloud SQL instance has no public IPv4, requires
+`ENCRYPTED_ONLY` connections, and allow-lists only the Finance project. Finance declares no VPC,
+subnet, peering, private-services-access connection, service connection policy, public DNS record,
+or platform resource. Direct VPC egress and the Cloud SQL Auth Proxy PSC path are explicit. The
+proxy-to-database leg is encrypted and certificate-verified; `sslmode=disable` is confined to local
+application-to-proxy loopback. A later apply requires the live service-project association and
+least-privilege subnet/DNS-binding grants; Slice 3 does not claim those prerequisites exist.
 
 The delivered roots and interfaces are:
 
@@ -361,8 +363,13 @@ The delivered roots and interfaces are:
   allow-list, selected topology, exclusions, and negative claims;
 - a validated bundle-to-Terraform adapter and `make app-platform-foundation-check`, which use only
   temporary expanded variables/provider data and retain a secret-free review summary; and
+- `make app-platform-infrastructure-check`, which qualifies only the current M12 roots, plan, and
+  contracts; `make historical-infrastructure-check`, which preserves M11 regression coverage; and
+  aggregate `make infrastructure-check`, which runs both without making M11 part of the M12 gate;
+- separate current and historical steps in the required Terraform `static-validation` job; and
 - CI/static tests that reject non-Finance projects, arbitrary Platform references, later-slice
-  Cloud Run services, destructive actions, public Cloud SQL, topology drift, and resource drift.
+  Cloud Run services, destructive actions, public or non-TLS Cloud SQL, topology drift, and
+  resource drift.
 
 Running `make gcp-project-bootstrap-check`, `make gcp-project-bootstrap`, or
 `make gcp-project-check` during Slice 3 testing is permitted under its explicit prompts and bounded
@@ -382,12 +389,13 @@ Slice 3 delivery evidence recorded on 2026-12-01:
 |---|---|
 | `terraform fmt -check -recursive infrastructure/terraform` | passed |
 | `terraform init -backend=false -input=false && terraform validate` in `app-platform-bootstrap/`, `environments/app-platform-staging-foundation/`, and `qualification/app-platform-foundation-plan/` | passed for all three roots with Terraform 1.17-compatible configuration and pinned Google provider 8.9.0 |
-| `.venv/bin/python -m ai_finance_assistant.deployment.foundation_plan` from `backend/` | passed; reviewed 56 create-only Finance resources with manual PSC, private DNS, exact bundle references, reviewed IAM roles, protected state/registry posture, and all 11 policy assertions |
-| `.venv/bin/ruff format --check src tests` and `.venv/bin/ruff check src tests` from `backend/` | passed; 185 Python files formatted and no lint findings |
-| `.venv/bin/mypy src` from `backend/` | passed; 123 source files checked |
-| `.venv/bin/pytest -q` from `backend/` | 587 passed, 10 skipped, 4 deselected |
-| `.venv/bin/pytest -q tests/test_app_platform_foundation.py` from `backend/` | 13 passed |
-| `make infrastructure-check` | passed; all eight historical/new Terraform roots validated, the 56-resource credential-free plan passed policy review, and 103 infrastructure/deployment tests passed |
+| `.venv/bin/python -m ai_finance_assistant.deployment.foundation_plan` from `backend/` | passed; reviewed 56 create-only Finance resources with manual PSC, required database TLS, private DNS, exact bundle references, reviewed IAM roles, protected state/registry posture, and all 12 policy assertions |
+| `make backend-check` | passed; all 198 Python files formatted, no lint findings, 185 source files type-checked, and 588 tests passed with 10 skipped and 4 deselected |
+| `.venv/bin/pytest -q tests/test_app_platform_foundation.py` from `backend/` | 14 passed |
+| `make app-platform-infrastructure-check` | passed; the three current M12 Terraform roots validated, the 56-resource credential-free plan passed all 12 assertions, and the scoped App Platform/deployment tests passed |
+| `make historical-infrastructure-check` | passed; the five retained M11 Terraform roots and their historical regression contracts validated independently of the M12 gate |
+| `make infrastructure-check` | passed; aggregate maintenance target ran both scoped gates without treating historical M11 resources as current M12 qualification |
+| Trivy v0.76.2 filesystem scan (`vuln,secret,misconfig`; `HIGH,CRITICAL`) | passed with the ignored developer-only `backend/.env` excluded to reproduce a clean CI checkout: zero lockfile vulnerabilities, repository secrets, and Terraform misconfigurations; no source exception or ignore rule was added |
 
 The retained compatibility record is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. It contains

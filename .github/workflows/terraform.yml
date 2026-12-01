@@ -57,41 +57,7 @@ jobs:
       - name: Install locked backend test dependencies
         working-directory: backend
         run: uv sync --frozen
-      - name: Check Terraform formatting
-        run: terraform fmt -check -recursive infrastructure/terraform
-      - name: Validate bootstrap root
-        working-directory: infrastructure/terraform/bootstrap
-        run: terraform init -backend=false && terraform validate
-      - name: Validate shared root
-        working-directory: infrastructure/terraform/shared
-        run: terraform init -backend=false && terraform validate
-      - name: Validate staging root
-        working-directory: infrastructure/terraform/environments/staging
-        run: terraform init -backend=false && terraform validate
-      - name: Validate staging workload root
-        working-directory: infrastructure/terraform/environments/staging-workloads
-        run: terraform init -backend=false && terraform validate
-      - name: Validate staging private-edge root
-        working-directory: infrastructure/terraform/environments/staging-edge
-        run: terraform init -backend=false && terraform validate
-      - name: Validate App Platform state bootstrap root
-        working-directory: infrastructure/terraform/app-platform-bootstrap
-        run: terraform init -backend=false && terraform validate
-      - name: Validate App Platform staging foundation root
-        working-directory: infrastructure/terraform/environments/app-platform-staging-foundation
-        run: terraform init -backend=false && terraform validate
-      - name: Validate App Platform foundation qualification root
-        working-directory: infrastructure/terraform/qualification/app-platform-foundation-plan
-        run: terraform init -backend=false && terraform validate
-      - name: Compile and review credential-free App Platform foundation plan
-        working-directory: backend
-        run: uv run python -m ai_finance_assistant.deployment.foundation_plan
-      - name: Run infrastructure contract tests
-        working-directory: backend
-        run: >-
-          uv run python -m pytest -q
-          tests/test_gcp_project_operator.py
-          tests/test_staging_infrastructure.py
-          tests/test_private_edge.py
-          tests/test_live_provider_deployment.py
-          tests/test_app_platform_foundation.py
+      - name: Validate current App Platform infrastructure
+        run: make app-platform-infrastructure-check
+      - name: Validate historical M11 infrastructure
+        run: make historical-infrastructure-check

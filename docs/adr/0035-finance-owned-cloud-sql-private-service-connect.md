@@ -20,22 +20,27 @@ App Platform host project, adding platform-owned infrastructure to the Finance p
 ## Decision
 
 For App Platform staging, Finance enables Private Service Connect on its Cloud SQL PostgreSQL
-instance, disables public IPv4, and allow-lists only the Finance project as an endpoint consumer.
-Finance creates the regional internal address, forwarding rule, private DNS zone, and `A` record in
-the Finance application project. The address and forwarding rule use the exact Shared VPC network
-and regional subnet references from a digest-validated Platform Integration Bundle. The private
-zone is cross-project bound to that same network. The forwarding rule enables global access.
+instance, disables public IPv4, requires `ssl_mode = "ENCRYPTED_ONLY"`, and allow-lists only the
+Finance project as an endpoint consumer. Finance creates the regional internal address, forwarding
+rule, private DNS zone, and `A` record in the Finance application project. The address and
+forwarding rule use the exact Shared VPC network and regional subnet references from a
+digest-validated Platform Integration Bundle. The private zone is cross-project bound to that same
+network. The forwarding rule enables global access.
 
 Cloud Run database clients use direct VPC egress through the bundle network/subnet and the Cloud
-SQL Auth Proxy `--psc` path. Finance does not create a VPC, subnet, peering, private-services-access
-range, service-networking connection, service connection policy, public database address, or public
-DNS record. It does not enable Cloud SQL automatic endpoint or DNS creation.
+SQL Auth Proxy `--psc` path. The proxy-to-Cloud SQL connection is encrypted and certificate-verified.
+The application may use `sslmode=disable` only on the loopback, passwordless connection to its
+sidecar proxy; no direct application-to-database path is permitted. Finance does not create a VPC,
+subnet, peering, private-services-access range, service-networking connection, service connection
+policy, public database address, or public DNS record. It does not enable Cloud SQL automatic
+endpoint or DNS creation.
 
 The credential-free qualification root composes the Terraform state and foundation resources,
 plans with provider refresh disabled, and rejects any resource outside the Finance allow-list,
 non-Finance resource project, unapproved App Platform reference, public database address, non-PSC
-database configuration, non-private DNS zone, or network/subnet value that differs from the
-validated bundle. This qualification never applies Terraform or reads cloud state.
+database configuration, database connections that do not require TLS, non-private DNS zone, or
+network/subnet value that differs from the validated bundle. This qualification never applies
+Terraform or reads cloud state.
 
 An eventual apply remains contingent on App Platform completing the Shared VPC service-project
 connection and granting the Finance operator/service agents only the cross-project permissions
@@ -48,6 +53,8 @@ does not claim that those live grants exist.
   retains ownership of the Shared VPC network and subnet.
 - The Finance plan can prove its resource and reference boundary without credentials, an existing
   project, or an App Platform registration.
+- Every direct Cloud SQL connection is required to use TLS; the only unencrypted database-protocol
+  hop is local loopback between an application container and its Cloud SQL Auth Proxy sidecar.
 - The eventual live apply must fail closed if the service-project association, subnet use, DNS
   binding permission, bundle digest, network reference, or subnet reference is missing or stale.
 - The private zone affects only the selected Shared VPC network. Shared-edge public DNS and OAuth
@@ -68,6 +75,7 @@ does not claim that those live grants exist.
 ## Primary references
 
 - [Configure Private Service Connect for Cloud SQL for PostgreSQL](https://docs.cloud.google.com/sql/docs/postgres/configure-private-service-connect)
+- [Configure server-side SSL for Cloud SQL for PostgreSQL](https://docs.cloud.google.com/sql/docs/postgres/configure-ssl-instance)
 - [Configure DNS for Cloud SQL Private Service Connect](https://docs.cloud.google.com/sql/docs/postgres/configure-dns)
 - [Use Cloud DNS cross-project binding](https://docs.cloud.google.com/dns/docs/zones/cross-project-binding)
 - [Access published services through Private Service Connect endpoints](https://docs.cloud.google.com/vpc/docs/configure-private-service-connect-services)

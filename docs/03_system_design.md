@@ -631,11 +631,13 @@ Generations, and Platform State. Neither side imports or mutates the other's sta
 ADR-035 selects a Finance-owned manual Private Service Connect endpoint for Cloud SQL. Finance
 creates its internal address, forwarding rule, private DNS zone, and `A` record in the application
 project, using only the exact network and regional subnet from the validated Platform Integration
-Bundle. Cloud SQL has no public IPv4; clients use direct VPC egress and the Cloud SQL Auth Proxy
-PSC path. Finance creates no VPC, subnet, peering, private-services-access connection, service
-connection policy, or public DNS record. The eventual apply requires App Platform's live Shared VPC
-service-project and least-privilege subnet/DNS-binding grants; the credential-free plan does not
-claim those external prerequisites are already operational.
+Bundle. Cloud SQL has no public IPv4 and requires `ENCRYPTED_ONLY` connections. Clients use direct
+VPC egress and the Cloud SQL Auth Proxy PSC path; the proxy-to-database leg is encrypted and
+certificate-verified, while `sslmode=disable` is confined to application-to-proxy loopback. Finance
+creates no VPC, subnet, peering, private-services-access connection, service connection policy, or
+public DNS record. The eventual apply requires App Platform's live Shared VPC service-project and
+least-privilege subnet/DNS-binding grants; the credential-free plan does not claim those external
+prerequisites are already operational.
 
 One complete desired attachment set contains:
 

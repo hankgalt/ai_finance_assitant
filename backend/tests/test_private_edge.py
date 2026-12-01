@@ -206,8 +206,13 @@ def test_backend_audience_moves_from_explicit_sentinel_to_generated_edge_id() ->
 
 def test_historical_private_edge_root_is_static_validated_without_remote_plan() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    historical_gate = makefile.split("historical-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
-    assert "Validate staging private-edge root" in workflow
+    assert "make historical-infrastructure-check" in workflow
+    assert "terraform/environments/staging-edge" in historical_gate
     assert "Create reviewed staging private-edge plan" not in workflow
     assert "TF_VAR_iap_oauth_client_id" not in workflow
     assert "TF_VAR_iap_oauth_secret_version" not in workflow
