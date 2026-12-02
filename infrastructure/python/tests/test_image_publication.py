@@ -7,8 +7,12 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from finance_assistant_infrastructure.image_publication import (
     CommandResult,
+    ImagePublicationError,
+    _authenticate_source_registry,
     publish_transaction_images,
 )
 from finance_assistant_infrastructure.operator_records import (
@@ -31,9 +35,17 @@ class FakeRegistryRunner:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, ...]] = []
+        self.target_digests: dict[str, str] = {}
 
-    def run(self, arguments: Sequence[str], *, timeout_seconds: int) -> CommandResult:
+    def run(
+        self,
+        arguments: Sequence[str],
+        *,
+        timeout_seconds: int,
+        input_text: str | None = None,
+    ) -> CommandResult:
         del timeout_seconds
+        assert input_text is None
         command = tuple(arguments)
         self.calls.append(command)
         joined = " ".join(command)
@@ -54,6 +66,8 @@ class FakeRegistryRunner:
             reference = command[5]
             if "@sha256:" in reference:
                 return CommandResult(0, reference.rsplit("@", 1)[1] + "\n", "")
+            if reference in self.target_digests:
+                return CommandResult(0, self.target_digests[reference] + "\n", "")
             return CommandResult(1, "", "not found")
         if command[:4] == ("gcloud", "artifacts", "repositories", "describe"):
             return CommandResult(
@@ -62,8 +76,52 @@ class FakeRegistryRunner:
                 "",
             )
         if command[:4] == ("docker", "buildx", "imagetools", "create"):
+            target = command[command.index("--tag") + 1]
+            self.target_digests[target] = command[-1].rsplit("@", 1)[1]
             return CommandResult(0, "copied", "")
         raise AssertionError(f"unexpected command: {command}")
+
+
+class FakeAuthenticationRunner:
+    """Emulate GitHub-to-GHCR authentication while retaining only non-secret facts."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.credential_input_received = False
+
+    def run(
+        self,
+        arguments: Sequence[str],
+        *,
+        timeout_seconds: int,
+        input_text: str | None = None,
+    ) -> CommandResult:
+        del timeout_seconds
+        command = tuple(arguments)
+        self.calls.append(command)
+        if command[:3] == ("gh", "auth", "status"):
+            return CommandResult(0, "authenticated", "")
+        if command[:3] == ("gh", "api", "user"):
+            return CommandResult(0, "finance-operator\n", "")
+        if command[:3] == ("gh", "auth", "token"):
+            return CommandResult(0, "synthetic-registry-token\n", "")
+        if command[:3] == ("docker", "login", "ghcr.io"):
+            self.credential_input_received = input_text == "synthetic-registry-token\n"
+            return CommandResult(0, "login succeeded", "")
+        raise AssertionError(f"unexpected command: {command}")
+
+
+def test_source_registry_authentication_uses_stdin_without_token_arguments() -> None:
+    """Keep the GitHub credential out of command arguments and operator output."""
+
+    runner = FakeAuthenticationRunner()
+
+    _authenticate_source_registry(runner)
+
+    assert runner.credential_input_received is True
+    assert all(
+        "synthetic-registry-token" not in argument for call in runner.calls for argument in call
+    )
 
 
 def test_publication_verifies_provenance_and_preserves_all_three_digests(
@@ -105,7 +163,7 @@ def test_publication_verifies_provenance_and_preserves_all_three_digests(
         },
     }
 
-    record = publish_transaction_images(
+    result = publish_transaction_images(
         store=store,
         deployment_directory=directory,
         region="us-west1",
@@ -113,12 +171,112 @@ def test_publication_verifies_provenance_and_preserves_all_three_digests(
         policy=policy,
         published_at=datetime(2026, 12, 1, 21, 2, tzinfo=UTC),
     )
+    record = result.record
 
+    assert result.status == "created"
     assert record.backend_source_image.endswith(DIGESTS["backend"])
     assert record.backend_image.endswith(DIGESTS["backend"])
     assert record.frontend_image.endswith(DIGESTS["frontend"])
     assert record.cloud_sql_proxy_image.endswith(DIGESTS["proxy"])
     assert sum(command[:3] == ("gh", "attestation", "verify") for command in runner.calls) == 2
+    assert all(
+        command[command.index("--source-ref") + 1]
+        == "refs/heads/feat/platform-application-attachments"
+        for command in runner.calls
+        if command[:3] == ("gh", "attestation", "verify")
+    )
+    assert (
+        sum(command[:4] == ("docker", "buildx", "imagetools", "create") for command in runner.calls)
+        == 3
+    )
+
+    original_bytes = (directory / "records/image-publication.v1.json").read_bytes()
+    replay = publish_transaction_images(
+        store=store,
+        deployment_directory=directory,
+        region="us-west1",
+        runner=runner,
+        policy=policy,
+        published_at=datetime(2026, 12, 1, 22, 2, tzinfo=UTC),
+    )
+
+    assert replay.status == "unchanged"
+    assert replay.record == record
+    assert (directory / "records/image-publication.v1.json").read_bytes() == original_bytes
+    assert sum(command[:3] == ("gh", "attestation", "verify") for command in runner.calls) == 4
+    assert (
+        sum(command[:4] == ("docker", "buildx", "imagetools", "create") for command in runner.calls)
+        == 3
+    )
+
+
+def test_publication_replay_fails_closed_when_registry_tag_digest_changes(
+    tmp_path: Path,
+) -> None:
+    """Never accept an immutable local record when current provider readback conflicts."""
+
+    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch="feat/platform-application-attachments",
+            clean=True,
+            pushed=True,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 1, 21, 0, tzinfo=UTC),
+    )
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    directory = store.write_intent(intent, profile)
+    runner = FakeRegistryRunner()
+    policy = {
+        "source_repository": "hankgalt/ai_finance_assitant",
+        "source_repositories": {
+            "backend": "ghcr.io/hankgalt/ai-finance-assitant-backend",
+            "frontend": "ghcr.io/hankgalt/ai-finance-assitant-frontend",
+            "cloud_sql_proxy": ("gcr.io/cloud-sql-connectors/cloud-sql-proxy@" + DIGESTS["proxy"]),
+        },
+        "destination": {
+            "repository_id": "finance-containers",
+            "backend_image": "finance-assistant-backend",
+            "frontend_image": "finance-assistant-frontend",
+            "cloud_sql_proxy_image": "cloud-sql-proxy",
+        },
+    }
+    publish_transaction_images(
+        store=store,
+        deployment_directory=directory,
+        region="us-west1",
+        runner=runner,
+        policy=policy,
+        published_at=datetime(2026, 12, 1, 21, 2, tzinfo=UTC),
+    )
+    backend_tag = next(reference for reference in runner.target_digests if "backend" in reference)
+    runner.target_digests[backend_tag] = f"sha256:{'d' * 64}"
+
+    with pytest.raises(ImagePublicationError, match="different digest"):
+        publish_transaction_images(
+            store=store,
+            deployment_directory=directory,
+            region="us-west1",
+            runner=runner,
+            policy=policy,
+        )
+
+    runner.target_digests.pop(backend_tag)
+    with pytest.raises(ImagePublicationError, match="target is unavailable"):
+        publish_transaction_images(
+            store=store,
+            deployment_directory=directory,
+            region="us-west1",
+            runner=runner,
+            policy=policy,
+        )
     assert (
         sum(command[:4] == ("docker", "buildx", "imagetools", "create") for command in runner.calls)
         == 3

@@ -1196,7 +1196,7 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
         "app-platform-bundle-import",
         "app-platform-layer-input",
         "app-platform-layer-output",
-        "app-platform-image-publish",
+        "app-platform-images-publish",
         "app-platform-migrate",
         "app-platform-attachment-resolution",
         "app-platform-attachment-input-check",

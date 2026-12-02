@@ -205,7 +205,6 @@ TOTAL_STAGES=10
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 ENV_FILE="$REPO_ROOT/.env/.gcp.env"
-REPOSITORY="hankgalt/ai_finance_assitant"
 QDRANT_CONSOLE_URL="https://cloud.qdrant.io/"
 RUNTIME_SECRET_ID="finance-staging-qdrant-runtime-api-key"
 RELEASE_SECRET_ID="finance-staging-qdrant-release-api-key"
@@ -349,31 +348,14 @@ make -C "$REPO_ROOT" app-platform-bundle-import \
   INTEGRATION_BUNDLE_DIGEST="$PLATFORM_BUNDLE_DIGEST"
 say "Created private transaction $DEPLOYMENT_ID."
 
-stage "Publish the exact Candidate images"
-confirm "Dispatch the scanned, attested image workflow for $SOURCE_REVISION?" || exit 1
-gh workflow run images.yml --repo "$REPOSITORY" --ref "$SOURCE_BRANCH" \
-  -f expected_source_revision="$SOURCE_REVISION"
-step "Open the dispatched Container images run and wait for build-scan-publish to pass."
-open_url "https://github.com/$REPOSITORY/actions/workflows/images.yml"
-pause "Press Enter only after the exact revision's workflow has passed."
-RUN_ID=$(gh run list --repo "$REPOSITORY" --workflow=images.yml \
-  --event workflow_dispatch --limit 20 \
-  --json databaseId,headSha,conclusion \
-  --jq ".[] | select(.headSha == \"$SOURCE_REVISION\" and .conclusion == \"success\") | .databaseId" \
-  | head -n 1)
-[[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || {
-  warn "no successful manual image workflow exists for the exact Candidate revision"
-  exit 1
-}
-gh run view "$RUN_ID" --repo "$REPOSITORY" --exit-status >/dev/null
-say "GitHub published and attested both exact revision tags."
+stage "Create the exact Candidate source images"
+make -C "$REPO_ROOT" app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
+say "GitHub built, scanned, published, and attested both exact source revision tags."
 
 stage "Apply bootstrap, delivery, and foundation"
 run_layer bootstrap
 run_layer delivery
-GH_USER=$(gh api user --jq .login)
-gh auth token | docker login ghcr.io --username "$GH_USER" --password-stdin >/dev/null
-make -C "$REPO_ROOT" app-platform-image-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"
+make -C "$REPO_ROOT" app-platform-images-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"
 run_layer foundation
 say "Finance state, delivery, exact images, identities, and managed-state foundation are applied."
 

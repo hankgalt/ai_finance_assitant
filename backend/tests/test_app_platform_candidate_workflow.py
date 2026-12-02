@@ -38,7 +38,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         'stage "Preflight the exact Candidate source"',
         'stage "Connect the project and receive the Platform bundle"',
         'stage "Create the immutable Candidate transaction"',
-        'stage "Publish the exact Candidate images"',
+        'stage "Create the exact Candidate source images"',
         'stage "Apply bootstrap, delivery, and foundation"',
         'stage "Release fresh knowledge and migrate the empty database"',
         'stage "Plan and apply the complete attachment set"',
@@ -53,10 +53,10 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "application-integration-check",
         "platform-outputs",
         "app-platform-deployment-intent",
-        "expected_source_revision",
+        "app-platform-source-images-create",
         "app-platform-layer-plan",
         "app-platform-layer-apply",
-        "app-platform-image-publish",
+        "app-platform-images-publish",
         "app-platform-migrate",
         "app-platform-attachment-resolution",
         "app-platform-attachments-readback",
@@ -67,7 +67,8 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "bootstrap-owner",
     ):
         assert command in wizard
-    assert 'gh workflow run images.yml --repo "$REPOSITORY" --ref "$SOURCE_BRANCH"' in wizard
+    assert "gh workflow run" not in wizard
+    assert "gh auth token" not in wizard
     assert "OBSERVED_BUNDLE_DIGEST" in wizard
     assert "PLATFORM_BUNDLE_DIGEST=$(jq -er" in wizard
     assert "--qualification-kind candidate" in wizard
@@ -102,6 +103,25 @@ def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:
     assert "finance_assistant_infrastructure.candidate_preflight" in target
     assert '--qualification-kind "$(QUALIFICATION_KIND)"' in target
     assert "$(MAKE) app-platform-infrastructure-check" in target
+
+
+def test_candidate_wizard_uses_shared_intent_bound_image_tasks() -> None:
+    """Keep source creation and Finance registry publication independently repeatable."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    source_target = makefile.split("app-platform-source-images-create:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    publish_target = makefile.split("app-platform-images-publish:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    assert 'app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
+    assert 'app-platform-images-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
+    assert "finance_assistant_infrastructure.source_images" in source_target
+    assert "finance_assistant_infrastructure.image_publication" in publish_target
+    assert "$(MAKE) platform-connect-check" in publish_target
 
 
 def test_candidate_wizard_never_persists_or_logs_qdrant_key_payloads() -> None:

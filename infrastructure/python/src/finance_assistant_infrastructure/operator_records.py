@@ -603,6 +603,30 @@ class OperatorRecordStore:
         _write_private_json(path, record.model_dump(mode="json"))
         return path
 
+    def load_image_publication(
+        self,
+        deployment_directory: Path,
+    ) -> ImagePublicationRecord:
+        """Load one immutable publication only when it remains bound to its exact intent."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        record = _read_model(
+            directory / IMAGE_PUBLICATION_RELATIVE_PATH,
+            ImagePublicationRecord,
+            "image publication",
+        )
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
+        return record
+
     def write_platform_integration(
         self,
         deployment_directory: Path,

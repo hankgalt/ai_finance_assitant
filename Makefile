@@ -25,6 +25,7 @@ DEPLOYMENT_ID ?=
 	platform-connect-check enable-platform-connect \
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-deployment-intent app-platform-bundle-import \
+	source-images-create app-platform-source-images-create app-platform-images-publish \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-image-publish app-platform-migrate \
 	app-platform-attachment-resolution \
@@ -306,6 +307,15 @@ app-platform-bundle-import:
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/import-app-platform-bundle.sh "$(DEPLOYMENT_ID)" "$(INTEGRATION_BUNDLE)" "$(INTEGRATION_BUNDLE_DIGEST)"
 
+## Build, scan, attest, and publish the current clean pushed source images through GitHub Actions.
+source-images-create:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images
+
+## Build or reuse source images whose branch and revision exactly match one Deployment Intent.
+app-platform-source-images-create:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images --deployment-id "$(DEPLOYMENT_ID)"
+
 ## Create one private record-derived Terraform variable file for bootstrap, delivery, or foundation.
 app-platform-layer-input:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
@@ -332,11 +342,14 @@ app-platform-layer-output:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
-## Verify provenance and copy exact Candidate images into the Finance registry by digest.
-app-platform-image-publish:
+## Verify provenance and publish exact intent-bound images into the Finance registry by digest.
+app-platform-images-publish:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
+
+## Compatibility alias for the former singular image-publication task name.
+app-platform-image-publish: app-platform-images-publish
 
 ## Execute and bind the exact schema-v6 migration job for one immutable transaction.
 app-platform-migrate:

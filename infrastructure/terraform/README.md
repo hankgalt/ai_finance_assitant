@@ -267,7 +267,8 @@ make app-platform-candidate
 
 The ten-stage wizard preflights the exact non-`main` revision; receives and application-validates
 the Platform Integration Bundle against the independent digest returned by `platform-outputs`;
-creates one immutable Candidate transaction; dispatches the exact revision image workflow;
+creates one immutable Candidate transaction; uses the intent-bound Make task to reuse, resume, or
+explicitly dispatch and wait for the exact revision source-image workflow;
 creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
 `attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
 release without persisting key payloads; executes the exact migration job; compiles the complete

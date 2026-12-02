@@ -85,6 +85,21 @@ Finance registry; foundation consumes only digest-preserving image records. Ever
 checked against the exact resource family, and bound by digest before a separate apply operation may
 consume that saved plan without replanning.
 
+Image work has three explicit scopes. `make container-build` creates unpushed local development
+images. `make source-images-create` derives the current clean pushed branch and exact `HEAD`, then
+reuses, resumes, or—after `y/N` approval—dispatches the existing scanned and attested GitHub image
+workflow. For a deployment, use
+`make app-platform-source-images-create DEPLOYMENT_ID=<id>` instead: it additionally requires that
+branch and revision to equal the immutable Deployment Intent. Both source-image tasks wait for an
+exact successful publishing run in GHCR. After the `delivery` layer exists, run
+`make app-platform-images-publish DEPLOYMENT_ID=<id>` to verify the source revision and branch
+attestations, copy backend/frontend/proxy manifests by digest to the intent-selected Finance
+Artifact Registry, read them back, and create the immutable publication record. Source branch and
+revision are never operator parameters. If that record already exists, the task presents a distinct
+revalidation prompt, rereads both source attestations and all three Artifact Registry tags, and
+returns `unchanged` without a copy or record write only when current state exactly matches. Missing
+or conflicting recorded targets fail closed; replay never repairs or replaces them.
+
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
 runtime profile, generated values, Platform input, and migration readback after the shared

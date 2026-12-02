@@ -489,12 +489,22 @@ The live operation uses four independently reviewed state layers in this order:
 
 Each layer has a private record-derived variable file, rendered and binary plan, plan-policy
 record, exact saved-plan apply with no replan, bounded output document, and digest-bound output
-record under the same immutable transaction. The Candidate backend/frontend images are published
-by a manually dispatched image workflow only when its selected ref equals the supplied exact
-40-character revision; the normal `main` push remains the Release publication trigger. Both paths
-run the same image scans and provenance attestations. Finance verifies those attestations against
-the exact application revision before copying either manifest, and the pinned Cloud SQL proxy,
-into the Finance registry without digest change.
+record under the same immutable transaction.
+`make app-platform-source-images-create DEPLOYMENT_ID=<id>` derives the clean pushed branch and
+revision from Git, requires both to equal the immutable Deployment Intent, and then reuses, resumes,
+or explicitly offers to dispatch the existing GitHub image workflow. A new dispatch requires
+operator approval; the Make task waits for and validates the exact successful run. That workflow
+builds, scans, attests, and publishes the backend/frontend revision tags to GHCR. The normal
+`main` push remains the Release trigger. After `delivery` creates the destination registry,
+`make app-platform-images-publish DEPLOYMENT_ID=<id>` authenticates from the active GitHub CLI
+session, verifies both attestations against the intent's exact source revision and branch, and
+copies both manifests plus the pinned Cloud SQL proxy into the Finance Artifact Registry without
+digest change. An exact rerun requires separate revalidation approval, rereads both source
+attestations and all three target tags, and returns `unchanged` without copying or rewriting the
+immutable record only when the intent, stored record, and current provider state still agree. A
+missing or conflicting target fails closed and is not silently repaired. `make source-images-create`
+exposes the same workflow operation without a Deployment Intent for development, while
+`make container-build` remains the local-only build.
 
 Slice 4 emits the Application Handoff Request only when both live Candidate targets pass exact
 readback. `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves every input from that
@@ -636,8 +646,10 @@ The current continuation extends that checkpoint without claiming a live Candida
 - the state bucket, API/registry/delivery identity, application foundation, and attachments use
   separate `bootstrap`, `delivery`, `foundation`, and `attachments` state prefixes so the registry
   exists before any image must be published;
-- a manual Candidate image workflow requires its selected ref to equal the supplied exact pushed
-  revision and runs the same High/Critical scan and provenance attestations as `main` publication;
+- the intent-bound source-image Make task derives its selected ref and revision from clean pushed
+  Git state, rejects disagreement with the Deployment Intent, and reuses or waits for an exact run
+  before seeking approval for a new workflow dispatch; the existing workflow retains the same
+  High/Critical scan and provenance attestations as `main` publication;
 - application code exposes pure Platform bundle projection and complete handoff compilation CLIs,
   while infrastructure code persists only the already validated narrow projection; and
 - infrastructure code derives private layer variables, verifies exact source attestations, copies
@@ -656,7 +668,8 @@ The current continuation extends that checkpoint without claiming a live Candida
   IAM service-account API. Later live transaction commands consume the same strict validation
   while credential-free compatibility gates remain provider-independent;
 - `make app-platform-candidate` now owns the repeatable ten-stage transaction: exact-source
-  preflight, Platform connection/bundle, immutable intent, manual exact-revision image workflow,
+  preflight, Platform connection/bundle, immutable intent, intent-bound exact-revision source-image
+  workflow,
   three foundation layers, fresh Qdrant release and schema migration, attachment plan/apply,
   readback/handoff, complete registration, and owner bootstrap/product qualification;
 - the wizard consumes the `platform-outputs` path and independent digest as one machine result,
@@ -778,6 +791,21 @@ Standalone handoff-creation operator verification on 2026-12-02:
 The new task compiled only synthetic local test transactions. It did not consume a live readback,
 create a real handoff request, register or activate Finance, contact a provider, or mutate cloud or
 App Platform state.
+
+Exact-source image operator verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| infrastructure Ruff formatting/lint and `mypy` | passed for 41 formatted files and 40 source/test files with no findings |
+| `.venv/bin/pytest -q` from `infrastructure/python/` | 114 passed; exact intent binding, successful-run reuse, approval-gated dispatch, stdin-only registry authentication, branch-bound provenance, digest-preserving publication, immutable-record replay, and conflicting/missing target refusal passed |
+| focused Candidate workflow tests | 6 passed; the wizard delegates source creation and Artifact Registry publication to the same Make interfaces and contains no raw workflow dispatch or token pipe |
+| `make app-platform-infrastructure-check` | the earlier sandboxed attempt passed all Python checks but could not resolve `registry.terraform.io`; the final network-enabled run passed 114 infrastructure-package tests, all six Terraform roots, both plan-policy checks, and 85 scoped backend tests |
+| Candidate shell syntax and `git diff --check` | passed |
+
+These checks used synthetic provider adapters and static Terraform plans. They did not dispatch a
+GitHub workflow, build or publish an image, alter an operator transaction, apply Terraform, or
+mutate GCP or App Platform. A previously created Deployment Intent remains bound to its original
+source SHA; any source change requires a new transaction rather than rebinding the old one.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

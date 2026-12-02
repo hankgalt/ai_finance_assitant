@@ -799,13 +799,18 @@ success or failure.
 The live Finance transaction is layered `bootstrap` → `delivery` → `foundation` → `attachments`.
 `bootstrap` creates the protected state bucket locally and then pushes its state into that bucket's
 own `bootstrap` prefix. `delivery` enables the reviewed APIs and creates the immutable Artifact
-Registry plus keyless delivery identity before any image publication. A manually dispatched
-Candidate image run must name the exact selected pushed revision; it uses the same High/Critical
-scan and provenance attestation as the automatic `main` publication. Finance then verifies the
-backend/frontend attestations against that source revision, mirrors those manifests and the pinned
-Cloud SQL proxy into the Finance registry without digest change, and freezes the three readbacks in
-the transaction. Only then may `foundation` create Finance state, identities, secrets, jobs, and
-private connectivity. Every layer uses its own remote-state prefix, private derived variable file,
+Registry plus keyless delivery identity before any image publication. The intent-bound source-image
+operation derives the exact clean pushed branch and revision from Git, requires them to match the
+Deployment Intent, and reuses, resumes, or explicitly dispatches the existing GitHub workflow. The
+workflow applies the same High/Critical scan and provenance attestation as automatic `main`
+publication while publishing revision-tagged source images to GHCR. Finance separately verifies
+the backend/frontend attestations against both the intent revision and source branch, promotes
+those manifests and the pinned Cloud SQL proxy into the Finance registry without digest change,
+and freezes the three readbacks in the transaction. A publication replay rereads source provenance
+and every target tag, returns `unchanged` without copy or record rewrite only for exact agreement,
+and refuses rather than repairs a missing or conflicting recorded target. Only then may
+`foundation` create Finance state, identities, secrets, jobs, and private connectivity. Every layer
+uses its own remote-state prefix, private derived variable file,
 reviewed saved plan, exact-plan apply, and non-sensitive output binding. No Terraform `-target`,
 ambient image variable, mutable tag, or replan-at-apply is an accepted shortcut.
 

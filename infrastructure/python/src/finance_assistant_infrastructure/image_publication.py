@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
+    IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     ImagePublicationRecord,
     OperatorRecordError,
@@ -42,23 +44,44 @@ class CommandResult:
     stderr: str
 
 
+@dataclass(frozen=True, slots=True)
+class ImagePublicationResult:
+    """Created or provider-revalidated unchanged publication outcome."""
+
+    record: ImagePublicationRecord
+    status: Literal["created", "unchanged"]
+
+
 class CommandRunner(Protocol):
     """Run one argument vector without shell expansion."""
 
-    def run(self, arguments: Sequence[str], *, timeout_seconds: int) -> CommandResult:
+    def run(
+        self,
+        arguments: Sequence[str],
+        *,
+        timeout_seconds: int,
+        input_text: str | None = None,
+    ) -> CommandResult:
         """Return captured output for one image/provider command."""
 
 
 class SubprocessCommandRunner:
     """Capture bounded external image commands without reflecting their output."""
 
-    def run(self, arguments: Sequence[str], *, timeout_seconds: int) -> CommandResult:
+    def run(
+        self,
+        arguments: Sequence[str],
+        *,
+        timeout_seconds: int,
+        input_text: str | None = None,
+    ) -> CommandResult:
         try:
             completed = subprocess.run(
                 list(arguments),
                 check=False,
                 capture_output=True,
                 text=True,
+                input=input_text,
                 timeout=timeout_seconds,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -101,6 +124,7 @@ def _verify_attestation(
     reference: str,
     repository: str,
     source_revision: str,
+    source_branch: str,
 ) -> None:
     result = runner.run(
         [
@@ -114,12 +138,40 @@ def _verify_attestation(
             f"{repository}/.github/workflows/images.yml",
             "--source-digest",
             source_revision,
+            "--source-ref",
+            f"refs/heads/{source_branch}",
             "--deny-self-hosted-runners",
         ],
         timeout_seconds=120,
     )
     if result.returncode != 0:
         raise ImagePublicationError("image provenance attestation did not verify")
+
+
+def _authenticate_source_registry(runner: CommandRunner) -> None:
+    """Authenticate Docker to GHCR from the active GitHub CLI session without logging tokens."""
+
+    status = runner.run(["gh", "auth", "status"], timeout_seconds=30)
+    if status.returncode != 0:
+        raise ImagePublicationError("GitHub CLI authentication is unavailable")
+    identity = runner.run(["gh", "api", "user", "--jq", ".login"], timeout_seconds=30)
+    login = identity.stdout.strip()
+    if (
+        identity.returncode != 0
+        or re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", login) is None
+    ):
+        raise ImagePublicationError("GitHub registry identity could not be resolved")
+    credential = runner.run(["gh", "auth", "token"], timeout_seconds=30)
+    token = credential.stdout.strip()
+    if credential.returncode != 0 or not token:
+        raise ImagePublicationError("GitHub registry credential is unavailable")
+    authenticated = runner.run(
+        ["docker", "login", "ghcr.io", "--username", login, "--password-stdin"],
+        timeout_seconds=60,
+        input_text=f"{token}\n",
+    )
+    if authenticated.returncode != 0:
+        raise ImagePublicationError("GitHub registry authentication failed")
 
 
 def _gcloud_digest(
@@ -180,6 +232,7 @@ def _copy_if_needed(
     target_tag: str,
     project_id: str,
     region: str,
+    copy_missing: bool,
 ) -> str:
     tagged_target = f"{target_repository}:{target_tag}"
     existing = _gcloud_digest(runner, reference=tagged_target, project_id=project_id)
@@ -187,6 +240,8 @@ def _copy_if_needed(
         if existing != source_digest:
             raise ImagePublicationError("immutable target tag already has a different digest")
         return f"{target_repository}@{existing}"
+    if not copy_missing:
+        raise ImagePublicationError("recorded Artifact Registry target is unavailable")
     _require_repository(runner, project_id=project_id, region=region)
     result = runner.run(
         [
@@ -220,10 +275,16 @@ def publish_transaction_images(
     runner: CommandRunner,
     policy: Mapping[str, Any] | None = None,
     published_at: datetime | None = None,
-) -> ImagePublicationRecord:
+) -> ImagePublicationResult:
     """Verify, copy, read back, and bind all three images for one exact transaction."""
 
     intent = store.load_intent(deployment_directory)
+    record_path = deployment_directory / IMAGE_PUBLICATION_RELATIVE_PATH
+    existing_record = (
+        store.load_image_publication(deployment_directory)
+        if record_path.exists() or record_path.is_symlink()
+        else None
+    )
     selected = dict(policy or load_image_policy())
     repository = selected.get("source_repository")
     sources = selected.get("source_repositories")
@@ -277,6 +338,7 @@ def publish_transaction_images(
             reference=source_images[name],
             repository=repository,
             source_revision=intent.application_source_revision,
+            source_branch=intent.source_branch,
         )
     registry_host = f"{region}-docker.pkg.dev"
     auth = runner.run(
@@ -299,6 +361,7 @@ def publish_transaction_images(
             ),
             project_id=intent.project_id,
             region=region,
+            copy_missing=existing_record is None,
         )
         for name in ("backend", "frontend", "proxy")
     }
@@ -313,13 +376,23 @@ def publish_transaction_images(
         backend_image=target_images["backend"],
         frontend_image=target_images["frontend"],
         cloud_sql_proxy_image=target_images["proxy"],
-        published_at=published_at or datetime.now(UTC),
+        published_at=(
+            existing_record.published_at
+            if existing_record is not None
+            else published_at or datetime.now(UTC)
+        ),
     )
+    if existing_record is not None:
+        if record != existing_record:
+            raise ImagePublicationError(
+                "existing image publication disagrees with current provider readback"
+            )
+        return ImagePublicationResult(record=existing_record, status="unchanged")
     try:
         store.write_image_publication(deployment_directory, record)
     except OperatorRecordError as error:
         raise ImagePublicationError("image publication record could not be created") from error
-    return record
+    return ImagePublicationResult(record=record, status="created")
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -363,23 +436,38 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print(f"Region: {region}", file=sys.stderr)
         print(f"Source revision: {intent.application_source_revision}", file=sys.stderr)
         print(f"Deployment ID: {intent.deployment_id}", file=sys.stderr)
-        print(
-            "This verifies GitHub provenance and copies backend, frontend, and the pinned "
-            "Cloud SQL proxy into the Finance registry without changing their digests.",
-            file=sys.stderr,
-        )
+        record_path = directory / IMAGE_PUBLICATION_RELATIVE_PATH
+        publication_exists = record_path.exists() or record_path.is_symlink()
+        if publication_exists:
+            print(
+                "This revalidates GitHub provenance, immutable publication bindings, and all "
+                "three current Finance registry digests. It returns unchanged only when every "
+                "source, target, and provider readback still agrees.",
+                file=sys.stderr,
+            )
+            prompt = "Revalidate this exact image publication? [y/N] "
+        else:
+            print(
+                "This verifies GitHub provenance and copies backend, frontend, and the pinned "
+                "Cloud SQL proxy into the Finance registry without changing their digests.",
+                file=sys.stderr,
+            )
+            prompt = "Publish this exact image set? [y/N] "
         try:
-            approved = input("Publish this exact image set? [y/N] ").strip().lower()
+            approved = input(prompt).strip().lower()
         except (EOFError, KeyboardInterrupt):
             approved = ""
         if approved not in {"y", "yes"}:
             raise ImagePublicationError("image publication was not approved")
-        record = publish_transaction_images(
+        runner = SubprocessCommandRunner()
+        _authenticate_source_registry(runner)
+        result = publish_transaction_images(
             store=store,
             deployment_directory=directory,
             region=region,
-            runner=SubprocessCommandRunner(),
+            runner=runner,
         )
+        record = result.record
     except (
         ImagePublicationError,
         OperatorRecordError,
@@ -396,7 +484,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "operation": "image-publication",
                 "region": record.region,
                 "source_revision": record.application_source_revision,
-                "status": record.status,
+                "status": result.status,
             },
             indent=2,
             sort_keys=True,

@@ -10,23 +10,24 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-12-01
+Status snapshot: 2026-12-02
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. Commits through `38e2756` are pushed implementation
-  checkpoints; the branch also tightens least-data handling for the repeatable ten-stage Candidate
-  operator path, but no live Candidate transaction, apply, target, registration, active route,
-  owner bootstrap, or Candidate evidence exists yet.
+  `feat/platform-application-attachments`. Pushed implementation checkpoints include the
+  qualification-aware bundle and handoff flow; the exact-source image Make interface is under
+  review. No live Candidate apply, target, registration, active route, owner bootstrap, or
+  Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Once the least-data security fix for the completed Finance Candidate
-  operator path is committed and pushed, run `make app-platform-candidate` for that exact revision.
-  The delivery sequence is Platform
-  project connection/bundle → immutable intent → exact image workflow → `bootstrap` → `delivery` →
-  provenance-verified image mirrors → `foundation` → fresh knowledge/migration → `attachments` →
+- **Immediate next step:** Commit and push the exact-source image operator interface, then create a
+  new immutable transaction for that resulting revision and either run `make app-platform-candidate`
+  or execute its shared Make stages individually. The delivery sequence is Platform
+  project connection/bundle → immutable intent → intent-bound source-image workflow → `bootstrap`
+  → `delivery` → provenance-verified Artifact Registry publication → `foundation` → fresh
+  knowledge/migration → `attachments` →
   complete handoff/registration → owner bootstrap and credential-free EVAL-21. App Platform must
   also expose its reviewed whole-generation rollback/restoration lifecycle through a supported
   operator interface; its current `main` Make/CLI surface does not yet emit the evidence required

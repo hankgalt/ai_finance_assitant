@@ -288,6 +288,7 @@ def test_image_publication_is_source_bound_digest_preserving_and_immutable(
 
     assert path == directory / IMAGE_PUBLICATION_RELATIVE_PATH
     assert path.stat().st_mode & 0o777 == 0o600
+    assert store.load_image_publication(directory) == record
     with pytest.raises(OperatorRecordError, match="could not be created"):
         store.write_image_publication(directory, record)
     with pytest.raises(ValueError, match="backend digest"):
