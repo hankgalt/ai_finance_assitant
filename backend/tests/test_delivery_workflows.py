@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_ROOT = REPO_ROOT / ".github/workflows"
 DELIVERY_CONTRACT = REPO_ROOT / "contracts/deployment/delivery-policy.v1.json"
+APP_PLATFORM_IMAGE_POLICY = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
 DELIVERY_EVIDENCE = REPO_ROOT / "backend/artifacts/release/deployment/delivery-controls.v1.json"
 APP_PLATFORM_HANDOFF = REPO_ROOT / "docs/integrations/app_platform_migration_handoff.md"
 APP_PLATFORM_ASSETS = REPO_ROOT / "docs/integrations/app_platform_migration_assets.md"
@@ -95,6 +96,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "USER 10001:10001" in backend
     assert "HF_HUB_OFFLINE=1" in backend
     assert "FastEmbedEncoder" in backend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in runtime_stage
 
     _pinned_stage_image(
         frontend,
@@ -125,6 +127,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "infrastructure/container/frontend/runtime/uv.lock" in frontend
     assert "COPY backend/pyproject.toml" not in frontend
     assert "COPY contracts/ /workspace/contracts/" in frontend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in frontend_runtime_stage
 
 
 def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
@@ -437,6 +440,7 @@ def test_trivy_scans_pin_a_supported_action_and_scanner_version() -> None:
 
 def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     images = _workflow("images.yml")
+    policy = json.loads(APP_PLATFORM_IMAGE_POLICY.read_text(encoding="utf-8"))
     trigger = images.split("permissions:", maxsplit=1)[0]
     pull_request_job = images.split("  build-scan:\n", maxsplit=1)[1].split(
         "  build-scan-publish:\n", maxsplit=1
@@ -445,7 +449,11 @@ def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     main_push_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     manual_guard = "github.event_name == 'workflow_dispatch'"
 
-    assert re.search(r"^  pull_request:\n    branches: \[main\]$", trigger, re.MULTILINE)
+    assert re.search(
+        r"^  pull_request:\n    branches: \[main, feat/app-platform-migration\]$",
+        trigger,
+        re.MULTILINE,
+    )
     assert "if: github.event_name == 'pull_request'" in pull_request_job
     assert "permissions:\n      contents: read" in pull_request_job
     assert "packages: write" not in pull_request_job
@@ -458,6 +466,11 @@ def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     assert "expected_source_revision:" in trigger
     assert 'test "$GITHUB_SHA" = "$EXPECTED_SOURCE_REVISION"' in publish_job
     assert "attest-build-provenance" in publish_job
+    assert policy["publication"]["protected_pull_request_targets"] == [
+        "main",
+        "feat/app-platform-migration",
+    ]
+    assert policy["publication"]["required_pull_request_check"] == "build-scan"
 
 
 def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:

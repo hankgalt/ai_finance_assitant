@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/app-platform-migration]
   workflow_dispatch:
     inputs:
       expected_source_revision:

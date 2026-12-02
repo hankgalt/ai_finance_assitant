@@ -295,7 +295,10 @@ def _wait_for_run(context: SourceImageContext, runner: CommandRunner, run: Workf
         timeout_seconds=3600,
     )
     if result.returncode != 0:
-        raise SourceImageError("GitHub image workflow failed for the exact source")
+        raise SourceImageError(
+            f"GitHub image workflow {run.run_id} failed for the exact source; inspect it with "
+            f"`gh run view {run.run_id} --repo {context.repository} --log-failed`"
+        )
     _validate_completed_run(context, runner, run_id=run.run_id)
 
 

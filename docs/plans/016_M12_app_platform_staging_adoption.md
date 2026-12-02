@@ -495,7 +495,10 @@ revision from Git, requires both to equal the immutable Deployment Intent, and t
 or explicitly offers to dispatch the existing GitHub image workflow. A new dispatch requires
 operator approval; the Make task waits for and validates the exact successful run. That workflow
 builds, scans, attests, and publishes the backend/frontend revision tags to GHCR. The normal
-`main` push remains the Release trigger. After `delivery` creates the destination registry,
+`main` push remains the Release trigger. The workflow also runs its non-publishing `build-scan` job
+for pull requests targeting either protected `main` or `feat/app-platform-migration`; the shared
+active branch ruleset requires that check so an integration PR cannot merge without exercising
+both container builds and their High/Critical scans. After `delivery` creates the destination registry,
 `make app-platform-images-publish DEPLOYMENT_ID=<id>` authenticates from the active GitHub CLI
 session, verifies both attestations against the intent's exact source revision and branch, and
 copies both manifests plus the pinned Cloud SQL proxy into the Finance Artifact Registry without
@@ -806,6 +809,25 @@ These checks used synthetic provider adapters and static Terraform plans. They d
 GitHub workflow, build or publish an image, alter an operator transaction, apply Terraform, or
 mutate GCP or App Platform. A previously created Deployment Intent remains bound to its original
 source SHA; any source change requires a new transaction rather than rebinding the old one.
+
+Integration-PR image-gate remediation verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| exact GitHub run `46985477486` for Finance SHA `ee1468bb56375d9f8c1a1ef63a19a56f528b8b30` | reproduced the operator failure: exact-source validation and both builds passed; backend Trivy found HIGH `CVE-2026-85091` in `zlib1g` `1:1.2.13.dfsg-1`, and frontend scan, publication, and attestations were correctly skipped |
+| workflow/ruleset pre-fix readback | PR #110 targeted `feat/app-platform-migration` but emitted no Container images check; `images.yml` listened only for PRs to `main`, and the shared active ruleset omitted `build-scan` |
+| focused regression tests before and after correction | both workflow-target and fixed-package tests failed before the change and passed afterward; the committed image policy now pins both protected PR targets and the `build-scan` context |
+| active GitHub ruleset `27070820` readback | active for the default branch and `refs/heads/feat/app-platform-migration`; `build-scan` is required with the GitHub Actions integration, and PR #110 is blocked until its next pushed SHA emits the new check |
+| `make container-build` and runtime package readback | passed; backend and frontend images both contain fixed `zlib1g` `1:1.2.13.dfsg-1+deb12u1` |
+| `make delivery-check` | passed; 49 delivery, release-bundle, and App Platform handoff tests passed |
+| `make verify` | passed; backend formatting/lint/type checks and 559 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build passed, and infrastructure formatting/lint/type checks and 115 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `git diff --check` | passed |
+
+This remediation changed the repository ruleset and built local test images. It did not push or
+attest an image, alter a deployment transaction, apply Terraform, mutate GCP or App Platform, or
+claim that the required GitHub `build-scan` has passed for the not-yet-pushed corrected revision.
+Because the correction changes Finance source, the former Deployment Intent remains immutable and
+must be replaced by a new transaction after the correction is committed and pushed.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

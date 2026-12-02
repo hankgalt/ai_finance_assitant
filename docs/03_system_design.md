@@ -803,7 +803,9 @@ Registry plus keyless delivery identity before any image publication. The intent
 operation derives the exact clean pushed branch and revision from Git, requires them to match the
 Deployment Intent, and reuses, resumes, or explicitly dispatches the existing GitHub workflow. The
 workflow applies the same High/Critical scan and provenance attestation as automatic `main`
-publication while publishing revision-tagged source images to GHCR. Finance separately verifies
+publication while publishing revision-tagged source images to GHCR. Pull requests targeting either
+protected `main` or `feat/app-platform-migration` must emit the read-only `build-scan` job, and the
+shared active branch ruleset requires that exact check before merge. Finance separately verifies
 the backend/frontend attestations against both the intent revision and source branch, promotes
 those manifests and the pinned Cloud SQL proxy into the Finance registry without digest change,
 and freezes the three readbacks in the transaction. A publication replay rereads source provenance

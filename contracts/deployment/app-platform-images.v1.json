@@ -11,6 +11,8 @@
   },
   "publication": {
     "workflow": ".github/workflows/images.yml",
+    "protected_pull_request_targets": ["main", "feat/app-platform-migration"],
+    "required_pull_request_check": "build-scan",
     "candidate_trigger": "manual_exact_pushed_revision",
     "release_trigger": "main_push",
     "scan_severity": ["HIGH", "CRITICAL"],

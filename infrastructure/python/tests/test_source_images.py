@@ -35,8 +35,9 @@ POLICY: Mapping[str, Any] = {
 class FakeGitHubRunner:
     """Emulate exact successful, absent, and newly dispatched workflow states."""
 
-    def __init__(self, *, existing: bool) -> None:
+    def __init__(self, *, existing: bool, watch_failure: bool = False) -> None:
         self.existing = existing
+        self.watch_failure = watch_failure
         self.dispatched = False
         self.watched = False
         self.calls: list[tuple[str, ...]] = []
@@ -71,6 +72,8 @@ class FakeGitHubRunner:
             self.dispatched = True
             return CommandResult(0, "", "")
         if command[:3] == ("gh", "run", "watch"):
+            if self.watch_failure:
+                return CommandResult(1, "", "synthetic workflow failure")
             self.watched = True
             return CommandResult(0, "completed", "")
         if command[:3] == ("gh", "run", "view"):
@@ -176,3 +179,29 @@ def test_missing_workflow_requires_approval_then_dispatches_exact_source() -> No
     dispatch = next(command for command in runner.calls if command[:3] == ("gh", "workflow", "run"))
     assert dispatch[dispatch.index("--ref") + 1] == BRANCH
     assert f"expected_source_revision={REVISION}" in dispatch
+
+
+def test_failed_workflow_reports_safe_exact_diagnostic_command() -> None:
+    """Expose the non-secret run identity without reflecting raw provider logs."""
+
+    context = resolve_source_image_context(
+        deployment_id=None,
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch=BRANCH,
+            clean=True,
+            pushed=True,
+        ),
+        policy=POLICY,
+    )
+    runner = FakeGitHubRunner(existing=False, watch_failure=True)
+    runner.dispatched = True
+
+    with pytest.raises(
+        SourceImageError,
+        match=(
+            r"workflow 123456 failed.*"
+            r"gh run view 123456 --repo hankgalt/ai_finance_assitant --log-failed"
+        ),
+    ):
+        ensure_source_images(context, runner, dispatch_approved=False, sleeper=lambda _: None)
