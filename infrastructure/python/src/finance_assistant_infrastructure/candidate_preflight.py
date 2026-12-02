@@ -1,0 +1,216 @@
+"""Read-only source, authentication, and Finance-project deployment preflight."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal, Protocol, cast
+
+from finance_assistant_infrastructure.gcp_project import (
+    CommandResult,
+    GcloudCommandRunner,
+    GcpProjectLifecycle,
+    ProjectConfiguration,
+    ProjectConfigurationError,
+    ProjectOperationError,
+    load_project_environment,
+)
+from finance_assistant_infrastructure.gcp_project import (
+    CommandRunner as GcpCommandRunner,
+)
+from finance_assistant_infrastructure.operator_records import (
+    REPO_ROOT,
+    GitRunner,
+    OperatorRecordError,
+    RepositoryState,
+    inspect_repository_state,
+)
+
+QualificationKind = Literal["candidate", "release"]
+DEFAULT_PROJECT_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".gcp.env"
+
+
+class CandidatePreflightError(RuntimeError):
+    """Raised when an exact-source deployment prerequisite is not satisfied."""
+
+
+class GitHubRunner(Protocol):
+    """Execute one bounded GitHub CLI authentication check."""
+
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        """Return the captured result without printing identity or provider output."""
+
+
+class GhCommandRunner:
+    """Run only the non-mutating GitHub CLI authentication status command."""
+
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        """Capture one allow-listed GitHub CLI command without shell expansion."""
+
+        if tuple(arguments) != ("auth", "status"):
+            raise CandidatePreflightError("GitHub preflight command is not allowed")
+        try:
+            completed = subprocess.run(
+                ["gh", *arguments],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise CandidatePreflightError(
+                "GitHub CLI authentication check did not complete"
+            ) from error
+        return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+
+
+@dataclass(frozen=True, slots=True)
+class CandidatePreflightResult:
+    """Non-secret facts proven before Terraform contract validation starts."""
+
+    qualification_kind: QualificationKind
+    repository: RepositoryState
+    project_id: str
+    project_number: str
+
+
+def _validate_source_branch(
+    repository: RepositoryState,
+    qualification_kind: QualificationKind,
+) -> None:
+    """Require Candidate work off main and Release work on main."""
+
+    if qualification_kind == "candidate" and repository.branch == "main":
+        raise CandidatePreflightError("Candidate qualification requires a non-main branch")
+    if qualification_kind != "candidate" and repository.branch != "main":
+        raise CandidatePreflightError("non-Candidate qualification requires the main branch")
+
+
+def _verify_github_authentication(runner: GitHubRunner) -> None:
+    """Require the GitHub CLI to validate its configured authentication."""
+
+    result = runner.run(["auth", "status"])
+    if result.returncode != 0:
+        raise CandidatePreflightError("GitHub CLI authentication is not ready")
+
+
+def _verify_gcp_authentication(runner: GcpCommandRunner) -> None:
+    """Require exactly one active gcloud identity and usable application-default credentials."""
+
+    accounts_result = runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"])
+    adc_result = runner.run(["auth", "application-default", "print-access-token"])
+    if accounts_result.returncode != 0 or adc_result.returncode != 0:
+        raise CandidatePreflightError(
+            "active gcloud CLI and application-default authentication are required"
+        )
+    try:
+        account_documents = json.loads(accounts_result.stdout)
+        active_accounts = [
+            item.get("account")
+            for item in account_documents
+            if isinstance(item, dict)
+            and item.get("status") == "ACTIVE"
+            and isinstance(item.get("account"), str)
+            and item.get("account", "").strip()
+        ]
+    except (json.JSONDecodeError, TypeError) as error:
+        raise CandidatePreflightError("active gcloud account readback failed") from error
+    if len(active_accounts) != 1 or not adc_result.stdout.strip():
+        raise CandidatePreflightError(
+            "exactly one active gcloud account and valid application-default credentials "
+            "are required"
+        )
+
+
+def run_candidate_preflight(
+    *,
+    qualification_kind: QualificationKind,
+    project_environment: Mapping[str, str],
+    repository_root: Path = REPO_ROOT,
+    git_runner: GitRunner | None = None,
+    github_runner: GitHubRunner | None = None,
+    gcloud_runner: GcpCommandRunner | None = None,
+) -> CandidatePreflightResult:
+    """Verify the exact source, authenticated CLIs, and configured Finance project readback."""
+
+    project = ProjectConfiguration.from_environment(
+        project_environment,
+        require_number=True,
+        require_name=False,
+    )
+    repository = inspect_repository_state(git_runner, repository_root=repository_root)
+    _validate_source_branch(repository, qualification_kind)
+    _verify_github_authentication(github_runner or GhCommandRunner())
+    gcloud = gcloud_runner or GcloudCommandRunner()
+    _verify_gcp_authentication(gcloud)
+    project_result = GcpProjectLifecycle(gcloud).check(project)
+    return CandidatePreflightResult(
+        qualification_kind=qualification_kind,
+        repository=repository,
+        project_id=project_result.readback.project_id,
+        project_number=project_result.readback.project_number,
+    )
+
+
+def _success_document(result: CandidatePreflightResult) -> dict[str, object]:
+    """Return a bounded summary that excludes authenticated identities and provider output."""
+
+    return {
+        "exact_head_pushed": result.repository.pushed,
+        "gcp_authentication": "verified",
+        "github_authentication": "verified",
+        "operation": "app-platform-candidate-preflight",
+        "project_id": result.project_id,
+        "project_number": result.project_number,
+        "qualification_kind": result.qualification_kind,
+        "source_branch": result.repository.branch,
+        "source_revision": result.repository.revision,
+        "status": "source-and-provider-checks-passed",
+        "worktree_clean": result.repository.clean,
+    }
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Run the non-mutating preflight and print only its bounded success document."""
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--qualification-kind",
+        choices=("candidate", "release"),
+        required=True,
+    )
+    parser.add_argument(
+        "--project-environment-file",
+        type=Path,
+        default=DEFAULT_PROJECT_ENVIRONMENT_FILE,
+    )
+    selected = parser.parse_args(arguments)
+    try:
+        project_environment = load_project_environment(
+            os.environ,
+            selected.project_environment_file,
+        )
+        result = run_candidate_preflight(
+            qualification_kind=cast(QualificationKind, selected.qualification_kind),
+            project_environment=project_environment,
+        )
+    except (
+        CandidatePreflightError,
+        OperatorRecordError,
+        ProjectConfigurationError,
+        ProjectOperationError,
+    ) as error:
+        print(f"Finance App Platform preflight refused: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(_success_document(result), indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

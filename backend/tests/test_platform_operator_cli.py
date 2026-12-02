@@ -11,6 +11,7 @@ import pytest
 from ai_finance_assistant.platform_integration.handoff import document_digest
 from ai_finance_assistant.platform_integration.operator_cli import (
     compile_handoff,
+    handoff_intent_from_deployment,
     main,
     project_bundle,
 )
@@ -76,3 +77,111 @@ def test_cli_failure_does_not_reflect_private_path_or_document(
     output = capsys.readouterr().err
     assert str(path) not in output
     assert "not-json" not in output
+
+
+def test_deployment_intent_projects_fixed_catalogue_choices() -> None:
+    """Derive handoff choices without asking the operator to restate transaction values."""
+
+    intent = handoff_intent_from_deployment(
+        {
+            "contract_version": 1,
+            "document_kind": "finance-deployment-intent",
+            "application_id": "finance-assistant",
+            "target_environment": "staging",
+            "application_source_revision": "5" * 40,
+            "attachment_revision": 2,
+            "previous_attachment_revision": 1,
+        }
+    )
+
+    assert intent.catalogue_visibility == "unlisted"
+    assert intent.catalogue_title == "Finance Assistant"
+    assert intent.attachment_revision == 2
+
+
+def test_cli_creates_private_immutable_projection_output(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Keep bundle projections owner-private and refuse an accidental overwrite."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle_path = tmp_path / "bundle.json"
+    bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+    output_path = tmp_path / "projection.json"
+    arguments = [
+        "project-bundle",
+        "--bundle",
+        str(bundle_path),
+        "--bundle-digest",
+        document_digest(bundle),
+        "--output",
+        str(output_path),
+    ]
+
+    assert main(arguments) == 0
+    assert output_path.stat().st_mode & 0o777 == 0o600
+    assert main(arguments) == 2
+    assert str(output_path) not in capsys.readouterr().err
+
+
+def test_cli_compiles_private_handoff_from_deployment_intent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Project fixed Finance choices and emit one complete private handoff."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    readback = _fixture("attachment-readback.staging.expected.v1.json")
+    paths = {
+        "bundle": tmp_path / "bundle.json",
+        "readback": tmp_path / "readback.json",
+        "intent": tmp_path / "intent.json",
+        "output": tmp_path / "handoff.json",
+    }
+    paths["bundle"].write_text(json.dumps(bundle), encoding="utf-8")
+    paths["readback"].write_text(json.dumps(readback), encoding="utf-8")
+    paths["intent"].write_text(
+        json.dumps(
+            {
+                "contract_version": 1,
+                "document_kind": "finance-deployment-intent",
+                "application_id": "finance-assistant",
+                "target_environment": "staging",
+                "application_source_revision": readback["application_source_revision"],
+                "attachment_revision": readback["attachment_revision"],
+                "previous_attachment_revision": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        main(
+            [
+                "compile-handoff",
+                "--bundle",
+                str(paths["bundle"]),
+                "--bundle-digest",
+                document_digest(bundle),
+                "--deployment-intent",
+                str(paths["intent"]),
+                "--readback",
+                str(paths["readback"]),
+                "--readback-digest",
+                document_digest(readback),
+                "--output",
+                str(paths["output"]),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(paths["output"].read_text(encoding="utf-8"))["application_id"] == (
+        "finance-assistant"
+    )
+    assert main(["document-digest", "--document", str(paths["output"])]) == 0
+    assert (
+        capsys.readouterr()
+        .out.rstrip()
+        .endswith(document_digest(json.loads(paths["output"].read_text(encoding="utf-8"))))
+    )

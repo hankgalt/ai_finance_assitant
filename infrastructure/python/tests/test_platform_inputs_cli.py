@@ -1,0 +1,75 @@
+"""Platform projection import CLI tests."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_records import (
+    OperatorRecordStore,
+    RepositoryState,
+    build_deployment_intent,
+    build_runtime_profile,
+)
+from finance_assistant_infrastructure.platform_inputs_cli import main
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FIXTURE_ROOT = REPO_ROOT / "backend/data/qualification/deployment/app-platform"
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    return cast(dict[str, Any], json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8")))
+
+
+def test_cli_imports_projection_into_exact_transaction(tmp_path: Path) -> None:
+    """Persist both application-produced inputs without importing application code."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    projection = _fixture("finance-infrastructure-integration-input.staging.synthetic.v1.json")
+    bundle_path = tmp_path / "bundle.json"
+    projection_path = tmp_path / "projection.json"
+    bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+    projection_path.write_text(json.dumps(projection), encoding="utf-8")
+    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=RepositoryState(
+            revision="5" * 40,
+            branch="feat/platform-application-attachments",
+            clean=True,
+            pushed=True,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 1, 21, 0, tzinfo=UTC),
+    )
+    records_root = tmp_path / ".operator-records"
+    OperatorRecordStore(records_root).write_intent(intent, profile)
+
+    result = main(
+        [
+            "--deployment-id",
+            intent.deployment_id,
+            "--bundle",
+            str(bundle_path),
+            "--bundle-digest",
+            document_digest(bundle),
+            "--integration-input",
+            str(projection_path),
+            "--records-root",
+            str(records_root),
+        ]
+    )
+
+    assert result == 0
+    directory = records_root / "staging/candidate" / intent.deployment_id
+    assert (directory / "records/platform-integration.v1.json").is_file()
+    assert (
+        directory / "inputs/platform-integration-bundle.v3.json"
+    ).stat().st_mode & 0o777 == 0o600

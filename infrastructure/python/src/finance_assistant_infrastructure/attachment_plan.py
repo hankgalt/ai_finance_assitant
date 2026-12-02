@@ -119,12 +119,12 @@ def review_attachment_plan(
         raise AttachmentPlanError("Terraform attachment plan has no resource changes")
     expected_counts = {
         "google_cloud_run_v2_service": 2,
-        "google_cloud_run_v2_service_iam_member": 2,
+        "google_cloud_run_v2_service_iam_member": 4,
         "terraform_data": 1,
     }
     observed: Counter[str] = Counter()
     services: dict[str, Mapping[str, Any]] = {}
-    invokers: list[Mapping[str, Any]] = []
+    edge_bindings: list[Mapping[str, Any]] = []
     for raw_change in changes:
         if not isinstance(raw_change, Mapping):
             raise AttachmentPlanError("Terraform attachment change is invalid")
@@ -144,7 +144,7 @@ def review_attachment_plan(
                 raise AttachmentPlanError("Terraform attachment service name is unavailable")
             services[name] = cast(Mapping[str, Any], after)
         elif resource_type == "google_cloud_run_v2_service_iam_member":
-            invokers.append(cast(Mapping[str, Any], after))
+            edge_bindings.append(cast(Mapping[str, Any], after))
         elif resource_type != "terraform_data":
             raise AttachmentPlanError("Terraform attachment plan contains an unapproved resource")
     if dict(observed) != expected_counts:
@@ -155,9 +155,17 @@ def review_attachment_plan(
     expected_caller = cast(Mapping[str, object], variables["platform_identity"])[
         "edge_caller_reference"
     ]
-    for iam in invokers:
-        if iam.get("role") != "roles/run.invoker" or iam.get("member") != expected_caller:
-            raise AttachmentPlanError("Terraform attachment invoker policy differs from Platform")
+    observed_access = {
+        (iam.get("name"), iam.get("role"), iam.get("member")) for iam in edge_bindings
+    }
+    expected_access = {
+        (service, role, expected_caller)
+        for service in ("finance-backend", "finance-frontend")
+        for role in ("roles/run.invoker", "roles/run.viewer")
+    }
+    if observed_access != expected_access:
+        raise AttachmentPlanError("Terraform attachment edge policy differs from Platform")
+    for iam in edge_bindings:
         if iam.get("member") in {"allUsers", "allAuthenticatedUsers"}:
             raise AttachmentPlanError("Terraform attachment plan permits public invocation")
     for name, service in services.items():
@@ -220,6 +228,7 @@ def _review_service(
         raise AttachmentPlanError("Terraform attachment template is invalid")
     containers = template.get("containers")
     vpc_items = template.get("vpc_access")
+    annotations = template.get("annotations")
     if not isinstance(containers, list) or not isinstance(vpc_items, list) or len(vpc_items) != 1:
         raise AttachmentPlanError("Terraform attachment runtime structure is invalid")
     named = [
@@ -240,18 +249,22 @@ def _review_service(
     valid = {
         "ingress": service.get("ingress") == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
         "default URI": service.get("default_uri_disabled") is True,
-        "application label": labels.get("application") == "finance-assistant",
+        "application label": labels.get("application_id") == "finance-assistant",
         "attachment label": labels.get("attachment") == expected[0],
         "attachment revision": labels.get("attachment-rev")
         == str(variables["attachment_revision"]),
         "environment label": labels.get("environment") == variables["deployment_stage"],
         "managed by": labels.get("managed-by") == "terraform",
         "source label": labels.get("source-revision") == variables["application_source_revision"],
-        "state owner": labels.get("state-owner") == "application",
+        "state owner": labels.get("state_owner") == "application",
         "tier": labels.get("tier") == expected[1],
         "service account": template.get("service_account") == expected[3],
         "identity issuer": environment.get("AIFA_APP_PLATFORM_ISSUER") == identity["issuer"],
         "identity audience": environment.get("AIFA_APP_PLATFORM_AUDIENCE") == identity["audience"],
+        "platform audience environment": environment.get("APP_PLATFORM_ASSERTION_AUDIENCE")
+        == identity["audience"],
+        "platform audience annotation": isinstance(annotations, Mapping)
+        and annotations.get("comfforts.com/identity-audience") == identity["audience"],
         "identity JWKS": environment.get("AIFA_APP_PLATFORM_JWKS_URI") == identity["jwks_uri"],
         "credential-free providers": name != "finance-backend"
         or (

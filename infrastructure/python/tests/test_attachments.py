@@ -119,17 +119,20 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                     "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
                     "default_uri_disabled": True,
                     "labels": {
-                        "application": "finance-assistant",
+                        "application_id": "finance-assistant",
                         "attachment": attachment,
                         "attachment-rev": str(variables["attachment_revision"]),
                         "environment": variables["deployment_stage"],
                         "managed-by": "terraform",
                         "source-revision": variables["application_source_revision"],
-                        "state-owner": "application",
+                        "state_owner": "application",
                         "tier": container,
                     },
                     "template": [
                         {
+                            "annotations": {
+                                "comfforts.com/identity-audience": identity["audience"]
+                            },
                             "service_account": variables[identity_key],
                             "containers": [
                                 {
@@ -156,6 +159,10 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                                         },
                                         {
                                             "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                                            "value": identity["audience"],
+                                        },
+                                        {
+                                            "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
                                             "value": identity["audience"],
                                         },
                                         {
@@ -197,28 +204,21 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
             "frontend_image",
             "frontend_service_account_email",
         ),
-        {
-            "type": "google_cloud_run_v2_service_iam_member",
-            "change": {
-                "actions": ["create"],
-                "after": {
-                    "name": "finance-backend",
-                    "role": "roles/run.invoker",
-                    "member": identity["edge_caller_reference"],
+        *[
+            {
+                "type": "google_cloud_run_v2_service_iam_member",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "name": service_name,
+                        "role": role,
+                        "member": identity["edge_caller_reference"],
+                    },
                 },
-            },
-        },
-        {
-            "type": "google_cloud_run_v2_service_iam_member",
-            "change": {
-                "actions": ["create"],
-                "after": {
-                    "name": "finance-frontend",
-                    "role": "roles/run.invoker",
-                    "member": identity["edge_caller_reference"],
-                },
-            },
-        },
+            }
+            for service_name in ("finance-backend", "finance-frontend")
+            for role in ("roles/run.invoker", "roles/run.viewer")
+        ],
         {
             "type": "terraform_data",
             "change": {"actions": ["create"], "after": {"input": {"status": "succeeded"}}},
@@ -281,6 +281,7 @@ def test_runtime_configuration_comes_from_immutable_operator_records(tmp_path: P
         intent_digest=document_digest(intent),
         runtime_profile_digest=document_digest(runtime_profile),
         integration_input_digest=document_digest(integration_document),
+        knowledge_release_evidence_digest=f"sha256:{'f' * 64}",
         migration_readback_digest=document_digest(migration_document),
         backend_image=configuration.backend_image,
         frontend_image=configuration.frontend_image,
@@ -367,7 +368,7 @@ def test_exact_attachment_plan_passes_and_policy_drift_fails() -> None:
     summary = review_attachment_plan(plan, variables)
 
     assert summary["status"] == "passed"
-    assert summary["resource_count"] == 5
+    assert summary["resource_count"] == 7
     assert summary["services"] == ["finance-backend", "finance-frontend"]
 
     invalid_plans: list[dict[str, Any]] = []

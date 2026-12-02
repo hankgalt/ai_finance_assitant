@@ -11,7 +11,15 @@ import { fileURLToPath } from "node:url";
 
 const targetPath = "/finance_assistant/";
 const apiRoot = "/finance_assistant/api";
-const ownerEmail = "vtalwar.w@comfforts.com";
+const targetOrigin =
+  process.env.AIFA_DEPLOYMENT_TARGET_ORIGIN ?? "https://apps.comfforts.com";
+const ownerEmail =
+  process.env.AIFA_DEPLOYMENT_OWNER_EMAIL ?? "vtalwar.w@comfforts.com";
+const identityMode = process.env.AIFA_DEPLOYMENT_IDENTITY_MODE ?? "iap";
+const priorEvidenceCount = Number.parseInt(
+  process.env.AIFA_PRIOR_EVIDENCE_COUNT ?? "5",
+  10,
+);
 const enabled = process.env.AIFA_RUN_DEPLOYED_QUALIFICATION === "true";
 const revision = process.env.AIFA_DEPLOYMENT_REVISION ?? "";
 const evidencePath = process.env.AIFA_DEPLOYMENT_EVIDENCE_TEMP ?? "";
@@ -160,10 +168,10 @@ test("qualifies the assembled credential-free private demo", async ({
   const priorEvidence = JSON.parse(
     readFileSync(priorEvidencePath, "utf8"),
   ) as PriorEvidence[];
-  expect(priorEvidence).toHaveLength(5);
+  expect(priorEvidence).toHaveLength(priorEvidenceCount);
 
   console.log(
-    `Complete Google/IAP sign-in as ${ownerEmail} in the opened Chrome window. ` +
+    `Complete Google authentication as ${ownerEmail} in the opened Chrome window. ` +
       "The qualification resumes automatically after the application shell loads.",
   );
   await page.goto(targetPath, { waitUntil: "domcontentloaded" });
@@ -185,7 +193,7 @@ test("qualifies the assembled credential-free private demo", async ({
       email: ownerEmail,
       role: "owner",
       status: "active",
-      identity_mode: "iap",
+      identity_mode: identityMode,
     });
 
     const health = await jsonResponse<HealthSummary>(
@@ -199,7 +207,9 @@ test("qualifies the assembled credential-free private demo", async ({
     );
     for (const name of [
       "storage.postgresql",
-      "security.iap_identity",
+      identityMode === "app_platform"
+        ? "security.app_platform_identity"
+        : "security.iap_identity",
       "provider.market",
       "provider.news",
       "provider_cache.rights",
@@ -469,10 +479,10 @@ test("qualifies the assembled credential-free private demo", async ({
     status: "qualified",
     qualification_revision: revision,
     generated_at: new Date().toISOString(),
-    target: "https://apps.comfforts.com/finance_assistant",
+    target: `${targetOrigin}/finance_assistant`,
     access: {
       owner: ownerEmail,
-      identity_mode: "iap",
+      identity_mode: identityMode,
       anonymous: "denied_by_prior_edge_evidence",
       direct_origin: "denied_by_prior_edge_evidence",
     },
@@ -487,7 +497,9 @@ test("qualifies the assembled credential-free private demo", async ({
     },
     prior_evidence: priorEvidence,
     journeys: {
-      owner_iap_identity: "passed",
+      [identityMode === "app_platform"
+        ? "owner_app_platform_identity"
+        : "owner_iap_identity"]: "passed",
       managed_readiness_and_active_knowledge: "passed",
       assistant_run_and_sse_replay: "passed",
       portfolio_import_snapshot_and_context: "passed",

@@ -251,10 +251,13 @@ def _ready_revision(document: Mapping[str, Any]) -> str:
     return revision
 
 
-def _private_invoker(policy: Mapping[str, Any], expected_caller: str) -> None:
-    """Require exactly the Platform edge caller and prohibit broad principals in all bindings."""
+def _private_edge_access(policy: Mapping[str, Any], expected_caller: str) -> None:
+    """Require exact viewer/invoker edge access and prohibit broad principals in all bindings."""
 
-    invokers: list[str] = []
+    edge_members: dict[str, list[str]] = {
+        "roles/run.invoker": [],
+        "roles/run.viewer": [],
+    }
     broad = {"allUsers", "allAuthenticatedUsers"}
     for item in _sequence(policy.get("bindings", []), "Cloud Run IAM bindings"):
         binding = _mapping(item, "Cloud Run IAM binding")
@@ -262,10 +265,11 @@ def _private_invoker(policy: Mapping[str, Any], expected_caller: str) -> None:
         strings = [member for member in members if isinstance(member, str)]
         if len(strings) != len(members) or broad.intersection(strings):
             raise CloudRunReadbackError("Cloud Run IAM contains a public or invalid member")
-        if binding.get("role") == "roles/run.invoker":
-            invokers.extend(strings)
-    if invokers != [expected_caller]:
-        raise CloudRunReadbackError("Cloud Run invoker grant does not match the Platform edge")
+        role = binding.get("role")
+        if isinstance(role, str) and role in edge_members:
+            edge_members[role].extend(strings)
+    if any(members != [expected_caller] for members in edge_members.values()):
+        raise CloudRunReadbackError("Cloud Run edge grants do not match the Platform edge")
 
 
 def _normalize_ingress(document: Mapping[str, Any]) -> tuple[str, bool]:
@@ -370,7 +374,7 @@ def _compile_target(
     network, subnetwork, egress = _network(service, template)
     latest_revision = _ready_revision(service)
     _normalize_ingress(service)
-    _private_invoker(documents.iam_policy, integration.identity.edge_caller_reference)
+    _private_edge_access(documents.iam_policy, integration.identity.edge_caller_reference)
 
     if full_name is not None:
         expected_name = (
@@ -388,14 +392,14 @@ def _compile_target(
             raise CloudRunReadbackError("Cloud Run project number does not match Finance ownership")
 
     expected_values = {
-        "application label": labels.get("application") == "finance-assistant",
+        "application label": labels.get("application_id") == "finance-assistant",
         "attachment label": labels.get("attachment") == attachment_id,
         "attachment revision": labels.get("attachment-rev")
         == str(configuration.attachment_revision),
         "environment label": labels.get("environment") == configuration.deployment_stage,
         "managed by": labels.get("managed-by") == "terraform",
         "source label": labels.get("source-revision") == configuration.application_source_revision,
-        "state owner": labels.get("state-owner") == "application",
+        "state owner": labels.get("state_owner") == "application",
         "tier": labels.get("tier") == expected["container"],
         "service account": service_account == expected["identity"],
         "image": container.get("image") == expected["image"],
@@ -404,6 +408,11 @@ def _compile_target(
         "egress": egress in {"ALL_TRAFFIC", "all-traffic", "all"},
         "issuer": environment.get("AIFA_APP_PLATFORM_ISSUER") == integration.identity.issuer,
         "audience": environment.get("AIFA_APP_PLATFORM_AUDIENCE") == integration.identity.audience,
+        "platform audience environment": environment.get("APP_PLATFORM_ASSERTION_AUDIENCE")
+        == integration.identity.audience,
+        "platform audience annotation": isinstance(template.get("annotations"), Mapping)
+        and cast(Mapping[str, Any], template["annotations"]).get("comfforts.com/identity-audience")
+        == integration.identity.audience,
         "JWKS URI": environment.get("AIFA_APP_PLATFORM_JWKS_URI") == integration.identity.jwks_uri,
     }
     failures = sorted(name for name, valid in expected_values.items() if not valid)

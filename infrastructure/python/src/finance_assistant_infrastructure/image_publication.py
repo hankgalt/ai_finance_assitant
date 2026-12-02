@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from finance_assistant_infrastructure.integration_input import (
+    consume_infrastructure_integration_input,
+)
 from finance_assistant_infrastructure.operator_records import (
+    DEFAULT_OPERATOR_RECORDS_ROOT,
+    INTEGRATION_INPUT_RELATIVE_PATH,
     ImagePublicationRecord,
     OperatorRecordError,
     OperatorRecordStore,
+    PlatformIntegrationRecord,
+    read_private_json,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -311,3 +320,90 @@ def publish_transaction_images(
     except OperatorRecordError as error:
         raise ImagePublicationError("image publication record could not be created") from error
     return record
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Publish one exact transaction's attested images after explicit operator approval."""
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment-id", required=True)
+    parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    selected = parser.parse_args(arguments)
+    try:
+        store = OperatorRecordStore(selected.records_root)
+        directory = store.find_deployment(selected.deployment_id)
+        intent = store.load_intent(directory)
+        platform_record = PlatformIntegrationRecord.model_validate(
+            read_private_json(
+                directory / "records/platform-integration.v1.json",
+                "Platform integration record",
+            )
+        )
+        integration = consume_infrastructure_integration_input(
+            read_private_json(
+                directory / INTEGRATION_INPUT_RELATIVE_PATH,
+                "Finance infrastructure integration input",
+            ),
+            expected_digest=platform_record.infrastructure_input_digest,
+        )
+        if (
+            platform_record.deployment_id != intent.deployment_id
+            or platform_record.project_id != intent.project_id
+            or platform_record.project_number != intent.project_number
+            or integration.application_project.project_id != platform_record.project_id
+            or integration.application_project.project_number != platform_record.project_number
+            or integration.platform_source_revision != platform_record.platform_source_revision
+            or integration.generation != platform_record.generation
+            or integration.integration_bundle_digest != platform_record.integration_bundle_digest
+        ):
+            raise ImagePublicationError("Platform integration does not match the transaction")
+        region = integration.network.region
+        print("FINANCE IMAGE PUBLICATION", file=sys.stderr)
+        print(f"Project: {intent.project_id} ({intent.project_number})", file=sys.stderr)
+        print(f"Region: {region}", file=sys.stderr)
+        print(f"Source revision: {intent.application_source_revision}", file=sys.stderr)
+        print(f"Deployment ID: {intent.deployment_id}", file=sys.stderr)
+        print(
+            "This verifies GitHub provenance and copies backend, frontend, and the pinned "
+            "Cloud SQL proxy into the Finance registry without changing their digests.",
+            file=sys.stderr,
+        )
+        try:
+            approved = input("Publish this exact image set? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            approved = ""
+        if approved not in {"y", "yes"}:
+            raise ImagePublicationError("image publication was not approved")
+        record = publish_transaction_images(
+            store=store,
+            deployment_directory=directory,
+            region=region,
+            runner=SubprocessCommandRunner(),
+        )
+    except (
+        ImagePublicationError,
+        OperatorRecordError,
+        OSError,
+        json.JSONDecodeError,
+        ValueError,
+    ) as error:
+        print(f"Finance image publication refused: {error}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "deployment_id": record.deployment_id,
+                "operation": "image-publication",
+                "region": record.region,
+                "source_revision": record.application_source_revision,
+                "status": record.status,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

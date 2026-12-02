@@ -76,7 +76,7 @@ EXPECTED_RESOURCE_TYPE_COUNTS: dict[TerraformLayer, dict[str, int]] = {
     },
     "attachments": {
         "google_cloud_run_v2_service": 2,
-        "google_cloud_run_v2_service_iam_member": 2,
+        "google_cloud_run_v2_service_iam_member": 4,
         "terraform_data": 1,
     },
 }

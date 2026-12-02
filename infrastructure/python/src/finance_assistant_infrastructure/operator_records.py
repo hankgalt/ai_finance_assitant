@@ -55,6 +55,8 @@ RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
 INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
 PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
 MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
+KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
+KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 
@@ -165,6 +167,7 @@ class AttachmentResolution(_ClosedModel):
     intent_digest: Digest
     runtime_profile_digest: Digest
     integration_input_digest: Digest
+    knowledge_release_evidence_digest: Digest
     migration_readback_digest: Digest
     backend_image: ImageReference
     frontend_image: ImageReference
@@ -496,6 +499,7 @@ class OperatorRecordStore:
                 Path("terraform/delivery"),
                 Path("terraform/foundation"),
                 Path("terraform/attachments"),
+                Path("knowledge"),
                 Path("migration"),
                 Path("attachments"),
                 Path("handoff"),
@@ -687,6 +691,46 @@ class OperatorRecordStore:
             raise OperatorRecordError(f"Terraform output record disagrees: {', '.join(failures)}")
         path = directory / "records" / f"{record.plan_kind}-output.v1.json"
         _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_attachment_resolution(
+        self,
+        deployment_directory: Path,
+        resolution: AttachmentResolution,
+    ) -> Path:
+        """Append generated attachment values only when all source records remain exact."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        integration = read_private_json(
+            directory / INTEGRATION_INPUT_RELATIVE_PATH,
+            "Finance infrastructure integration input",
+        )
+        knowledge = read_private_json(
+            directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+            "Finance knowledge-release evidence",
+        )
+        migration = read_private_json(
+            directory / MIGRATION_READBACK_RELATIVE_PATH,
+            "Finance migration readback",
+        )
+        bindings = {
+            "deployment": resolution.deployment_id == intent.deployment_id,
+            "intent": resolution.intent_digest == document_digest(intent),
+            "runtime profile": resolution.runtime_profile_digest == document_digest(profile),
+            "integration input": resolution.integration_input_digest
+            == document_digest(integration),
+            "knowledge evidence": resolution.knowledge_release_evidence_digest
+            == document_digest(knowledge),
+            "migration readback": resolution.migration_readback_digest
+            == document_digest(migration),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"attachment resolution disagrees: {', '.join(failures)}")
+        path = directory / RESOLUTION_RELATIVE_PATH
+        _write_private_json(path, resolution.model_dump(mode="json"))
         return path
 
     def _require_directory(self, deployment_directory: Path) -> Path:

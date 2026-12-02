@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from ai_finance_assistant.platform_integration.handoff import (
     canonical_document_bytes,
     consume_finance_attachment_readback,
     consume_platform_integration_bundle,
+    document_digest,
 )
 
 
@@ -65,6 +67,46 @@ def compile_handoff(
     return canonical_document_bytes(build_application_handoff_request(bundle, intent, readback))
 
 
+def handoff_intent_from_deployment(document: Mapping[str, Any]) -> HandoffIntent:
+    """Project immutable Finance deployment choices into the application-owned handoff intent."""
+
+    if (
+        document.get("contract_version") != 1
+        or document.get("document_kind") != "finance-deployment-intent"
+        or document.get("application_id") != "finance-assistant"
+        or document.get("target_environment") != "staging"
+    ):
+        raise PlatformOperatorError("Finance deployment intent is unavailable or invalid")
+    try:
+        return HandoffIntent(
+            application_source_revision=document["application_source_revision"],
+            attachment_revision=document["attachment_revision"],
+            previous_attachment_revision=document["previous_attachment_revision"],
+            catalogue_visibility="unlisted",
+            catalogue_title="Finance Assistant",
+            catalogue_summary=("Private multi-agent financial education and portfolio analysis."),
+        )
+    except (KeyError, ValueError) as error:
+        raise PlatformOperatorError(
+            "Finance deployment intent is unavailable or invalid"
+        ) from error
+
+
+def _write_private(path: Path, content: bytes) -> None:
+    """Create one owner-private immutable application document without replacing it."""
+
+    if not path.is_absolute():
+        raise PlatformOperatorError("application output path must be absolute")
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as output:
+            output.write(content)
+            if not content.endswith(b"\n"):
+                output.write(b"\n")
+    except OSError as error:
+        raise PlatformOperatorError("application output could not be created") from error
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Emit one canonical non-secret application projection without external access or mutation."""
 
@@ -73,29 +115,64 @@ def main(arguments: Sequence[str] | None = None) -> int:
     projection = subparsers.add_parser("project-bundle")
     projection.add_argument("--bundle", type=Path, required=True)
     projection.add_argument("--bundle-digest", required=True)
+    projection.add_argument("--output", type=Path)
+    digest = subparsers.add_parser("document-digest")
+    digest.add_argument("--document", type=Path, required=True)
     handoff = subparsers.add_parser("compile-handoff")
     handoff.add_argument("--bundle", type=Path, required=True)
     handoff.add_argument("--bundle-digest", required=True)
-    handoff.add_argument("--intent", type=Path, required=True)
+    handoff.add_argument("--intent", type=Path)
     handoff.add_argument("--readback", type=Path, required=True)
     handoff.add_argument("--readback-digest", required=True)
+    handoff.add_argument("--deployment-intent", type=Path)
+    handoff.add_argument("--output", type=Path)
     selected = parser.parse_args(arguments)
     try:
+        if selected.operation == "document-digest":
+            print(document_digest(_json_object(selected.document, "application document")))
+            return 0
         bundle_document = _json_object(selected.bundle, "Platform Integration Bundle")
         if selected.operation == "project-bundle":
             output = project_bundle(bundle_document, selected.bundle_digest)
         else:
+            if (selected.intent is None) == (selected.deployment_intent is None):
+                raise PlatformOperatorError(
+                    "exactly one handoff intent or deployment intent is required"
+                )
+            if selected.deployment_intent is not None:
+                intent_document = handoff_intent_from_deployment(
+                    _json_object(selected.deployment_intent, "Finance deployment intent")
+                ).model_dump(mode="json")
+            else:
+                intent_document = _json_object(selected.intent, "Finance handoff intent")
             output = compile_handoff(
                 bundle_document=bundle_document,
                 bundle_digest=selected.bundle_digest,
-                intent_document=_json_object(selected.intent, "Finance handoff intent"),
+                intent_document=intent_document,
                 readback_document=_json_object(selected.readback, "Finance attachment readback"),
                 readback_digest=selected.readback_digest,
             )
     except (PlatformOperatorError, ValueError) as error:
         print(f"Finance Platform document operation refused: {error}", file=sys.stderr)
         return 2
-    sys.stdout.buffer.write(output + b"\n")
+    if selected.output is not None:
+        try:
+            _write_private(selected.output, output)
+        except PlatformOperatorError as error:
+            print(f"Finance Platform document operation refused: {error}", file=sys.stderr)
+            return 2
+        print(
+            json.dumps(
+                {
+                    "operation": selected.operation,
+                    "output": selected.output.name,
+                    "status": "created",
+                },
+                sort_keys=True,
+            )
+        )
+    else:
+        sys.stdout.buffer.write(output + b"\n")
     return 0
 
 

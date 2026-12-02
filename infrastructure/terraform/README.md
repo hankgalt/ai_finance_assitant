@@ -105,7 +105,7 @@ operation into four independently reviewed state layers:
 
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
 a backend so CI can plan and review their complete 56-resource posture without credentials or
-cloud state. `qualification/app-platform-attachments-plan/` separately reviews the five-resource
+cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
 attachment family.
 
 All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
@@ -113,8 +113,8 @@ Registry, and staging Workload Identity Federation. Foundation owns least-privil
 service accounts and IAM, alert-only budget, secret metadata without payloads, Cloud SQL
 PostgreSQL, migration/qualification/retention jobs, and the ADR-035 database endpoint/private DNS
 resources. Attachments own exactly the separate private frontend/backend Cloud Run services and
-their exact shared-edge invoker grants. None defines an App Platform registration, Platform State,
-public DNS/OAuth, or former-project cleanup.
+their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
+State, public DNS/OAuth, or former-project cleanup.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -181,15 +181,23 @@ validated Platform input, generated foundation/build/migration records, and targ
 
 ```bash
 cp .env/.finance.env.example .env/.finance.env
+make app-platform-candidate-preflight QUALIFICATION_KIND=candidate
 make app-platform-deployment-intent QUALIFICATION_KIND=candidate
 make app-platform-attachments-check
 ```
+
+The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, and application-
+default authentication; exact GCP project identity, billing, parent, lifecycle, and bootstrap-
+service readback against `.env/.gcp.env`; a clean worktree whose exact `HEAD` equals its configured
+upstream; a non-`main` branch for `candidate` or `main` for `release`; and the complete current M12
+Terraform and two-attachment contract gate. It does not print authenticated identities, billing
+details, access tokens, or raw provider output.
 
 Intent creation requires separate approval before provider inspection and before writing the exact
 derived transaction. It creates owner-private mode-0600 records in ignored
 `.operator-records/staging/{candidate|release}/<deployment-id>/`, segregates private Terraform
 assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
-The attachment gate validates both roots, runs the synthetic five-resource plan, rejects
+The attachment gate validates both roots, runs the synthetic seven-resource plan, rejects
 partial/public/wrong network or identity posture, tests all-or-none provider normalization and
 handoff construction, and exercises the application identity/runtime policy. Neither command
 applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.
@@ -216,6 +224,43 @@ Finance project, source/image, service account, Shared VPC, identity configurati
 and edge caller. Supply `DEPLOYMENT_ID=<exact-deployment-id>`; the command creates canonical
 `attachments/readback.v1.json` mode 0600 inside that transaction, refuses to overwrite it, and
 reflects no provider values to the terminal. A missing or invalid target yields no partial document.
+
+### Repeatable Candidate transaction
+
+After the Slice 4 implementation revision is committed and pushed, run the owner-driven workflow:
+
+```bash
+make app-platform-candidate
+```
+
+The ten-stage wizard preflights the exact non-`main` revision; receives and application-validates
+the Platform Integration Bundle against the independent digest returned by `platform-outputs`;
+creates one immutable Candidate transaction; dispatches the exact revision image workflow;
+creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
+`attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
+release without persisting key payloads; executes the exact migration job; compiles the complete
+handoff; registers both targets atomically; and runs owner bootstrap plus the credential-free
+browser journey. It captures the machine-readable Platform handoff, registration, and active-
+generation results in the transaction rather than asking the operator to restate them. Each
+Terraform operation still presents its selected identity, project, source, layer, and effects and
+requires explicit approval before provider access and mutation.
+
+The ignored transaction retains bundle/projection inputs, saved and rendered plans, plan/apply/
+output records, Qdrant contract and least-data evidence, migration readback, attachment resolution,
+target readback, handoff family, and qualification output under
+`.operator-records/staging/candidate/<deployment-id>/`. Qdrant key payloads exist only in hidden
+terminal variables and mode-0600 execution-scoped temporary files; the runtime key becomes one
+positive Secret Manager version, while the temporary release key must be revoked in Qdrant and its
+Secret Manager version destroyed before attachments can be resolved.
+
+Current App Platform `main` publishes registration and detachment entry points but does not publish
+its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
+Make/CLI surface. The preflight requires explicit acknowledgement of that known limitation, and
+the wizard stops after product qualification rather than accepting an arbitrary evidence path,
+treating product evidence as rollback proof, or invoking a Platform-internal module. Slice 4
+remains in progress until App Platform emits exact source- and generation-bound rollback/
+restoration evidence through a supported interface and Finance validates that evidence into the
+same transaction.
 
 ## Historical M11 Terraform
 

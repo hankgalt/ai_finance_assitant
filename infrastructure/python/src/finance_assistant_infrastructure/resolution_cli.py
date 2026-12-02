@@ -1,0 +1,259 @@
+"""Resolve generated foundation, knowledge, image, and migration values for attachments."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
+from finance_assistant_infrastructure.gcp_project import (
+    GcloudCommandRunner,
+    ProjectOperationError,
+)
+from finance_assistant_infrastructure.integration_input import (
+    consume_infrastructure_integration_input,
+    document_digest,
+)
+from finance_assistant_infrastructure.operator_records import (
+    DEFAULT_OPERATOR_RECORDS_ROOT,
+    IMAGE_PUBLICATION_RELATIVE_PATH,
+    INTEGRATION_INPUT_RELATIVE_PATH,
+    KNOWLEDGE_CONTRACT_RELATIVE_PATH,
+    KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+    MIGRATION_READBACK_RELATIVE_PATH,
+    AttachmentResolution,
+    ImagePublicationRecord,
+    OperatorRecordError,
+    OperatorRecordStore,
+    PlatformIntegrationRecord,
+    read_private_json,
+)
+
+RUNTIME_SECRET_ID = "finance-staging-qdrant-runtime-api-key"
+RELEASE_SECRET_ID = "finance-staging-qdrant-release-api-key"
+
+
+class ResolutionError(ValueError):
+    """Raised when generated records cannot form one closed attachment resolution."""
+
+
+def _foundation_value(directory: Path) -> Mapping[str, Any]:
+    document = read_private_json(
+        directory / "terraform/foundation/output.json",
+        "foundation Terraform output",
+    )
+    entry = document.get("foundation")
+    if not isinstance(entry, Mapping) or entry.get("sensitive") is not False:
+        raise ResolutionError("foundation Terraform output is invalid")
+    value = entry.get("value")
+    if not isinstance(value, Mapping):
+        raise ResolutionError("foundation Terraform output is invalid")
+    return cast(Mapping[str, Any], value)
+
+
+def _knowledge_binding(
+    directory: Path,
+    intent_revision: str,
+) -> tuple[dict[str, Any], str]:
+    contract_path = directory / KNOWLEDGE_CONTRACT_RELATIVE_PATH
+    contract = read_private_json(contract_path, "knowledge-release contract")
+    evidence = read_private_json(
+        directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+        "knowledge-release evidence",
+    )
+    credentials = contract.get("credentials")
+    target = contract.get("target")
+    if not isinstance(credentials, Mapping) or not isinstance(target, Mapping):
+        raise ResolutionError("knowledge-release contract is invalid")
+    runtime = credentials.get("runtime")
+    release = credentials.get("release")
+    if (
+        not isinstance(runtime, Mapping)
+        or not isinstance(release, Mapping)
+        or runtime.get("secret_id") != RUNTIME_SECRET_ID
+        or release.get("secret_id") != RELEASE_SECRET_ID
+    ):
+        raise ResolutionError("knowledge-release credential contract is invalid")
+    endpoint = target.get("endpoint")
+    contract_digest = hashlib.sha256(contract_path.read_bytes()).hexdigest()
+    evidence_target = evidence.get("target")
+    release_key = evidence.get("release_key")
+    runtime_permission = evidence.get("runtime_permission")
+    provider_boundary = evidence.get("provider_boundary")
+    approved_boundary = evidence.get("approved_provider_boundary")
+    checks = {
+        "status": evidence.get("status") == "qualified",
+        "source revision": evidence.get("revision") == intent_revision,
+        "contract digest": evidence.get("contract_sha256") == contract_digest,
+        "target": isinstance(endpoint, str)
+        and endpoint.startswith("https://")
+        and isinstance(evidence_target, Mapping)
+        and str(evidence_target.get("endpoint")).rstrip("/") == endpoint.rstrip("/"),
+        "runtime permission": isinstance(runtime_permission, Mapping)
+        and runtime_permission.get("passed") is True,
+        "release cleanup": isinstance(release_key, Mapping)
+        and release_key.get("qdrant_revoked") is True
+        and release_key.get("secret_version_destroyed") is True,
+        "provider contract": isinstance(provider_boundary, Mapping)
+        and provider_boundary.get("provider_mode") == "credential_free"
+        and provider_boundary.get("model_mode") == "credential_free",
+        "approved boundary": isinstance(approved_boundary, Mapping)
+        and approved_boundary.get("passed") is True,
+        "secret payloads": evidence.get("secret_payloads_recorded") is False,
+    }
+    failures = sorted(name for name, valid in checks.items() if not valid)
+    if failures:
+        raise ResolutionError(f"knowledge-release evidence disagrees: {', '.join(failures)}")
+    return evidence, cast(str, endpoint).rstrip("/")
+
+
+def build_resolution(
+    *,
+    store: OperatorRecordStore,
+    directory: Path,
+    qdrant_secret_version: str,
+    resolved_at: datetime | None = None,
+) -> AttachmentResolution:
+    """Build one attachment resolution from exact immutable local records."""
+
+    if not qdrant_secret_version.isdigit() or int(qdrant_secret_version) < 1:
+        raise ResolutionError("Qdrant runtime secret version must be positive numeric")
+    intent = store.load_intent(directory)
+    profile = store.load_runtime_profile(directory)
+    integration = read_private_json(
+        directory / INTEGRATION_INPUT_RELATIVE_PATH,
+        "Finance infrastructure integration input",
+    )
+    platform_record = PlatformIntegrationRecord.model_validate(
+        read_private_json(
+            directory / "records/platform-integration.v1.json",
+            "Platform integration record",
+        )
+    )
+    try:
+        platform_input = consume_infrastructure_integration_input(
+            integration,
+            expected_digest=platform_record.infrastructure_input_digest,
+        )
+    except ValueError as error:
+        raise ResolutionError("Platform integration input is invalid") from error
+    if (
+        platform_record.deployment_id != intent.deployment_id
+        or platform_record.project_id != intent.project_id
+        or platform_record.project_number != intent.project_number
+        or platform_input.integration_bundle_digest != platform_record.integration_bundle_digest
+        or platform_input.platform_source_revision != platform_record.platform_source_revision
+        or platform_input.generation != platform_record.generation
+    ):
+        raise ResolutionError("Platform integration does not match the deployment intent")
+    knowledge, qdrant_url = _knowledge_binding(directory, intent.application_source_revision)
+    migration_document = read_private_json(
+        directory / MIGRATION_READBACK_RELATIVE_PATH, "Finance migration readback"
+    )
+    migration = FinanceMigrationReadback.model_validate(migration_document)
+    images = ImagePublicationRecord.model_validate(
+        read_private_json(directory / IMAGE_PUBLICATION_RELATIVE_PATH, "image publication")
+    )
+    foundation = _foundation_value(directory)
+    service_accounts = foundation.get("service_account_emails")
+    managed_state = foundation.get("managed_state")
+    if not isinstance(service_accounts, Mapping) or not isinstance(managed_state, Mapping):
+        raise ResolutionError("foundation output interfaces are invalid")
+    backend_email = service_accounts.get("runtime")
+    frontend_email = service_accounts.get("frontend")
+    instance = managed_state.get("instance_connection_name")
+    database = managed_state.get("database_name")
+    if not all(
+        isinstance(value, str) and value
+        for value in (backend_email, frontend_email, instance, database)
+    ):
+        raise ResolutionError("foundation output values are invalid")
+    if any(
+        (
+            migration.project_id != intent.project_id,
+            migration.project_number != intent.project_number,
+            migration.region != images.region,
+            migration.region != platform_input.network.region,
+            migration.deployment_stage != intent.deployment_stage,
+            migration.application_source_revision != intent.application_source_revision,
+            migration.backend_image != images.backend_image,
+            migration.job_name != "aifa-staging-migrate",
+        )
+    ):
+        raise ResolutionError("migration readback does not match the deployment intent")
+    return AttachmentResolution(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        runtime_profile_digest=document_digest(profile),
+        integration_input_digest=platform_record.infrastructure_input_digest,
+        knowledge_release_evidence_digest=document_digest(knowledge),
+        migration_readback_digest=document_digest(migration),
+        backend_image=images.backend_image,
+        frontend_image=images.frontend_image,
+        cloud_sql_proxy_image=images.cloud_sql_proxy_image,
+        backend_service_account_email=cast(str, backend_email),
+        frontend_service_account_email=cast(str, frontend_email),
+        instance_connection_name=cast(str, instance),
+        database_name=cast(str, database),
+        qdrant_url=qdrant_url,
+        qdrant_secret_id=RUNTIME_SECRET_ID,
+        qdrant_secret_version=qdrant_secret_version,
+        resolved_at=resolved_at or datetime.now(UTC),
+    )
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment-id", required=True)
+    parser.add_argument("--qdrant-secret-version", required=True)
+    parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    selected = parser.parse_args(arguments)
+    try:
+        store = OperatorRecordStore(selected.records_root)
+        directory = store.find_deployment(selected.deployment_id)
+        intent = store.load_intent(directory)
+        result = GcloudCommandRunner().run(
+            [
+                "secrets",
+                "versions",
+                "describe",
+                selected.qdrant_secret_version,
+                f"--secret={RUNTIME_SECRET_ID}",
+                f"--project={intent.project_id}",
+                "--format=value(state)",
+            ]
+        )
+        if result.returncode != 0 or result.stdout.strip() != "ENABLED":
+            raise ResolutionError("Qdrant runtime secret version is not enabled")
+        resolution = build_resolution(
+            store=store,
+            directory=directory,
+            qdrant_secret_version=selected.qdrant_secret_version,
+        )
+        store.write_attachment_resolution(directory, resolution)
+    except (OperatorRecordError, ProjectOperationError, ResolutionError, ValueError) as error:
+        print(f"Finance attachment resolution refused: {error}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "deployment_id": resolution.deployment_id,
+                "operation": "attachment-resolution",
+                "qdrant_secret_version": resolution.qdrant_secret_version,
+                "status": "created",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

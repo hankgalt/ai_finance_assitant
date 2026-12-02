@@ -7,12 +7,12 @@ locals {
   )
   runtime_database_uri_user = replace(local.runtime_database_username, "@", "%40")
   common_labels = {
-    application     = local.application_id
+    application_id  = local.application_id
     attachment-rev  = tostring(var.attachment_revision)
     environment     = var.deployment_stage
     managed-by      = "terraform"
     source-revision = var.application_source_revision
-    state-owner     = "application"
+    state_owner     = "application"
   }
   backend_environment = merge({
     AIFA_MODE                            = "production"
@@ -23,6 +23,7 @@ locals {
     AIFA_APP_PLATFORM_ISSUER             = var.platform_identity.issuer
     AIFA_APP_PLATFORM_AUDIENCE           = var.platform_identity.audience
     AIFA_APP_PLATFORM_JWKS_URI           = var.platform_identity.jwks_uri
+    APP_PLATFORM_ASSERTION_AUDIENCE      = var.platform_identity.audience
     AIFA_CORS_ORIGINS                    = jsonencode([local.external_origin])
     AIFA_QDRANT_URL                      = var.qdrant_url
     AIFA_PROVIDER_MODE                   = "credential_free"
@@ -42,10 +43,29 @@ locals {
     AIFA_LANGSMITH_PROJECT               = "finance-assistant-${var.deployment_stage}"
   }, var.backend_runtime_overrides)
   frontend_environment = {
-    AIFA_BASE_PATH             = "/finance_assistant"
-    AIFA_APP_PLATFORM_ISSUER   = var.platform_identity.issuer
-    AIFA_APP_PLATFORM_AUDIENCE = var.platform_identity.audience
-    AIFA_APP_PLATFORM_JWKS_URI = var.platform_identity.jwks_uri
+    AIFA_BASE_PATH                  = "/finance_assistant"
+    AIFA_APP_PLATFORM_ISSUER        = var.platform_identity.issuer
+    AIFA_APP_PLATFORM_AUDIENCE      = var.platform_identity.audience
+    AIFA_APP_PLATFORM_JWKS_URI      = var.platform_identity.jwks_uri
+    APP_PLATFORM_ASSERTION_AUDIENCE = var.platform_identity.audience
+  }
+  edge_access = {
+    api_invoker = {
+      service = "finance-backend"
+      role    = "roles/run.invoker"
+    }
+    api_viewer = {
+      service = "finance-backend"
+      role    = "roles/run.viewer"
+    }
+    web_invoker = {
+      service = "finance-frontend"
+      role    = "roles/run.invoker"
+    }
+    web_viewer = {
+      service = "finance-frontend"
+      role    = "roles/run.viewer"
+    }
   }
 }
 
@@ -86,6 +106,10 @@ resource "google_cloud_run_v2_service" "backend" {
   })
 
   template {
+    annotations = {
+      "comfforts.com/identity-audience" = var.platform_identity.audience
+    }
+
     service_account                  = var.backend_service_account_email
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     timeout                          = "300s"
@@ -222,6 +246,10 @@ resource "google_cloud_run_v2_service" "frontend" {
   })
 
   template {
+    annotations = {
+      "comfforts.com/identity-audience" = var.platform_identity.audience
+    }
+
     service_account                  = var.frontend_service_account_email
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     timeout                          = "60s"
@@ -294,15 +322,15 @@ resource "google_cloud_run_v2_service" "frontend" {
   }
 }
 
-resource "google_cloud_run_v2_service_iam_member" "edge_invoker" {
-  for_each = {
-    api = google_cloud_run_v2_service.backend.name
-    web = google_cloud_run_v2_service.frontend.name
-  }
+resource "google_cloud_run_v2_service_iam_member" "edge_access" {
+  for_each = local.edge_access
 
   project  = var.project_id
   location = var.region
-  name     = each.value
-  role     = "roles/run.invoker"
-  member   = var.platform_identity.edge_caller_reference
+  name = {
+    "finance-backend"  = google_cloud_run_v2_service.backend.name
+    "finance-frontend" = google_cloud_run_v2_service.frontend.name
+  }[each.value.service]
+  role   = each.value.role
+  member = var.platform_identity.edge_caller_reference
 }

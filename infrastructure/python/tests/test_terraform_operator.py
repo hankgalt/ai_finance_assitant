@@ -140,7 +140,7 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
     document = _plan("attachments")
     assert review_layer_plan(document, "attachments") == {
         "google_cloud_run_v2_service": 2,
-        "google_cloud_run_v2_service_iam_member": 2,
+        "google_cloud_run_v2_service_iam_member": 4,
         "terraform_data": 1,
     }
 

@@ -37,6 +37,7 @@ from ai_finance_assistant.knowledge.release import (
     ReleaseKeyRevocationProbe,
     SnapshotDescription,
     _deployed_provider_boundary,
+    _runtime_profile_boundary,
 )
 from ai_finance_assistant.knowledge.representations import DeterministicTestEncoder
 from ai_finance_assistant.knowledge.store import ActivationResult
@@ -514,6 +515,39 @@ def test_deployed_provider_boundary_accepts_only_credential_free_configuration(
 
     assert _deployed_provider_boundary(path) == {
         "service": "aifa-staging-backend",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "forbidden_provider_environment_names_present": False,
+        "passed": True,
+    }
+
+
+def test_runtime_profile_boundary_allows_knowledge_before_attachment_deployment(
+    tmp_path: Path,
+) -> None:
+    """Use the immutable credential-free intent before a backend service exists."""
+
+    path = tmp_path / "runtime-profile.json"
+    path.write_text(
+        json.dumps(
+            {
+                "contract_version": 1,
+                "document_kind": "finance-runtime-profile",
+                "application_id": "finance-assistant",
+                "target_environment": "staging",
+                "qualification_kind": "candidate",
+                "deployment_stage": "qualification",
+                "provider_mode": "credential_free",
+                "model_mode": "credential_free",
+                "backend_overrides": {"AIFA_LOG_LEVEL": "INFO"},
+                "secret_payloads_recorded": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _runtime_profile_boundary(path) == {
+        "source": "immutable_runtime_profile",
         "provider_mode": "credential_free",
         "model_mode": "credential_free",
         "forbidden_provider_environment_names_present": False,

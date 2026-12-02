@@ -7,6 +7,12 @@
             "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
           ],
           "role": "roles/run.invoker"
+        },
+        {
+          "members": [
+            "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
+          ],
+          "role": "roles/run.viewer"
         }
       ],
       "version": 1
@@ -15,18 +21,21 @@
       "defaultUriDisabled": true,
       "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
       "labels": {
-        "application": "finance-assistant",
+        "application_id": "finance-assistant",
         "attachment": "api",
         "attachment-rev": "1",
         "environment": "qualification",
         "managed-by": "terraform",
         "source-revision": "5555555555555555555555555555555555555555",
-        "state-owner": "application",
+        "state_owner": "application",
         "tier": "backend"
       },
       "latestReadyRevision": "finance-backend-00001-abc",
       "name": "projects/finance-app-staging/locations/us-west1/services/finance-backend",
       "template": {
+        "annotations": {
+          "comfforts.com/identity-audience": "urn:comfforts:app-platform:audience:finance-assistant"
+        },
         "containers": [
           {
             "env": [
@@ -36,6 +45,10 @@
               },
               {
                 "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                "value": "urn:comfforts:app-platform:audience:finance-assistant"
+              },
+              {
+                "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
                 "value": "urn:comfforts:app-platform:audience:finance-assistant"
               },
               {
@@ -84,6 +97,12 @@
             "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
           ],
           "role": "roles/run.invoker"
+        },
+        {
+          "members": [
+            "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
+          ],
+          "role": "roles/run.viewer"
         }
       ],
       "version": 1
@@ -92,18 +111,21 @@
       "defaultUriDisabled": true,
       "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
       "labels": {
-        "application": "finance-assistant",
+        "application_id": "finance-assistant",
         "attachment": "web",
         "attachment-rev": "1",
         "environment": "qualification",
         "managed-by": "terraform",
         "source-revision": "5555555555555555555555555555555555555555",
-        "state-owner": "application",
+        "state_owner": "application",
         "tier": "frontend"
       },
       "latestReadyRevision": "finance-frontend-00001-def",
       "name": "projects/finance-app-staging/locations/us-west1/services/finance-frontend",
       "template": {
+        "annotations": {
+          "comfforts.com/identity-audience": "urn:comfforts:app-platform:audience:finance-assistant"
+        },
         "containers": [
           {
             "env": [
@@ -113,6 +135,10 @@
               },
               {
                 "name": "AIFA_APP_PLATFORM_AUDIENCE",
+                "value": "urn:comfforts:app-platform:audience:finance-assistant"
+              },
+              {
+                "name": "APP_PLATFORM_ASSERTION_AUDIENCE",
                 "value": "urn:comfforts:app-platform:audience:finance-assistant"
               },
               {

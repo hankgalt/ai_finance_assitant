@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const deploymentOrigin =
+  process.env.AIFA_DEPLOYMENT_TARGET_ORIGIN ?? "https://apps.comfforts.com";
+
 export default defineConfig({
   testDir: "./e2e/deployment",
   outputDir: "./test-results/deployment-playwright",
@@ -10,7 +13,7 @@ export default defineConfig({
   timeout: 15 * 60 * 1_000,
   expect: { timeout: 60_000 },
   use: {
-    baseURL: "https://apps.comfforts.com",
+    baseURL: deploymentOrigin,
     channel: "chrome",
     headless: false,
     // Authentication and application state are never captured as test media.

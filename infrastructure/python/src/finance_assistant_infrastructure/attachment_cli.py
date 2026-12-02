@@ -56,7 +56,11 @@ def _validated_inputs(
     project_environment_file: Path,
     records_root: Path,
     deployment_directory: Path,
-) -> tuple[AttachmentConfiguration, FinanceInfrastructureIntegrationInput]:
+) -> tuple[
+    AttachmentConfiguration,
+    FinanceInfrastructureIntegrationInput,
+    dict[str, object],
+]:
     """Load one immutable transaction and validate its two document bindings."""
 
     configuration = load_attachment_configuration(
@@ -72,12 +76,16 @@ def _validated_inputs(
         configuration.migration_readback_path,
         "Finance migration readback",
     )
-    build_attachment_variables(configuration, integration_document, migration_document)
+    variables = build_attachment_variables(
+        configuration,
+        integration_document,
+        migration_document,
+    )
     integration = consume_infrastructure_integration_input(
         integration_document,
         expected_digest=configuration.integration_input_digest,
     )
-    return configuration, integration
+    return configuration, integration, variables
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -90,7 +98,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("check", "readback"))
+    parser.add_argument("operation", choices=("input-create", "check", "readback"))
     parser.add_argument(
         "--project-environment-file",
         type=Path,
@@ -112,11 +120,30 @@ def main(arguments: Sequence[str] | None = None) -> int:
     try:
         store = OperatorRecordStore(selected.records_root)
         deployment_directory = store.find_deployment(selected.deployment_id)
-        configuration, integration = _validated_inputs(
+        configuration, integration, variables = _validated_inputs(
             project_environment_file=selected.project_environment_file,
             records_root=selected.records_root,
             deployment_directory=deployment_directory,
         )
+        if selected.operation == "input-create":
+            _write_readback(
+                deployment_directory / "terraform/attachments/variables.tfvars.json",
+                json.dumps(variables, indent=2, sort_keys=True),
+            )
+            print(
+                json.dumps(
+                    {
+                        "application_id": "finance-assistant",
+                        "complete": True,
+                        "operation": "attachment-input-create",
+                        "status": "created",
+                        "target_ids": ["api", "web"],
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
         if selected.operation == "check":
             print(
                 json.dumps(

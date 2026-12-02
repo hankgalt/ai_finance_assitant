@@ -7,9 +7,9 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commit `46b736a` on
-`feat/platform-application-attachments` completes its credential-free compatibility and operator-
-record implementation checkpoint, but Slice 4 has not exited: no Candidate transaction, Terraform
+revision `6aa98b2`. Slice 4 is current. Commits `46b736a` and `c70dc08` on
+`feat/platform-application-attachments` are implementation checkpoints, and the current worktree
+adds the repeatable Candidate operator path, but Slice 4 has not exited: no Candidate transaction, Terraform
 apply, Cloud Run target, App Platform registration, active route, owner bootstrap, or Candidate
 evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the
 owner at `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live
@@ -447,9 +447,9 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch; commit `46b736a` completes the
-credential-free compatibility/operator-record checkpoint, but the live staging Candidate exit gate
-has not run**.
+Current delivery state: **in progress on the Slice 4 work branch; commits `46b736a` and `c70dc08`
+are implementation checkpoints and the repeatable Candidate operator path is under review, but the
+live staging Candidate exit gate has not run**.
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -564,12 +564,14 @@ Candidate exit:
 - `app_platform_attachments` defines exactly `finance-backend` (`api`) and `finance-frontend`
   (`web`) with digest-pinned Finance images, separate service identities, direct all-traffic Shared
   VPC egress, shared-edge-only ingress, disabled default origins, independent App Platform
-  assertion configuration, bounded scaling/probes, and only the exact edge invoker grant;
+  assertion configuration, bounded scaling/probes, and, at that checkpoint, only the exact edge
+  invoker grant; the current compatibility follow-up below adds the platform-required viewer grant
+  and readback fields before any live deployment;
 - the backend service depends on a successful schema-v6 migration readback bound to the same
   project, region, stage, source revision, and backend image;
 - the infrastructure package validates project identity against one exact immutable transaction
   and its digest-bound infrastructure/migration documents, policy-reviews the refresh-free
-  five-resource plan, and normalizes read-only Cloud Run/IAM provider data only when both exact
+  seven-resource plan, and normalizes read-only Cloud Run/IAM provider data only when both exact
   targets pass;
 - `finance-migration-readback.v1` and `finance-attachment-readback.v1` are closed Finance contracts.
   The application package constructs its complete handoff request from the normalized pair plus
@@ -619,20 +621,50 @@ The current continuation extends that checkpoint without claiming a live Candida
 - infrastructure code derives private layer variables, verifies exact source attestations, copies
   backend/frontend/proxy manifests without digest change, policy-reviews exact saved plans, applies
   without replanning, migrates bootstrap state to its remote prefix, and binds explicit
-  non-sensitive output documents.
+  non-sensitive output documents; and
+- current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
+  `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
+  and platform environment variable on each target; Finance plan policy and all-or-none readback
+  enforce that posture before handoff;
+- `make app-platform-candidate` now owns the repeatable ten-stage transaction: exact-source
+  preflight, Platform connection/bundle, immutable intent, manual exact-revision image workflow,
+  three foundation layers, fresh Qdrant release and schema migration, attachment plan/apply,
+  readback/handoff, complete registration, and owner bootstrap/product qualification;
+- the wizard consumes the `platform-outputs` path and independent digest as one machine result,
+  checks the received bytes against that digest, and retains the App Platform handoff,
+  registration, and active-generation results instead of accepting operator-restated values;
+- the knowledge stage generates a transaction-private fresh-destination contract from the existing
+  qualified collection artifacts, accepts key payloads only through hidden input and
+  execution-scoped mode-0600 files, stores only positive Secret Manager versions, proves runtime
+  read-only access and alias rollback/restoration, and requires Qdrant revocation plus destruction
+  of the temporary release version before attachment resolution; and
+- the existing deployed Playwright journey now accepts an explicit target origin, owner display
+  email, and identity mode, preserving the historical IAP defaults while allowing the exact
+  `apps-staging.comfforts.com` App Platform Candidate route.
 
 Current continuation verification on 2026-12-01:
 
 | Check | Actual result |
 |---|---|
-| `make app-platform-infrastructure-check` | passed after an initial sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 85 infrastructure-package tests, validated all six current M12 roots, accepted the 56-resource foundation and five-resource attachment plans with all assertions, and passed 83 scoped backend tests |
-| `make infrastructure-check` | passed; 39 retained M11 regression tests and all current M12 validation above passed independently |
-| `make verify` | passed; backend formatting/lint/type checks and 542 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus the production build passed, and infrastructure formatting/lint/type checks and 85 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make app-platform-infrastructure-check` | passed after an initial sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 89 infrastructure-package tests, validated all six current M12 roots, accepted the 56-resource foundation and seven-resource attachment plans with all assertions, and passed 83 scoped backend tests |
+| `make infrastructure-check` | passed after an earlier sandboxed attempt could not resolve the configured GCS authentication endpoint; the network-enabled run passed 39 retained M11 regression tests and all current M12 validation above independently |
+| `make verify` | passed; backend formatting/lint/type checks and 553 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus the production build passed, and infrastructure formatting/lint/type checks and 89 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make container-build` | passed after the sandboxed attempt could not access the Docker Desktop socket; the approved rerun built both non-root local images, with only the same non-failing Vite third-party directive warning |
 | `git diff --check` | passed |
 
 These are implementation prerequisites only. They do not assert that a Platform bundle was
 received, an image workflow ran, Terraform was applied, a Qdrant destination was selected,
 knowledge or migration completed, targets were registered, or route qualification passed.
+
+External interface limitation discovered during this continuation: App Platform `main` contains
+the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
+and detachment, but its public operator Make/CLI command registry does not expose a
+whole-generation rollback/restoration operation for application adoption. Finance does not invoke
+an internal Platform module or accept a handwritten assertion in its place. The Candidate wizard
+therefore requires an explicit preflight acknowledgement, stops at this gate, and refuses an
+arbitrary evidence file while requiring exact Platform-produced rollback/restoration evidence.
+This limitation does not block committing or pushing the Finance implementation, creating earlier
+transaction records, or running the pre-rollback Candidate stages; it does block Slice 4 exit.
 
 Slice 4 exits only when the exact pushed Candidate SHA has a private immutable transaction with
 reviewed applies and readbacks; both live targets are atomically registered; the owner bootstrap,

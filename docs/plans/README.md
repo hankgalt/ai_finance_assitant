@@ -14,19 +14,22 @@ Status snapshot: 2026-12-01
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. Commit `46b736a` completes its credential-free
-  compatibility/operator-record checkpoint; no live Candidate transaction, apply, target,
-  registration, active route, owner bootstrap, or Candidate evidence exists yet.
+  `feat/platform-application-attachments`. Commits `46b736a` and `c70dc08` are implementation
+  checkpoints; the worktree now adds the repeatable ten-stage Candidate operator path, but no live
+  Candidate transaction, apply, target, registration, active route, owner bootstrap, or Candidate
+  evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Finish and review the four-layer exact-plan operator path, commit and
-  push the resulting Candidate revision, then obtain its application-scoped Platform Integration
-  Bundle and select the fresh Qdrant destination before any plan/apply or image publication. The
-  delivery sequence is `bootstrap` → `delivery` → provenance-verified images → `foundation` →
-  knowledge/migration → `attachments` → complete handoff/registration → owner bootstrap and
-  credential-free EVAL-21.
+- **Immediate next step:** Review, commit, and push the completed Finance Candidate operator path,
+  then run `make app-platform-candidate` for that exact revision. The delivery sequence is Platform
+  project connection/bundle → immutable intent → exact image workflow → `bootstrap` → `delivery` →
+  provenance-verified image mirrors → `foundation` → fresh knowledge/migration → `attachments` →
+  complete handoff/registration → owner bootstrap and credential-free EVAL-21. App Platform must
+  also expose its reviewed whole-generation rollback/restoration lifecycle through a supported
+  operator interface; its current `main` Make/CLI surface does not yet emit the evidence required
+  for the final Slice 4 gate.
 - **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
   activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
   and prove credential-free restoration before the revision may proceed toward `main`.

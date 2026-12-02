@@ -650,6 +650,12 @@ The Shared Edge selects the longest matching mount. App Platform validates both 
 activates or restores them as one immutable generation. If either target is absent, stale,
 incorrectly owned, publicly invokable, on the wrong network/audience/stage, or otherwise invalid,
 neither activates. The frontend must therefore be a verifying runtime, not static Nginx alone.
+Each target carries the platform-readable `application_id=finance-assistant` and
+`state_owner=application` labels, exposes the exact assertion audience through both the
+`comfforts.com/identity-audience` template annotation and
+`APP_PLATFORM_ASSERTION_AUDIENCE` environment variable, and grants the exact edge caller both
+`roles/run.viewer` and `roles/run.invoker`. Finance's `AIFA_APP_PLATFORM_*` runtime values remain
+present independently for application verification.
 
 ### 15.2 Identity and authorization flow
 
@@ -698,6 +704,24 @@ non-secret Finance infrastructure-input document; infrastructure emits a closed
 attachment-readback document only after the complete target set validates.
 Neither package imports the other, and infrastructure never reimplements Platform bundle or
 handoff validation.
+
+The repeatable Candidate operation is one private immutable Finance transaction, not a set of
+ambient deployment variables. The application validates the Platform bundle and compiles the
+complete handoff. The infrastructure package persists only that narrow projection, derives all
+four Terraform layers, verifies and mirrors exact image digests, binds fresh-knowledge and
+schema-migration evidence, reads both targets, and returns one complete attachment readback. The
+operator wizard sequences those interfaces and retains owner-private inputs, plans, records,
+readbacks, handoff documents, and qualification evidence under the target environment and
+qualification kind. It never persists Qdrant or provider credential payloads.
+
+Registration is not rollback evidence. Finance requires the active complete generation to be
+rolled back through App Platform's reviewed whole-generation lifecycle, read back, and restored,
+with exact Platform source and generation digests recorded by the canonical Platform operator
+interface. Finance stops if that interface is unavailable; it does not import or call App Platform
+internal modules to bypass the public ownership boundary, and it does not accept an arbitrary
+operator-supplied file as rollback evidence. Platform bundle, handoff, registration, and active-
+generation machine results are retained directly; an independently returned Platform bundle
+digest must match the received bundle before Finance projects or imports it.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process

@@ -393,11 +393,15 @@ def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> 
     assert "oauth2_client_secret_wo" in terraform
     assert "oauth2_client_secret =" not in terraform
     assert "password =" not in terraform
-    assert terraform.count('role     = "roles/run.invoker"') == 2
-    assert historical_edge.count('role     = "roles/run.invoker"') == 1
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', terraform)) == 3
+    assert len(re.findall(r'role\s*=\s*"roles/run.viewer"', terraform)) == 2
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', historical_edge)) == 1
     assert "member   = local.iap_service_agent" in historical_edge
-    assert app_platform_attachments.count('role     = "roles/run.invoker"') == 1
-    assert "member   = var.platform_identity.edge_caller_reference" in app_platform_attachments
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', app_platform_attachments)) == 2
+    assert len(re.findall(r'role\s*=\s*"roles/run.viewer"', app_platform_attachments)) == 2
+    assert "for_each = local.edge_access" in app_platform_attachments
+    assert "role   = each.value.role" in app_platform_attachments
+    assert "member = var.platform_identity.edge_caller_reference" in app_platform_attachments
     assert "allUsers" not in terraform
     assert "INGRESS_TRAFFIC_ALL" not in terraform
 

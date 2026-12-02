@@ -26,6 +26,15 @@ owner-only live-provider profile and proves restoration to credential-free; prov
 and every other secret payload remain outside both files and enter Secret Manager only through
 that separately approved path.
 
+Before starting either qualification kind, run
+`make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
+Candidate revision or use `QUALIFICATION_KIND=release` for an exact pushed `main` revision. The
+read-only gate requires a clean worktree, exact `HEAD` at its configured upstream, working GitHub
+CLI authentication, one active gcloud account, working application-default credentials, and an
+exact project readback matching `.env/.gcp.env`. It then runs the current M12 Terraform and
+two-attachment contract gate. Authenticated identities, billing details, tokens, and raw provider
+output are not printed.
+
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it
 displays the derived clean pushed source, staging target, qualification kind, workload label,

@@ -449,6 +449,42 @@ def _deployed_provider_boundary(path: Path) -> dict[str, Any]:
     }
 
 
+def _runtime_profile_boundary(path: Path) -> dict[str, Any]:
+    """Validate the immutable pre-attachment runtime profile for a Candidate release."""
+
+    payload = _read_json(path)
+    if not isinstance(payload, dict):
+        raise ValueError("runtime profile is invalid")
+    expected = {
+        "contract_version": 1,
+        "document_kind": "finance-runtime-profile",
+        "application_id": "finance-assistant",
+        "target_environment": "staging",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "secret_payloads_recorded": False,
+    }
+    failures = sorted(name for name, value in expected.items() if payload.get(name) != value)
+    overrides = payload.get("backend_overrides")
+    if not isinstance(overrides, dict):
+        failures.append("backend_overrides")
+    else:
+        forbidden = sorted(
+            str(name) for name in overrides if str(name).upper() in _FORBIDDEN_PROVIDER_ENVIRONMENT
+        )
+        if forbidden:
+            failures.append("live_provider_overrides")
+    if failures:
+        raise ValueError("runtime profile does not prove the credential-free provider boundary")
+    return {
+        "source": "immutable_runtime_profile",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "forbidden_provider_environment_names_present": False,
+        "passed": True,
+    }
+
+
 class KnowledgeRelease:
     """Validate, transfer, evaluate, activate, and rollback shared knowledge."""
 
@@ -694,7 +730,12 @@ def _load_contract(path: Path) -> KnowledgeReleaseContract:
 def _execute(args: argparse.Namespace) -> int:
     contract_path = args.contract.resolve()
     contract = _load_contract(contract_path)
-    deployed_boundary = _deployed_provider_boundary(args.backend_service_description)
+    if args.backend_service_description is not None:
+        boundary_name = "deployed_provider_boundary"
+        provider_boundary = _deployed_provider_boundary(args.backend_service_description)
+    else:
+        boundary_name = "approved_provider_boundary"
+        provider_boundary = _runtime_profile_boundary(args.runtime_profile)
     release_key = _read_api_key(args.release_api_key_file)
     runtime_key = _read_api_key(args.runtime_api_key_file)
     target_endpoint = str(contract.target.endpoint)
@@ -715,7 +756,7 @@ def _execute(args: argparse.Namespace) -> int:
         revision=_git_revision(args.repo_root),
         contract_sha256=sha256(contract_path.read_bytes()).hexdigest(),
     )
-    evidence["deployed_provider_boundary"] = deployed_boundary
+    evidence[boundary_name] = provider_boundary
     evidence_path = args.evidence_path.resolve()
     _write_json(evidence_path, evidence)
     print(json.dumps({"evidence_path": str(evidence_path), "status": evidence["status"]}))
@@ -772,7 +813,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     execute.add_argument("--release-api-key-file", type=Path, required=True)
     execute.add_argument("--runtime-api-key-file", type=Path, required=True)
-    execute.add_argument("--backend-service-description", type=Path, required=True)
+    provider_source = execute.add_mutually_exclusive_group(required=True)
+    provider_source.add_argument("--backend-service-description", type=Path)
+    provider_source.add_argument("--runtime-profile", type=Path)
     execute.add_argument(
         "--evidence-path",
         type=Path,

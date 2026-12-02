@@ -1,0 +1,176 @@
+"""Generated attachment-resolution tests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, cast
+
+from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_records import (
+    IMAGE_PUBLICATION_RELATIVE_PATH,
+    INTEGRATION_INPUT_RELATIVE_PATH,
+    KNOWLEDGE_CONTRACT_RELATIVE_PATH,
+    KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+    MIGRATION_READBACK_RELATIVE_PATH,
+    ImagePublicationRecord,
+    OperatorRecordStore,
+    PlatformIntegrationRecord,
+    RepositoryState,
+    build_deployment_intent,
+    build_runtime_profile,
+)
+from finance_assistant_infrastructure.resolution_cli import build_resolution
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+FIXTURE = (
+    REPO_ROOT / "backend/data/qualification/deployment/app-platform/"
+    "finance-infrastructure-integration-input.staging.synthetic.v1.json"
+)
+REVISION = "5" * 40
+DIGEST = "a" * 64
+
+
+def _write(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
+    path.chmod(0o600)
+
+
+def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path: Path) -> None:
+    """Bind foundation, image, knowledge, migration, and secret-version readbacks."""
+
+    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch="feat/platform-application-attachments",
+            clean=True,
+            pushed=True,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 1, 21, 0, tzinfo=UTC),
+    )
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    directory = store.write_intent(intent, profile)
+    integration = cast(dict[str, Any], json.loads(FIXTURE.read_text(encoding="utf-8")))
+    _write(directory / INTEGRATION_INPUT_RELATIVE_PATH, integration)
+    platform_record = PlatformIntegrationRecord(
+        deployment_id=intent.deployment_id,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        platform_source_revision=cast(str, integration["platform_source_revision"]),
+        generation=cast(int, integration["generation"]),
+        integration_bundle_digest=integration["integration_bundle_digest"],
+        integration_bundle_file_digest=f"sha256:{'d' * 64}",
+        infrastructure_input_digest=document_digest(integration),
+        imported_at=datetime(2026, 12, 1, 21, 0, 30, tzinfo=UTC),
+    )
+    _write(
+        directory / "records/platform-integration.v1.json",
+        platform_record.model_dump(mode="json"),
+    )
+    images = ImagePublicationRecord(
+        deployment_id=intent.deployment_id,
+        application_source_revision=REVISION,
+        project_id=intent.project_id,
+        region="us-west1",
+        backend_source_image=f"ghcr.io/hankgalt/ai-finance-assitant-backend@sha256:{DIGEST}",
+        frontend_source_image=(f"ghcr.io/hankgalt/ai-finance-assitant-frontend@sha256:{'b' * 64}"),
+        cloud_sql_proxy_source_image=(
+            f"gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:{'c' * 64}"
+        ),
+        backend_image=(
+            "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/"
+            f"finance-assistant-backend@sha256:{DIGEST}"
+        ),
+        frontend_image=(
+            "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/"
+            f"finance-assistant-frontend@sha256:{'b' * 64}"
+        ),
+        cloud_sql_proxy_image=(
+            "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/"
+            f"cloud-sql-proxy@sha256:{'c' * 64}"
+        ),
+        published_at=datetime(2026, 12, 1, 21, 1, tzinfo=UTC),
+    )
+    _write(directory / IMAGE_PUBLICATION_RELATIVE_PATH, images.model_dump(mode="json"))
+    migration = {
+        "contract_version": 1,
+        "document_kind": "finance-migration-readback",
+        "project_id": intent.project_id,
+        "project_number": intent.project_number,
+        "region": "us-west1",
+        "deployment_stage": "qualification",
+        "application_source_revision": REVISION,
+        "backend_image": images.backend_image,
+        "job_name": "aifa-staging-migrate",
+        "execution_name": "aifa-staging-migrate-abc12",
+        "schema_version": 6,
+        "status": "succeeded",
+        "observed_at": "2026-12-01T21:02:00Z",
+    }
+    _write(directory / MIGRATION_READBACK_RELATIVE_PATH, migration)
+    _write(
+        directory / "terraform/foundation/output.json",
+        {
+            "foundation": {
+                "sensitive": False,
+                "value": {
+                    "service_account_emails": {
+                        "runtime": "finance-backend@finance-app-staging.iam.gserviceaccount.com",
+                        "frontend": "finance-frontend@finance-app-staging.iam.gserviceaccount.com",
+                    },
+                    "managed_state": {
+                        "instance_connection_name": (
+                            "finance-app-staging:us-west1:finance-staging-postgres"
+                        ),
+                        "database_name": "finance_assistant",
+                    },
+                },
+            }
+        },
+    )
+    contract = {
+        "target": {"endpoint": "https://fresh.us-west1-0.gcp.cloud.qdrant.io"},
+        "credentials": {
+            "runtime": {"secret_id": "finance-staging-qdrant-runtime-api-key"},
+            "release": {"secret_id": "finance-staging-qdrant-release-api-key"},
+        },
+    }
+    contract_path = directory / KNOWLEDGE_CONTRACT_RELATIVE_PATH
+    _write(contract_path, contract)
+    evidence = {
+        "status": "qualified",
+        "revision": REVISION,
+        "contract_sha256": hashlib.sha256(contract_path.read_bytes()).hexdigest(),
+        "target": {"endpoint": "https://fresh.us-west1-0.gcp.cloud.qdrant.io"},
+        "runtime_permission": {"passed": True},
+        "release_key": {"qdrant_revoked": True, "secret_version_destroyed": True},
+        "provider_boundary": {
+            "provider_mode": "credential_free",
+            "model_mode": "credential_free",
+        },
+        "approved_provider_boundary": {"passed": True},
+        "secret_payloads_recorded": False,
+    }
+    _write(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, evidence)
+
+    resolution = build_resolution(
+        store=store,
+        directory=directory,
+        qdrant_secret_version="3",
+        resolved_at=datetime(2026, 12, 1, 21, 3, tzinfo=UTC),
+    )
+    store.write_attachment_resolution(directory, resolution)
+
+    assert resolution.backend_image == images.backend_image
+    assert resolution.qdrant_secret_id == "finance-staging-qdrant-runtime-api-key"
+    assert resolution.qdrant_secret_version == "3"
+    assert resolution.database_name == "finance_assistant"
