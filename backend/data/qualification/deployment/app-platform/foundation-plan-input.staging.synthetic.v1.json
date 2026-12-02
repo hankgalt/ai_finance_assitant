@@ -2,7 +2,7 @@
   "schema_version": "1",
   "environment": "staging",
   "infrastructure_integration_input": "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
-  "infrastructure_integration_input_digest": "sha256:7b48aed9269efdd283e2fb3f52f259f8cee7eed4598693701714fcf30612c3e4",
+  "infrastructure_integration_input_digest": "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57",
   "project_id": "finance-app-staging",
   "project_number": "123456789012",
   "billing_account_id": "ABCDEF-123456-ABCDEF",

@@ -43,13 +43,18 @@ def _fixture(name: str) -> dict[str, Any]:
     )
 
 
-def _consume_bundle(document: dict[str, Any] | None = None) -> PlatformIntegrationBundle:
+def _consume_bundle(
+    document: dict[str, Any] | None = None,
+    *,
+    qualification_kind: str = "release",
+) -> PlatformIntegrationBundle:
     """Validate a supplied or default synthetic bundle against its canonical digest."""
 
     selected = document or _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     return consume_platform_integration_bundle(
         selected,
         expected_digest=document_digest(selected),
+        qualification_kind=cast(Any, qualification_kind),
     )
 
 
@@ -132,7 +137,7 @@ def test_validated_bundle_projects_one_bounded_infrastructure_input() -> None:
 
     assert integration_input.model_dump(mode="json") == _fixture(INFRASTRUCTURE_INPUT.name)
     assert document_digest(integration_input) == (
-        "sha256:7b48aed9269efdd283e2fb3f52f259f8cee7eed4598693701714fcf30612c3e4"
+        "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57"
     )
     schema = cast(
         dict[str, Any],
@@ -149,8 +154,6 @@ def test_validated_bundle_projects_one_bounded_infrastructure_input() -> None:
         ("contract_version", 2),
         ("application_id", "another-application"),
         ("access_mode", "authenticated"),
-        ("platform_source_authority", "candidate"),
-        ("qualification_status", "unqualified"),
     ],
 )
 def test_bundle_consumer_refuses_wrong_version_application_or_authority(
@@ -165,6 +168,42 @@ def test_bundle_consumer_refuses_wrong_version_application_or_authority(
         _consume_bundle(bundle)
 
 
+def test_candidate_qualification_accepts_and_preserves_candidate_platform_posture() -> None:
+    """Allow joint Candidate qualification without silently promoting Platform authority."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle["platform_source_authority"] = "candidate"
+    bundle["qualification_status"] = "unqualified"
+
+    consumed = _consume_bundle(bundle, qualification_kind="candidate")
+    projection = build_infrastructure_integration_input(
+        consumed,
+        integration_bundle_digest=document_digest(bundle),
+    )
+
+    assert projection.platform_source_authority == "candidate"
+    assert projection.qualification_status == "unqualified"
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("platform_source_authority", "candidate"),
+        ("qualification_status", "unqualified"),
+    ],
+)
+def test_release_qualification_requires_accepted_qualified_platform_source(
+    field: str, invalid_value: str
+) -> None:
+    """Prevent Candidate Platform posture from acquiring Finance Release authority."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle[field] = invalid_value
+
+    with pytest.raises(ValueError, match="release qualification requires"):
+        _consume_bundle(bundle)
+
+
 def test_bundle_consumer_refuses_a_digest_mismatch() -> None:
     """Reject a changed bundle before returning validated application integration facts."""
 
@@ -174,6 +213,19 @@ def test_bundle_consumer_refuses_a_digest_mismatch() -> None:
         consume_platform_integration_bundle(
             bundle,
             expected_digest="sha256:" + "9" * 64,
+        )
+
+
+def test_bundle_consumer_refuses_an_unknown_qualification_kind() -> None:
+    """Fail closed when a caller attempts to bypass the Candidate/Release policy choice."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+
+    with pytest.raises(ValueError, match="qualification kind is unsupported"):
+        consume_platform_integration_bundle(
+            bundle,
+            expected_digest=document_digest(bundle),
+            qualification_kind=cast(Any, "unknown"),
         )
 
 
@@ -343,13 +395,13 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
             "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923"
         ),
         "infrastructure_integration_input_v1": (
-            "sha256:f19b2b9e1c4612863610f0025f05d61162ea053c70eb9382ab01b0c1b4f2ae93"
+            "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721"
         ),
         "migration_readback_v1": (
             "sha256:a5075c72be66f9c453ac7bfb99551b25fee3c5fe30a9c44704921cbc62906a29"
         ),
         "deployment_operator_records_v1": (
-            "sha256:50b766f8a9673ca9026ce884e369d1944ca4f5c0691d826612af102b2b517fcd"
+            "sha256:db23c1d3c604c90b07bcab67f44fe5d868e3e99c43c152dc7bd66caad9e41e9c"
         ),
         "detachment_evidence_v1": (
             "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3"

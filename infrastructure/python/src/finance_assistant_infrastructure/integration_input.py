@@ -85,7 +85,9 @@ class FinanceInfrastructureIntegrationInput(_ClosedModel):
     application_id: Literal["finance-assistant"]
     route_intent: Literal["/finance_assistant"]
     generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    platform_source_authority: Literal["accepted", "candidate"]
     platform_source_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
+    qualification_status: Literal["qualified", "unqualified"]
     integration_bundle_digest: Digest
     application_project: ApplicationProjectInput
     network: PlatformNetworkInput

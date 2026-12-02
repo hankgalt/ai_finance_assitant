@@ -72,7 +72,7 @@ def test_infrastructure_input_is_closed_strict_and_digest_bound() -> None:
         dict[str, Any],
         json.loads(INTEGRATION_INPUT.read_text(encoding="utf-8")),
     )
-    digest = "sha256:7b48aed9269efdd283e2fb3f52f259f8cee7eed4598693701714fcf30612c3e4"
+    digest = "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57"
 
     consumed = consume_infrastructure_integration_input(document, expected_digest=digest)
     assert consumed.application_project.project_id == "finance-app-staging"

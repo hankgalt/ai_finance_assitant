@@ -27,6 +27,8 @@
     "region": "us-west1",
     "subnetwork_reference": "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
   },
+  "platform_source_authority": "accepted",
   "platform_source_revision": "1111111111111111111111111111111111111111",
+  "qualification_status": "qualified",
   "route_intent": "/finance_assistant"
 }

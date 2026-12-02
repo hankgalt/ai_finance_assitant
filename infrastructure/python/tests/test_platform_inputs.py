@@ -30,13 +30,16 @@ def _fixture(name: str) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8")))
 
 
-def _transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path]:
-    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+def _transaction(
+    tmp_path: Path, *, qualification_kind: str = "candidate"
+) -> tuple[OperatorRecordStore, Path]:
+    kind = cast(Any, qualification_kind)
+    profile = build_runtime_profile(qualification_kind=kind, runtime_overrides={})
     intent = build_deployment_intent(
-        qualification_kind="candidate",
+        qualification_kind=kind,
         repository_state=RepositoryState(
             revision=REVISION,
-            branch="feat/app-platform-migration",
+            branch="feat/app-platform-migration" if kind == "candidate" else "main",
             clean=True,
             pushed=True,
         ),
@@ -99,6 +102,47 @@ def test_projection_rejects_a_project_other_than_the_deployment_intent(tmp_path:
             store=store,
             deployment_directory=directory,
             bundle_bytes=b"{}",
+            integration_document=integration,
+            integration_bundle_digest=cast(str, integration["integration_bundle_digest"]),
+        )
+    assert not (directory / PLATFORM_BUNDLE_RELATIVE_PATH).exists()
+
+
+def test_candidate_projection_retains_unqualified_candidate_platform_posture(
+    tmp_path: Path,
+) -> None:
+    """Persist the exact posture needed for joint Candidate qualification."""
+
+    store, directory = _transaction(tmp_path)
+    integration = _fixture("finance-infrastructure-integration-input.staging.synthetic.v1.json")
+    integration["platform_source_authority"] = "candidate"
+    integration["qualification_status"] = "unqualified"
+
+    record = persist_platform_projection(
+        store=store,
+        deployment_directory=directory,
+        bundle_bytes=b'{"candidate":true}',
+        integration_document=integration,
+        integration_bundle_digest=cast(str, integration["integration_bundle_digest"]),
+    )
+
+    assert record.platform_source_authority == "candidate"
+    assert record.qualification_status == "unqualified"
+
+
+def test_release_projection_refuses_unqualified_candidate_platform_posture(tmp_path: Path) -> None:
+    """Recheck Release admission at the infrastructure persistence seam."""
+
+    store, directory = _transaction(tmp_path, qualification_kind="release")
+    integration = _fixture("finance-infrastructure-integration-input.staging.synthetic.v1.json")
+    integration["platform_source_authority"] = "candidate"
+    integration["qualification_status"] = "unqualified"
+
+    with pytest.raises(OperatorRecordError, match="Release deployment requires"):
+        persist_platform_projection(
+            store=store,
+            deployment_directory=directory,
+            bundle_bytes=b'{"candidate":true}',
             integration_document=integration,
             integration_bundle_digest=cast(str, integration["integration_bundle_digest"]),
         )

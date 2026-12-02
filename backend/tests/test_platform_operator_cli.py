@@ -88,6 +88,7 @@ def test_deployment_intent_projects_fixed_catalogue_choices() -> None:
             "document_kind": "finance-deployment-intent",
             "application_id": "finance-assistant",
             "target_environment": "staging",
+            "qualification_kind": "candidate",
             "application_source_revision": "5" * 40,
             "attachment_revision": 2,
             "previous_attachment_revision": 1,
@@ -125,6 +126,50 @@ def test_cli_creates_private_immutable_projection_output(
     assert str(output_path) not in capsys.readouterr().err
 
 
+def test_cli_derives_candidate_bundle_policy_from_deployment_intent(tmp_path: Path) -> None:
+    """Use immutable transaction authority instead of a second operator-supplied assertion."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle["platform_source_authority"] = "candidate"
+    bundle["qualification_status"] = "unqualified"
+    bundle_path = tmp_path / "bundle.json"
+    intent_path = tmp_path / "intent.json"
+    output_path = tmp_path / "projection.json"
+    bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+    intent_path.write_text(
+        json.dumps(
+            {
+                "contract_version": 1,
+                "document_kind": "finance-deployment-intent",
+                "application_id": "finance-assistant",
+                "target_environment": "staging",
+                "qualification_kind": "candidate",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert (
+        main(
+            [
+                "project-bundle",
+                "--bundle",
+                str(bundle_path),
+                "--bundle-digest",
+                document_digest(bundle),
+                "--deployment-intent",
+                str(intent_path),
+                "--output",
+                str(output_path),
+            ]
+        )
+        == 0
+    )
+    projected = json.loads(output_path.read_text(encoding="utf-8"))
+    assert projected["platform_source_authority"] == "candidate"
+    assert projected["qualification_status"] == "unqualified"
+
+
 def test_cli_compiles_private_handoff_from_deployment_intent(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -148,6 +193,7 @@ def test_cli_compiles_private_handoff_from_deployment_intent(
                 "document_kind": "finance-deployment-intent",
                 "application_id": "finance-assistant",
                 "target_environment": "staging",
+                "qualification_kind": "candidate",
                 "application_source_revision": readback["application_source_revision"],
                 "attachment_revision": readback["attachment_revision"],
                 "previous_attachment_revision": None,

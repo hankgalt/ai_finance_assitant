@@ -11,7 +11,9 @@
     "application_id",
     "route_intent",
     "generation",
+    "platform_source_authority",
     "platform_source_revision",
+    "qualification_status",
     "integration_bundle_digest",
     "application_project",
     "network",
@@ -25,7 +27,9 @@
     "application_id": { "const": "finance-assistant" },
     "route_intent": { "const": "/finance_assistant" },
     "generation": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "platform_source_authority": { "enum": ["accepted", "candidate"] },
     "platform_source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "qualification_status": { "enum": ["qualified", "unqualified"] },
     "integration_bundle_digest": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"

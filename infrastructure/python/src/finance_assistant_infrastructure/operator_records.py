@@ -255,7 +255,9 @@ class PlatformIntegrationRecord(_ClosedModel):
     environment: Literal["staging"] = "staging"
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_authority: Literal["accepted", "candidate"]
     platform_source_revision: SourceRevision
+    qualification_status: Literal["qualified", "unqualified"]
     generation: StrictInt = Field(ge=1, le=2_147_483_647)
     integration_bundle_digest: Digest
     integration_bundle_file_digest: Digest
@@ -628,6 +630,10 @@ class OperatorRecordStore:
             "environment": integration_input.get("environment") == record.environment,
             "platform revision": integration_input.get("platform_source_revision")
             == record.platform_source_revision,
+            "platform source authority": integration_input.get("platform_source_authority")
+            == record.platform_source_authority,
+            "Platform qualification": integration_input.get("qualification_status")
+            == record.qualification_status,
             "generation": integration_input.get("generation") == record.generation,
             "bundle digest": integration_input.get("integration_bundle_digest")
             == record.integration_bundle_digest,

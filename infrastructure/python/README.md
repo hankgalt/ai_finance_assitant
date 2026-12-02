@@ -71,10 +71,13 @@ credential-free qualification writes its temporary variable file explicitly at m
 
 `make app-platform-bundle-import` accepts only the deployment ID, external Platform Integration
 Bundle path, and independently supplied bundle digest. Its operator wrapper application-validates
-the bundle, generates the deterministic Finance infrastructure projection in an owner-private
-temporary directory, passes that internal path across the package seam, and always removes the
-temporary artifact. The infrastructure CLI retains `--integration-input` as an internal package
-and test interface; it is not a human operator input.
+the bundle using Candidate or Release policy derived from the immutable Deployment Intent,
+generates the deterministic Finance infrastructure projection in an owner-private temporary
+directory, passes that internal path across the package seam, and always removes the temporary
+artifact. Candidate permits candidate/unqualified Platform posture and records it exactly; Release
+requires accepted/qualified posture. Infrastructure rechecks that policy before persistence. The
+infrastructure CLI retains `--integration-input` as an internal package and test interface; it is
+not a human operator input.
 
 Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foundation`, and
 `attachments`. The delivery layer must precede image publication because it owns the immutable
@@ -91,3 +94,12 @@ provider mutation.
 IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
 pass together. It refuses overwrite and reflects no provider values to the terminal. Neither
 command applies Terraform or contacts App Platform.
+
+After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
+Candidate or Release transaction and every handoff input without additional paths or digests. It
+compiles the expected request privately and displays the exact local intent and Platform posture
+before asking `y/N` permission to create
+`handoff/application-handoff-request.v1.json`. An identical rerun reports `unchanged` without
+rewriting or prompting; a conflicting existing request is never replaced. The complete Candidate
+wizard calls this same Make target. Handoff creation is local and does not register or activate the
+application.

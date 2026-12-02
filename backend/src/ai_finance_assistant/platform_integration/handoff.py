@@ -42,6 +42,9 @@ SourceRevision = Annotated[
     str,
     StringConstraints(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40),
 ]
+QualificationKind = Literal["candidate", "release"]
+PlatformSourceAuthority = Literal["accepted", "candidate"]
+PlatformQualificationStatus = Literal["qualified", "unqualified"]
 ResourceReference = Annotated[
     str,
     StringConstraints(
@@ -190,7 +193,7 @@ class PlatformIntegrationBundle(_ClosedModel):
     route_intent: Literal["/finance_assistant"]
     generation: StrictInt = Field(ge=1, le=2_147_483_647)
     profile_digest: Digest
-    platform_source_authority: Literal["accepted"]
+    platform_source_authority: PlatformSourceAuthority
     platform_source_revision: SourceRevision
     specification_digest: Digest
     deployment_progress_digest: Digest
@@ -199,7 +202,7 @@ class PlatformIntegrationBundle(_ClosedModel):
     application_project: ApplicationProject
     network: PlatformNetwork
     attachment_contract: AttachmentContract
-    qualification_status: Literal["qualified"]
+    qualification_status: PlatformQualificationStatus
 
     @model_validator(mode="after")
     def validate_finance_bindings(self) -> PlatformIntegrationBundle:
@@ -254,7 +257,9 @@ class FinanceInfrastructureIntegrationInput(_ClosedModel):
     application_id: ApplicationId
     route_intent: Literal["/finance_assistant"]
     generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    platform_source_authority: PlatformSourceAuthority
     platform_source_revision: SourceRevision
+    qualification_status: PlatformQualificationStatus
     integration_bundle_digest: Digest
     application_project: ApplicationProject
     network: PlatformNetwork
@@ -411,19 +416,29 @@ def consume_platform_integration_bundle(
     document: Mapping[str, Any],
     *,
     expected_digest: str,
+    qualification_kind: QualificationKind = "release",
 ) -> PlatformIntegrationBundle:
     """Validate one exact Finance-compatible Version 3 integration bundle.
 
     The caller supplies already transferred non-secret JSON material and its independently
-    transferred canonical digest. Validation performs no file, credential, provider, network,
-    Terraform, or Platform State access. Invalid, stale-authority, unqualified, wrong-application,
-    wrong-policy, or digest-mismatched documents raise before a usable bundle is returned.
+    transferred canonical digest. Candidate qualification accepts either Platform source authority
+    and qualification posture so Finance can qualify the exact staging Candidate jointly with App
+    Platform. Release qualification requires an accepted, qualified Platform source. Validation
+    performs no file, credential, provider, network, Terraform, or Platform State access. Invalid,
+    wrong-application, wrong-policy, or digest-mismatched documents raise before a usable bundle is
+    returned.
     """
 
+    if qualification_kind not in {"candidate", "release"}:
+        raise ValueError("qualification kind is unsupported")
     _reject_prohibited_material(document)
     bundle = PlatformIntegrationBundle.model_validate(document)
     if document_digest(bundle) != expected_digest:
         raise ValueError("integration bundle digest mismatch")
+    if qualification_kind == "release" and (
+        bundle.platform_source_authority != "accepted" or bundle.qualification_status != "qualified"
+    ):
+        raise ValueError("release qualification requires an accepted, qualified Platform source")
     return bundle
 
 
@@ -449,7 +464,9 @@ def build_infrastructure_integration_input(
         application_id=bundle.application_id,
         route_intent=bundle.route_intent,
         generation=bundle.generation,
+        platform_source_authority=bundle.platform_source_authority,
         platform_source_revision=bundle.platform_source_revision,
+        qualification_status=bundle.qualification_status,
         integration_bundle_digest=integration_bundle_digest,
         application_project=bundle.application_project,
         network=bundle.network,

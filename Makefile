@@ -30,6 +30,7 @@ DEPLOYMENT_ID ?=
 	app-platform-attachment-resolution \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create app-platform-attachments-readback \
+	app-platform-handoff-create \
 	app-platform-candidate-preflight app-platform-candidate \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
@@ -375,6 +376,11 @@ app-platform-attachments-readback:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
+
+## Create or verify one immutable complete-set Application Handoff Request after target readback.
+app-platform-handoff-create:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	./infrastructure/terraform/scripts/create-app-platform-handoff.sh "$(DEPLOYMENT_ID)"
 
 ## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.
 app-platform-candidate-preflight:

@@ -60,6 +60,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "app-platform-migrate",
         "app-platform-attachment-resolution",
         "app-platform-attachments-readback",
+        "app-platform-handoff-create",
         "application-handoff-check",
         "application-handoff",
         "platform-register",
@@ -69,8 +70,23 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
     assert 'gh workflow run images.yml --repo "$REPOSITORY" --ref "$SOURCE_BRANCH"' in wizard
     assert "OBSERVED_BUNDLE_DIGEST" in wizard
     assert "PLATFORM_BUNDLE_DIGEST=$(jq -er" in wizard
+    assert "--qualification-kind candidate" in wizard
     assert "INTEGRATION_INPUT=" not in wizard
     assert "PROJECTION=" not in wizard
+    assert "operator_cli compile-handoff" not in wizard
+
+
+def test_standalone_handoff_make_task_uses_the_candidate_common_flow() -> None:
+    """Keep staged and end-to-end operation on one approval and idempotence interface."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-handoff-create:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    assert 'make -C "$REPO_ROOT" app-platform-handoff-create' in wizard
+    assert "create-app-platform-handoff.sh" in target
 
 
 def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:

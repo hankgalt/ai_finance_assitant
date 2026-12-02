@@ -138,6 +138,14 @@ Registration Intent v3. The resulting candidate route must be active before the 
 owner-bootstrap ceremony can run; its exact readback gates Candidate Qualification instead of
 handoff construction.
 
+The Platform bundle's source authority and qualification status are App Platform facts, distinct
+from the Finance source classification selected by the Deployment Intent. A Candidate transaction
+may consume `platform_source_authority=candidate` with `qualification_status=unqualified` (or
+stronger posture) and retains those exact values without implying release authority. A Release
+transaction requires `accepted` and `qualified`. `app-platform-bundle-import` derives this policy
+from the immutable transaction rather than accepting a second operator assertion, and both the
+application validator and infrastructure persistence seam enforce it.
+
 App Platform compiles the Version 3 family and projects it atomically into one Version 2
 Registration Generation. It reads back every target and activates neither if either is missing,
 stale, incorrectly owned, public, on the wrong network/audience/stage, or otherwise invalid.
@@ -489,10 +497,15 @@ the exact application revision before copying either manifest, and the pinned Cl
 into the Finance registry without digest change.
 
 Slice 4 emits the Application Handoff Request only when both live Candidate targets pass exact
-readback. Owner bootstrap is not a request input. App Platform compiles and registers the complete
-family; the activated route then permits the explicit browser-authenticated bootstrap and
-credential-free Candidate gate. Slice 4 cannot exit while either target is unregistered or the
-owner cannot use `https://apps-staging.comfforts.com/finance_assistant`.
+readback. `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves every input from that
+immutable transaction, compiles and digest-checks the expected complete request, and requires
+explicit `y/N` approval before first creation. An exact rerun returns `unchanged` without prompting
+or rewriting; conflicting existing content fails closed. The end-to-end Candidate wizard invokes
+this same Make target rather than maintaining a second compile path. Owner bootstrap is not a
+request input. App Platform compiles and registers the complete family; the activated route then
+permits the explicit browser-authenticated bootstrap and credential-free Candidate gate. Slice 4
+cannot exit while either target is unregistered or the owner cannot use
+`https://apps-staging.comfforts.com/finance_assistant`.
 
 Slice 4 splits the former mixed `backend/src/ai_finance_assistant/deployment/` package at the
 Finance application/infrastructure seam before adding attachment execution code:
@@ -652,7 +665,10 @@ The current continuation extends that checkpoint without claiming a live Candida
 - bundle import no longer exposes the deterministic Finance infrastructure-projection path as an
   operator input; the operator wrapper creates that least-data document privately, passes it only
   across the application/infrastructure package seam, persists its canonical transaction copy, and
-  removes the temporary artifact;
+  removes the temporary artifact. It resolves qualification kind from the immutable Deployment
+  Intent, accepts candidate/unqualified Platform posture only for Candidate work, requires
+  accepted/qualified posture for Release work, and binds the exact observed posture into the
+  projection and Platform-integration record;
 - the knowledge stage generates a transaction-private fresh-destination contract from the existing
   qualified collection artifacts, accepts key payloads only through hidden input and
   execution-scoped mode-0600 files, stores only positive Secret Manager versions, proves runtime
@@ -730,6 +746,38 @@ Bundle-import operator-interface verification on 2026-12-02:
 
 No live bundle was imported, no operator transaction was created or changed, and no cloud or App
 Platform mutation occurred during this interface verification.
+
+Qualification-aware Platform bundle admission verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| backend Ruff formatting/lint and `mypy src` | passed for 184 formatted files with no lint or type findings |
+| `.venv/bin/pytest -q` from `backend/` | 557 passed, 10 skipped, 4 deselected; includes Candidate acceptance, Release refusal, unknown-kind refusal, Deployment Intent derivation, projection retention, and Candidate wizard policy coverage |
+| infrastructure Ruff formatting/lint and `mypy src` | passed for 37 formatted files and 23 source files with no findings |
+| `.venv/bin/pytest -q` from `infrastructure/python/` | 107 passed; includes Candidate posture persistence, independent Release admission enforcement, immutable-record binding, and operator-wrapper intent derivation |
+| `make app-platform-infrastructure-check` | passed after the sandboxed attempt could not access the existing `uv` cache; the approved rerun passed 107 infrastructure-package tests, validated all six current M12 Terraform roots, retained the 56-resource foundation and seven-resource attachment policy assertions, and passed 85 scoped backend tests |
+| Candidate/import shell syntax and `git diff --check` | passed |
+
+These checks establish only local Candidate/Release admission behavior. They imported no live
+bundle, created no transaction, contacted no provider, and made no cloud or App Platform mutation.
+A Candidate transaction records `candidate`/`unqualified` posture exactly and cannot use it as
+Release authority; Release still fails closed unless both Platform values are
+`accepted`/`qualified`.
+
+Standalone handoff-creation operator verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| backend Ruff formatting/lint and `mypy` | passed for 197 formatted files and 183 source files with no findings |
+| `.venv/bin/pytest -q` from `backend/` | 558 passed, 10 skipped, 4 deselected; the Candidate workflow test proves the wizard delegates to the standalone Make target and has no direct compiler path |
+| infrastructure Ruff formatting/lint and `mypy` | passed for 39 formatted files and 38 source files with no findings |
+| `.venv/bin/pytest -q` from `infrastructure/python/` | 109 passed; two focused operator tests prove refusal without approval, private first creation, content-idempotent unchanged replay, and no-overwrite conflict refusal |
+| `make app-platform-infrastructure-check` | passed; 109 infrastructure-package tests, all six M12 Terraform roots, both plan-policy checks, and 85 scoped backend tests passed |
+| Candidate/handoff shell syntax and `git diff --check` | passed; `shellcheck` was unavailable and therefore not run |
+
+The new task compiled only synthetic local test transactions. It did not consume a live readback,
+create a real handoff request, register or activate Finance, contact a provider, or mutate cloud or
+App Platform state.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

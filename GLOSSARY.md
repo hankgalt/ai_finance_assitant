@@ -23,9 +23,9 @@ and is not a patch or Platform State.
 
 **Finance Infrastructure Integration Input:** The closed, digest-bound, non-secret Finance
 projection of one validated Platform Integration Bundle used by independently packaged
-infrastructure tooling. It contains only the application project, network, caller, assertion-trust,
-and target-adapter facts required for Finance infrastructure; it is not the Platform bundle,
-Platform State, registration authority, or a cloud-mutation approval.
+infrastructure tooling. It contains only the Platform source posture, application project, network,
+caller, assertion-trust, and target-adapter facts required for Finance infrastructure; it is not
+the Platform bundle, Platform State, registration authority, or a cloud-mutation approval.
 
 **Finance Attachment Readback:** The Finance-normalized, non-secret proof emitted only after both
 `api` and `web` Cloud Run targets pass exact ownership, revision, image, identity, network, ingress,
@@ -63,6 +63,14 @@ records establish approved intent and execution history, while Terraform/provide
 authoritative for current cloud state and committed least-data evidence remains authoritative for a
 qualification claim. Operator records, saved plans, expanded plan JSON, and private handoff
 artifacts stay outside Git.
+
+**Platform Source Authority:** App Platform's independent classification of the exact platform
+revision named by a Platform Integration Bundle as `candidate` or `accepted`. It does not classify
+the Finance source revision and does not itself grant Finance Release authority.
+
+**Platform Qualification Status:** App Platform's independent `qualified` or `unqualified`
+evidence posture for a Platform Integration Bundle. Finance Candidate Qualification may consume an
+unqualified posture, while Finance Release Qualification requires a qualified posture.
 
 **Coursework release:** The product release submitted for the capstone, including all mandatory rubric evidence.
 

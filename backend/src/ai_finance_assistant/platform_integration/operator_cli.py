@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from ai_finance_assistant.platform_integration.handoff import (
     HandoffIntent,
+    QualificationKind,
     build_application_handoff_request,
     build_infrastructure_integration_input,
     canonical_document_bytes,
@@ -37,10 +38,19 @@ def _json_object(path: Path, description: str) -> dict[str, Any]:
     return cast(dict[str, Any], value)
 
 
-def project_bundle(document: Mapping[str, Any], expected_digest: str) -> bytes:
+def project_bundle(
+    document: Mapping[str, Any],
+    expected_digest: str,
+    *,
+    qualification_kind: QualificationKind = "release",
+) -> bytes:
     """Validate one Platform bundle and return its canonical infrastructure projection."""
 
-    bundle = consume_platform_integration_bundle(document, expected_digest=expected_digest)
+    bundle = consume_platform_integration_bundle(
+        document,
+        expected_digest=expected_digest,
+        qualification_kind=qualification_kind,
+    )
     projection = build_infrastructure_integration_input(
         bundle,
         integration_bundle_digest=expected_digest,
@@ -55,10 +65,15 @@ def compile_handoff(
     intent_document: Mapping[str, Any],
     readback_document: Mapping[str, Any],
     readback_digest: str,
+    qualification_kind: QualificationKind = "release",
 ) -> bytes:
     """Compile one canonical complete-set request from already transferred local documents."""
 
-    bundle = consume_platform_integration_bundle(bundle_document, expected_digest=bundle_digest)
+    bundle = consume_platform_integration_bundle(
+        bundle_document,
+        expected_digest=bundle_digest,
+        qualification_kind=qualification_kind,
+    )
     intent = HandoffIntent.model_validate(intent_document)
     readback = consume_finance_attachment_readback(
         readback_document,
@@ -67,16 +82,24 @@ def compile_handoff(
     return canonical_document_bytes(build_application_handoff_request(bundle, intent, readback))
 
 
-def handoff_intent_from_deployment(document: Mapping[str, Any]) -> HandoffIntent:
-    """Project immutable Finance deployment choices into the application-owned handoff intent."""
+def qualification_kind_from_deployment(document: Mapping[str, Any]) -> QualificationKind:
+    """Return the qualification policy selected by one immutable Finance Deployment Intent."""
 
     if (
         document.get("contract_version") != 1
         or document.get("document_kind") != "finance-deployment-intent"
         or document.get("application_id") != "finance-assistant"
         or document.get("target_environment") != "staging"
+        or document.get("qualification_kind") not in {"candidate", "release"}
     ):
         raise PlatformOperatorError("Finance deployment intent is unavailable or invalid")
+    return cast(QualificationKind, document["qualification_kind"])
+
+
+def handoff_intent_from_deployment(document: Mapping[str, Any]) -> HandoffIntent:
+    """Project immutable Finance deployment choices into the application-owned handoff intent."""
+
+    qualification_kind_from_deployment(document)
     try:
         return HandoffIntent(
             application_source_revision=document["application_source_revision"],
@@ -115,6 +138,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     projection = subparsers.add_parser("project-bundle")
     projection.add_argument("--bundle", type=Path, required=True)
     projection.add_argument("--bundle-digest", required=True)
+    projection.add_argument("--deployment-intent", type=Path)
+    projection.add_argument("--qualification-kind", choices=("candidate", "release"))
     projection.add_argument("--output", type=Path)
     digest = subparsers.add_parser("document-digest")
     digest.add_argument("--document", type=Path, required=True)
@@ -125,6 +150,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     handoff.add_argument("--readback", type=Path, required=True)
     handoff.add_argument("--readback-digest", required=True)
     handoff.add_argument("--deployment-intent", type=Path)
+    handoff.add_argument("--qualification-kind", choices=("candidate", "release"))
     handoff.add_argument("--output", type=Path)
     selected = parser.parse_args(arguments)
     try:
@@ -133,17 +159,39 @@ def main(arguments: Sequence[str] | None = None) -> int:
             return 0
         bundle_document = _json_object(selected.bundle, "Platform Integration Bundle")
         if selected.operation == "project-bundle":
-            output = project_bundle(bundle_document, selected.bundle_digest)
+            if selected.deployment_intent is not None and selected.qualification_kind is not None:
+                raise PlatformOperatorError(
+                    "deployment intent and explicit qualification kind are mutually exclusive"
+                )
+            qualification_kind: QualificationKind = selected.qualification_kind or "release"
+            if selected.deployment_intent is not None:
+                qualification_kind = qualification_kind_from_deployment(
+                    _json_object(selected.deployment_intent, "Finance deployment intent")
+                )
+            output = project_bundle(
+                bundle_document,
+                selected.bundle_digest,
+                qualification_kind=qualification_kind,
+            )
         else:
             if (selected.intent is None) == (selected.deployment_intent is None):
                 raise PlatformOperatorError(
                     "exactly one handoff intent or deployment intent is required"
                 )
             if selected.deployment_intent is not None:
-                intent_document = handoff_intent_from_deployment(
-                    _json_object(selected.deployment_intent, "Finance deployment intent")
-                ).model_dump(mode="json")
+                if selected.qualification_kind is not None:
+                    raise PlatformOperatorError(
+                        "deployment intent and explicit qualification kind are mutually exclusive"
+                    )
+                deployment_document = _json_object(
+                    selected.deployment_intent, "Finance deployment intent"
+                )
+                qualification_kind = qualification_kind_from_deployment(deployment_document)
+                intent_document = handoff_intent_from_deployment(deployment_document).model_dump(
+                    mode="json"
+                )
             else:
+                qualification_kind = selected.qualification_kind or "release"
                 intent_document = _json_object(selected.intent, "Finance handoff intent")
             output = compile_handoff(
                 bundle_document=bundle_document,
@@ -151,6 +199,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 intent_document=intent_document,
                 readback_document=_json_object(selected.readback, "Finance attachment readback"),
                 readback_digest=selected.readback_digest,
+                qualification_kind=qualification_kind,
             )
     except (PlatformOperatorError, ValueError) as error:
         print(f"Finance Platform document operation refused: {error}", file=sys.stderr)

@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.28 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-01
+Version 1.29 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-02
 
 ## 1. Architecture principles
 
@@ -714,6 +714,26 @@ operator wizard sequences those interfaces and retains owner-private inputs, pla
 readbacks, handoff documents, and qualification evidence under the target environment and
 qualification kind. It never persists Qdrant or provider credential payloads.
 
+Handoff construction has one operator interface for staged and end-to-end operation:
+`make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact
+intent, bundle, recorded bundle digest, and complete attachment readback; compiles the expected
+request in an owner-private temporary directory; and displays the Finance revision, attachment
+revision, Platform posture, generation, and input/output digests. First creation requires explicit
+`y/N` approval and uses no-overwrite publication. An exact rerun verifies content and returns
+`unchanged` without rewriting or prompting, while any conflicting durable request fails closed.
+The Candidate wizard calls that same interface after target readback. This local operation neither
+registers the application nor mutates provider or Platform state.
+
+Finance qualification kind and App Platform source posture are independent facts. A Candidate
+Deployment Intent may consume a staging bundle whose `platform_source_authority` is `candidate`
+and whose `qualification_status` is `unqualified`, because the joint deployment is the work being
+qualified. It may also consume stronger Platform posture, but records the exact values without
+promotion. A Release Deployment Intent requires `accepted` plus `qualified`. Bundle import derives
+this rule from the immutable Deployment Intent, retains both Platform values in the Finance
+infrastructure projection and Platform-integration record, and rechecks Release admission at the
+infrastructure persistence seam. The pre-intent Candidate wizard may state `candidate` only for
+read-only bundle validation; it cannot create Release authority.
+
 Registration is not rollback evidence. Finance requires the active complete generation to be
 rolled back through App Platform's reviewed whole-generation lifecycle, read back, and restored,
 with exact Platform source and generation digests recorded by the canonical Platform operator
@@ -771,6 +791,7 @@ readback—not the local record alone—establishes current cloud state; committ
 retains only the least-data revision/digest/generation/result links required for qualification.
 The operator supplies the externally produced Platform bundle path and independent digest, but
 never supplies a Finance integration-input path. Bundle import application-validates the source,
+derives Candidate or Release admission from the selected immutable Deployment Intent,
 generates the deterministic least-data projection in an owner-private temporary directory, imports
 the canonical projection into the fixed transaction path, and removes the temporary artifact on
 success or failure.

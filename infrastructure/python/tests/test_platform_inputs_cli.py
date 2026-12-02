@@ -73,6 +73,11 @@ def test_cli_imports_projection_into_exact_transaction(tmp_path: Path) -> None:
     assert result == 0
     directory = records_root / "staging/candidate" / intent.deployment_id
     assert (directory / "records/platform-integration.v1.json").is_file()
+    record = json.loads(
+        (directory / "records/platform-integration.v1.json").read_text(encoding="utf-8")
+    )
+    assert record["platform_source_authority"] == "accepted"
+    assert record["qualification_status"] == "qualified"
     assert (
         directory / "inputs/platform-integration-bundle.v3.json"
     ).stat().st_mode & 0o777 == 0o600
@@ -88,6 +93,7 @@ def test_operator_wrapper_generates_and_removes_internal_projection(tmp_path: Pa
         """#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$*" == *"ai_finance_assistant.platform_integration.operator_cli project-bundle"* ]]; then
+  printf 'project_args=%s\n' "$*" >> "$FA_IMPORT_TEST_LOG"
   output=""
   while (( $# )); do
     if [[ "$1" == "--output" ]]; then
@@ -129,16 +135,24 @@ fi
     )
     fake_uv.chmod(0o755)
     log_path = tmp_path / "calls.log"
+    records_root = tmp_path / ".operator-records"
+    deployment_id = "20261202T120000Z-555555555555-candidate"
+    intent_path = (
+        records_root / "staging/candidate" / deployment_id / "records/deployment-intent.v1.json"
+    )
+    intent_path.parent.mkdir(parents=True)
+    intent_path.write_text("{}\n", encoding="utf-8")
     bundle_path = tmp_path / "platform-integration-bundle.v3.json"
     bundle_path.write_text("{}\n", encoding="utf-8")
     environment = os.environ.copy()
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["FA_IMPORT_TEST_LOG"] = str(log_path)
+    environment["FA_OPERATOR_RECORDS_ROOT"] = str(records_root)
 
     completed = subprocess.run(
         [
             str(IMPORT_WRAPPER),
-            "20261202T120000Z-555555555555-candidate",
+            deployment_id,
             str(bundle_path),
             f"sha256:{'a' * 64}",
         ],
@@ -153,6 +167,7 @@ fi
     assert json.loads(completed.stdout) == {"status": "created"}
     calls = dict(line.split("=", maxsplit=1) for line in log_path.read_text().splitlines())
     assert calls["project"] == calls["import"]
+    assert f"--deployment-intent {intent_path}" in calls["project_args"]
     assert calls["directory_mode"] == "700"
     assert calls["input_mode"] == "600"
     projection_path = Path(calls["project"])
@@ -166,7 +181,7 @@ fi
     failed = subprocess.run(
         [
             str(IMPORT_WRAPPER),
-            "20261202T120000Z-555555555555-candidate",
+            deployment_id,
             str(bundle_path),
             f"sha256:{'a' * 64}",
         ],

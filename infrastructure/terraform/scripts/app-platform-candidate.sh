@@ -331,7 +331,8 @@ OBSERVED_BUNDLE_DIGEST=$(cd "$REPO_ROOT/backend" && uv run python -m \
 }
 cd "$REPO_ROOT/backend"
 uv run python -m ai_finance_assistant.platform_integration.operator_cli project-bundle \
-  --bundle "$PLATFORM_BUNDLE_PATH" --bundle-digest "$PLATFORM_BUNDLE_DIGEST" >/dev/null
+  --bundle "$PLATFORM_BUNDLE_PATH" --bundle-digest "$PLATFORM_BUNDLE_DIGEST" \
+  --qualification-kind candidate >/dev/null
 say "The application validated the bundle; import will generate its private projection."
 
 stage "Create the immutable Candidate transaction"
@@ -449,17 +450,8 @@ say "Both targets were applied together from the exact reviewed seven-resource p
 
 stage "Read back targets and compile the Finance handoff"
 make -C "$REPO_ROOT" app-platform-attachments-readback DEPLOYMENT_ID="$DEPLOYMENT_ID"
-READBACK="$TRANSACTION/attachments/readback.v1.json"
 HANDOFF_REQUEST="$TRANSACTION/handoff/application-handoff-request.v1.json"
-cd "$REPO_ROOT/backend"
-READBACK_DIGEST=$(uv run python -m ai_finance_assistant.platform_integration.operator_cli \
-  document-digest --document "$READBACK")
-uv run python -m ai_finance_assistant.platform_integration.operator_cli compile-handoff \
-  --bundle "$TRANSACTION/inputs/platform-integration-bundle.v3.json" \
-  --bundle-digest "$PLATFORM_BUNDLE_DIGEST" \
-  --deployment-intent "$TRANSACTION/records/deployment-intent.v1.json" \
-  --readback "$READBACK" --readback-digest "$READBACK_DIGEST" \
-  --output "$HANDOFF_REQUEST"
+make -C "$REPO_ROOT" app-platform-handoff-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
 say "Finance emitted one complete api/web handoff request from exact provider readback."
 
 stage "Compile and register the complete Platform generation"

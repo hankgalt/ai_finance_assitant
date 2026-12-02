@@ -65,6 +65,13 @@ def persist_platform_projection(
     failures = sorted(name for name, valid in bindings.items() if not valid)
     if failures:
         raise OperatorRecordError(f"Platform projection disagrees: {', '.join(failures)}")
+    if intent.qualification_kind == "release" and (
+        integration.platform_source_authority != "accepted"
+        or integration.qualification_status != "qualified"
+    ):
+        raise OperatorRecordError(
+            "Release deployment requires an accepted, qualified Platform source"
+        )
     bundle_path = deployment_directory / PLATFORM_BUNDLE_RELATIVE_PATH
     input_path = deployment_directory / INTEGRATION_INPUT_RELATIVE_PATH
     rendered_input = (
@@ -87,7 +94,9 @@ def persist_platform_projection(
         deployment_id=intent.deployment_id,
         project_id=intent.project_id,
         project_number=intent.project_number,
+        platform_source_authority=integration.platform_source_authority,
         platform_source_revision=integration.platform_source_revision,
+        qualification_status=integration.qualification_status,
         generation=integration.generation,
         integration_bundle_digest=integration_bundle_digest,
         integration_bundle_file_digest=file_digest(bundle_path, "Platform Integration Bundle"),
