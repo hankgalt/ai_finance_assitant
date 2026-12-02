@@ -249,6 +249,16 @@ without replanning. Slice 4 owns the live credential-free Candidate deployment a
 Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
 profile and then proves credential-free restoration.
 
+Bootstrap preserves that plan/apply separation even though its destination state bucket does not
+exist yet. Planning materializes an exact transaction-local copy of the reviewed bootstrap
+configuration with a local backend and a protected transaction-local state path. Applying consumes
+that same saved plan in the same configuration; only after the bucket exists does a separate GCS
+backend context push the protected local state to the remote `bootstrap` prefix and use that remote
+context for output readback. Any changed, added, or symbolic-linked configuration file fails before
+apply. `app-platform-layer-plan` and `app-platform-layer-apply` therefore remain distinct approval
+interfaces; the backend transition is an internal operator implementation detail, not a combined
+plan-and-apply shortcut.
+
 After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
 only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits
 one `finance-attachment-readback.v1` document only if both services are Ready and match the exact

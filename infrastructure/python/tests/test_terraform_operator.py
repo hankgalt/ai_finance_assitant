@@ -81,6 +81,7 @@ class FakeTerraformRunner:
     def __init__(self, plan: Mapping[str, object]) -> None:
         self.plan = plan
         self.calls: list[tuple[str, ...]] = []
+        self.call_contexts: list[tuple[tuple[str, ...], Path, str]] = []
         self.local_state_path: Path | None = None
 
     def run(
@@ -91,21 +92,29 @@ class FakeTerraformRunner:
         environment: Mapping[str, str],
         timeout_seconds: int,
     ) -> str:
-        del cwd, timeout_seconds
+        del timeout_seconds
         command = tuple(arguments)
         self.calls.append(command)
+        self.call_contexts.append((command, cwd, environment["TF_DATA_DIR"]))
         assert environment["TF_INPUT"] == "0"
+        if command[:2] == ("terraform", "init"):
+            local_path = next(
+                (
+                    value.removeprefix("-backend-config=path=")
+                    for value in command
+                    if value.startswith("-backend-config=path=")
+                ),
+                None,
+            )
+            if local_path is not None:
+                self.local_state_path = Path(local_path)
+            return ""
         if command[:2] == ("terraform", "plan"):
             output = next(
                 value.removeprefix("-out=") for value in command if value.startswith("-out=")
             )
             path = Path(output)
             path.write_bytes(b"synthetic-saved-plan")
-            state = next(
-                (value.removeprefix("-state=") for value in command if value.startswith("-state=")),
-                None,
-            )
-            self.local_state_path = Path(state) if state is not None else None
             return ""
         if command[:2] == ("terraform", "apply"):
             if self.local_state_path is not None:
@@ -224,9 +233,67 @@ def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) ->
     apply_commands = [command for command in runner.calls if command[:2] == ("terraform", "apply")]
     assert len(apply_commands) == 1
     assert all("plan" not in command for command in apply_commands)
+    bootstrap_init = next(
+        command
+        for command in runner.calls
+        if command[:2] == ("terraform", "init")
+        and any(argument.startswith("-backend-config=path=") for argument in command)
+    )
+    assert "-backend=false" not in bootstrap_init
+    assert all(
+        not argument.startswith("-state=") for command in runner.calls for argument in command
+    )
+    bootstrap_context = next(
+        context for context in runner.call_contexts if context[0] == bootstrap_init
+    )
+    assert (
+        bootstrap_context[1]
+        == directory / "terraform/bootstrap/configuration/app-platform-bootstrap"
+    )
+    assert (bootstrap_context[1] / "backend.tf").read_text(
+        encoding="utf-8"
+    ) == 'terraform {\n  backend "local" {}\n}\n'
+    remote_init_context = next(
+        context
+        for context in runner.call_contexts
+        if context[0][:2] == ("terraform", "init")
+        and any(argument.startswith("-backend-config=bucket=") for argument in context[0])
+    )
+    assert remote_init_context[2].endswith("/.terraform-remote-data")
 
     (directory / "terraform/bootstrap/plan.tfplan").write_bytes(b"tampered")
     with pytest.raises(TerraformOperatorError, match="no longer matches"):
+        apply_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="bootstrap",
+            runner=runner,
+        )
+
+
+def test_bootstrap_apply_refuses_transaction_configuration_drift(tmp_path: Path) -> None:
+    """Reject an added Terraform file between review and exact-plan application."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform" / "bootstrap" / "variables.tfvars.json"
+    variables.write_text(
+        json.dumps({"project_id": intent.project_id, "region": "us-west1"}) + "\n",
+        encoding="utf-8",
+    )
+    variables.chmod(0o600)
+    runner = FakeTerraformRunner(_plan("bootstrap"))
+    create_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="bootstrap",
+        runner=runner,
+    )
+    injected = directory / "terraform/bootstrap/configuration/app-platform-bootstrap/unreviewed.tf"
+    injected.write_text('resource "terraform_data" "unreviewed" {}\n', encoding="utf-8")
+
+    with pytest.raises(TerraformOperatorError, match="file set"):
         apply_layer_plan(
             store=store,
             deployment_directory=directory,

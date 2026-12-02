@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -212,19 +214,102 @@ def _private_write(path: Path, contents: str) -> None:
         raise TerraformOperatorError("private Terraform asset could not be created") from error
 
 
-def _terraform_environment(layer_directory: Path) -> dict[str, str]:
+def _terraform_environment(
+    layer_directory: Path, *, data_directory_name: str = ".terraform-data"
+) -> dict[str, str]:
     """Return a bounded Terraform process environment with transaction-local plugin metadata."""
 
     environment = dict(os.environ)
-    environment["TF_DATA_DIR"] = str(layer_directory / ".terraform-data")
+    environment["TF_DATA_DIR"] = str(layer_directory / data_directory_name)
     environment["TF_IN_AUTOMATION"] = "1"
     environment["TF_INPUT"] = "0"
     return environment
 
 
-def _init_arguments(layer: TerraformLayer, project_id: str) -> list[str]:
+def _bootstrap_configuration_files() -> dict[Path, bytes]:
+    """Return the exact source files for one transaction-local bootstrap configuration."""
+
+    source_root = ROOTS["bootstrap"]
+    files = {
+        Path("app-platform-bootstrap") / path.name: path.read_bytes()
+        for path in source_root.iterdir()
+        if path.is_file()
+        and (path.suffix == ".tf" or path.name == ".terraform.lock.hcl")
+        and path.name != "backend.tf"
+    }
+    files[Path("app-platform-bootstrap/backend.tf")] = b'terraform {\n  backend "local" {}\n}\n'
+    module_root = REPO_ROOT / "infrastructure/terraform/modules/terraform_state"
+    for path in module_root.rglob("*"):
+        if path.is_file():
+            files[Path("modules/terraform_state") / path.relative_to(module_root)] = (
+                path.read_bytes()
+            )
+    return files
+
+
+def _prepare_bootstrap_configuration(layer_directory: Path) -> Path:
+    """Materialize or verify the immutable local-backend bootstrap working configuration."""
+
+    configuration_root = layer_directory / "configuration"
+    bootstrap_root = configuration_root / "app-platform-bootstrap"
+    expected = _bootstrap_configuration_files()
+    if configuration_root.exists():
+        try:
+            entries = tuple(configuration_root.rglob("*"))
+            if any(path.is_symlink() for path in entries):
+                raise TerraformOperatorError(
+                    "bootstrap working configuration contains a symbolic link"
+                )
+            actual_files = {
+                path.relative_to(configuration_root) for path in entries if path.is_file()
+            }
+        except OSError as error:
+            raise TerraformOperatorError(
+                "bootstrap working configuration could not be inspected"
+            ) from error
+        if actual_files != set(expected):
+            raise TerraformOperatorError(
+                "bootstrap working configuration file set does not match repository source"
+            )
+        for relative_path, expected_content in expected.items():
+            candidate = configuration_root / relative_path
+            try:
+                if not candidate.is_file() or candidate.read_bytes() != expected_content:
+                    raise TerraformOperatorError(
+                        "bootstrap working configuration does not match repository source"
+                    )
+            except OSError as error:
+                raise TerraformOperatorError(
+                    "bootstrap working configuration could not be verified"
+                ) from error
+        return bootstrap_root
+
+    layer_directory.mkdir(parents=True, exist_ok=True)
+    temporary_root = Path(tempfile.mkdtemp(prefix=".bootstrap-configuration-", dir=layer_directory))
+    try:
+        for relative_path, content in expected.items():
+            destination = temporary_root / relative_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
+        os.replace(temporary_root, configuration_root)
+    except (OSError, shutil.Error) as error:
+        shutil.rmtree(temporary_root, ignore_errors=True)
+        raise TerraformOperatorError(
+            "bootstrap working configuration could not be created"
+        ) from error
+    return bootstrap_root
+
+
+def _init_arguments(layer: TerraformLayer, project_id: str, layer_directory: Path) -> list[str]:
     if layer == "bootstrap":
-        return ["terraform", "init", "-backend=false", "-input=false", "-no-color"]
+        return [
+            "terraform",
+            "init",
+            "-reconfigure",
+            "-input=false",
+            "-no-color",
+            f"-backend-config=path={layer_directory / 'terraform.tfstate'}",
+        ]
     return [
         "terraform",
         "init",
@@ -241,12 +326,18 @@ def _migrate_bootstrap_state(
     runner: CommandRunner,
     layer_directory: Path,
     project_id: str,
-    environment: Mapping[str, str],
 ) -> None:
     """Push the newly created state-bucket state into its own remote backend exactly once."""
 
     local_state = layer_directory / "terraform.tfstate"
+    try:
+        local_state.chmod(0o600)
+    except OSError as error:
+        raise TerraformOperatorError("bootstrap Terraform state could not be protected") from error
     file_digest(local_state, "bootstrap Terraform state")
+    remote_environment = _terraform_environment(
+        layer_directory, data_directory_name=".terraform-remote-data"
+    )
     runner.run(
         [
             "terraform",
@@ -258,13 +349,13 @@ def _migrate_bootstrap_state(
             "-backend-config=prefix=bootstrap",
         ],
         cwd=ROOTS["bootstrap"],
-        environment=environment,
+        environment=remote_environment,
         timeout_seconds=180,
     )
     runner.run(
         ["terraform", "state", "push", str(local_state)],
         cwd=ROOTS["bootstrap"],
-        environment=environment,
+        environment=remote_environment,
         timeout_seconds=180,
     )
 
@@ -286,10 +377,13 @@ def create_layer_plan(
     rendered_path = layer_directory / "plan.json"
     if plan_path.exists() or rendered_path.exists():
         raise TerraformOperatorError("Terraform plan assets already exist")
+    root = (
+        _prepare_bootstrap_configuration(layer_directory) if layer == "bootstrap" else ROOTS[layer]
+    )
     environment = _terraform_environment(layer_directory)
     runner.run(
-        _init_arguments(layer, intent.project_id),
-        cwd=ROOTS[layer],
+        _init_arguments(layer, intent.project_id, layer_directory),
+        cwd=root,
         environment=environment,
         timeout_seconds=180,
     )
@@ -302,16 +396,14 @@ def create_layer_plan(
         f"-out={plan_path}",
         f"-var-file={variables_path}",
     ]
-    if layer == "bootstrap":
-        arguments.append(f"-state={layer_directory / 'terraform.tfstate'}")
-    runner.run(arguments, cwd=ROOTS[layer], environment=environment, timeout_seconds=900)
+    runner.run(arguments, cwd=root, environment=environment, timeout_seconds=900)
     try:
         plan_path.chmod(0o600)
     except OSError as error:
         raise TerraformOperatorError("saved Terraform plan could not be protected") from error
     rendered = runner.run(
         ["terraform", "show", "-json", str(plan_path)],
-        cwd=ROOTS[layer],
+        cwd=root,
         environment=environment,
         timeout_seconds=180,
     )
@@ -327,7 +419,7 @@ def create_layer_plan(
     _private_write(rendered_path, json.dumps(plan_document, indent=2, sort_keys=True))
     version_output = runner.run(
         ["terraform", "version", "-json"],
-        cwd=ROOTS[layer],
+        cwd=root,
         environment=environment,
         timeout_seconds=30,
     )
@@ -373,6 +465,11 @@ def apply_layer_plan(
     if plan_record.saved_plan_digest != file_digest(plan_path, "saved Terraform plan"):
         raise TerraformOperatorError("saved Terraform plan no longer matches its review")
     environment = _terraform_environment(deployment_directory / "terraform" / layer)
+    root = (
+        _prepare_bootstrap_configuration(deployment_directory / "terraform" / layer)
+        if layer == "bootstrap"
+        else ROOTS[layer]
+    )
     runner.run(
         [
             "terraform",
@@ -382,7 +479,7 @@ def apply_layer_plan(
             "-no-color",
             str(plan_path),
         ],
-        cwd=ROOTS[layer],
+        cwd=root,
         environment=environment,
         timeout_seconds=1800,
     )
@@ -391,7 +488,6 @@ def apply_layer_plan(
             runner=runner,
             layer_directory=deployment_directory / "terraform" / layer,
             project_id=intent.project_id,
-            environment=environment,
         )
     record = TerraformApplyRecord(
         deployment_id=intent.deployment_id,
@@ -416,7 +512,12 @@ def record_layer_output(
 
     intent = store.load_intent(deployment_directory)
     layer_directory = deployment_directory / "terraform" / layer
-    environment = _terraform_environment(layer_directory)
+    environment = _terraform_environment(
+        layer_directory,
+        data_directory_name=(
+            ".terraform-remote-data" if layer == "bootstrap" else ".terraform-data"
+        ),
+    )
     arguments = ["terraform", "output", "-json"]
     rendered = runner.run(
         arguments,
