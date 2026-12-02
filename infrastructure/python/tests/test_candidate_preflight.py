@@ -17,6 +17,7 @@ from finance_assistant_infrastructure.gcp_project import (
     BOOTSTRAP_SERVICES,
     CommandResult,
     ProjectOperationError,
+    cloud_run_service_agent_email,
 )
 
 PROJECT_ID = "finance-assistant-staging"
@@ -130,6 +131,35 @@ class FakeGcloudRunner:
             return CommandResult(
                 0,
                 json.dumps([{"name": service} for service in sorted(BOOTSTRAP_SERVICES)]),
+                "",
+            )
+        if command[:3] == ("iam", "service-accounts", "describe"):
+            email = cloud_run_service_agent_email(self.project_number)
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "disabled": False,
+                        "email": email,
+                        "name": f"projects/-/serviceAccounts/{email}",
+                    }
+                ),
+                "",
+            )
+        if command[:2] == ("projects", "get-iam-policy"):
+            email = cloud_run_service_agent_email(self.project_number)
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "bindings": [
+                            {
+                                "role": "roles/run.serviceAgent",
+                                "members": [f"serviceAccount:{email}"],
+                            }
+                        ]
+                    }
+                ),
                 "",
             )
         raise AssertionError(f"unexpected command: {command}")

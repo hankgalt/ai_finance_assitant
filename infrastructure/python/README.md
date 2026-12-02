@@ -15,6 +15,14 @@ Application-owned Platform Integration Bundle validation and Application Handoff
 construction remain under `backend/src/ai_finance_assistant/platform_integration/`. The two
 packages exchange only bounded, versioned, non-secret documents under `contracts/deployment/`.
 
+Before App Platform connection, `make enable-platform-connect` uses this package's project
+lifecycle to inspect and, after separate approval, repair only Finance-owned prerequisites. The
+required services include Resource Manager, Compute, IAM, Cloud Run, and Service Usage. The repair
+materializes the exact project-number-derived Google-managed Cloud Run service identity when
+absent, additively ensures its normal `roles/run.serviceAgent` project role, and requires fresh
+readback. App Platform remains responsible for Shared VPC association and host/subnet grants; this
+package never performs those platform mutations.
+
 `.env/.gcp.env` remains the only local source for the operator-selected GCP project, bootstrap
 scope, billing account, and bounded monthly-budget selection. `.env/.finance.env` now accepts only
 allow-listed non-secret diagnostic/observability
@@ -66,7 +74,9 @@ consume that saved plan without replanning.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
-runtime profile, generated values, Platform input, and migration readback without provider access.
+runtime profile, generated values, Platform input, and migration readback after the shared
+read-only `platform-connect-check` passes. Deterministic document validation itself makes no
+provider mutation.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
 IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
 pass together. It refuses overwrite and reflects no provider values to the terminal. Neither

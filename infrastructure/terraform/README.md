@@ -27,13 +27,15 @@ cp .env/.gcp.env.example .env/.gcp.env
 make gcp-project-bootstrap-check
 make gcp-project-bootstrap
 # Add the provider-assigned project number returned above to .env/.gcp.env.
+make enable-platform-connect
 make gcp-project-check
 ```
 
 `gcp-project-bootstrap` is idempotent and requires interactive confirmation before a mutation. It
-creates or repairs only the exact project, parent, billing link, and the Resource Manager, Service
-Usage, and Cloud Storage APIs needed for Terraform bootstrap. It creates no state bucket, registry,
-identity, workload, database, network connection, App Platform route, or registration. Existing
+creates or repairs only the exact project, parent, billing link, the Resource Manager, Compute,
+IAM, Cloud Run, Service Usage, and Cloud Storage APIs, and the Finance-owned Cloud Run service-agent
+posture required before App Platform can connect the project. It creates no state bucket, registry,
+workload, database, network connection, App Platform route, or registration. Existing
 projects under another parent, number mismatches, inactive lifecycle, and incomplete post-mutation
 readback fail closed. Google may intentionally report that a globally unique project ID is either
 inaccessible or unused. Only that exact provider response enters a confirmation-labelled
@@ -41,6 +43,18 @@ create-only path: project creation must succeed before billing or API mutation, 
 existing ID, missing create permission, or global collision stops safely. Other ambiguous read
 failures remain closed. `gcp-project-check` is read-only and additionally requires the
 operator-supplied project number.
+
+`enable-platform-connect` is the focused idempotent repair path for an already created project. It
+first requires approval to read the active gcloud account and exact project. If any prerequisite is
+missing, it lists only the missing API, Cloud Run service identity, or normal
+`roles/run.serviceAgent` binding and asks for separate installation approval. Approval enables only
+the missing `cloudresourcemanager.googleapis.com`, `compute.googleapis.com`,
+`iam.googleapis.com`, `run.googleapis.com`, and `serviceusage.googleapis.com` services,
+materializes only the project-number-derived Google-managed Cloud Run service agent when absent,
+and additively ensures its normal unconditional role inside the Finance project. It performs fresh
+readback and creates no Shared VPC association or App Platform resource. `platform-connect-check`
+is the non-mutating alias used by later live operator targets; a disabled identity fails closed for
+manual recovery rather than being silently re-enabled.
 
 Mutation failures never reflect raw provider output. Known project-ID collisions,
 project-creation authorization failures, and billing-link quota exhaustion are translated into
@@ -56,21 +70,22 @@ not create a second project.
 
 `gcp-project-bootstrap-check` is the non-mutating readiness gate consumed by the actual bootstrap.
 It validates the same local configuration, active `gcloud` account, exact parent, billing account,
-and any readable existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
+required services, Cloud Run service identity and normal service-agent role, and any readable
+existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
 inaccessible-or-unused ID it can prove that the surrounding inputs are ready, but it cannot prove
 global ID availability or `resourcemanager.projects.create` permission without attempting the
 confirmed create. The actual bootstrap repeats this same readiness path immediately before asking
 for approval.
 
-Both helper commands first show the locally selected project and parent, confirm that a billing
-account was configured while redacting its details, and require approval before invoking any
-`gcloud` read. That first prompt authorizes only read-only inspection of the active CLI identity and
-exact selected resources. If bootstrap would create or repair anything, it then shows the resolved
-active account, parent name/state, a constant marker that the selected billing account passed
-provider validation, and the action in a separate mutation prompt. Readiness and final JSON output
-similarly expose only a billing-validation boolean, never the billing identifier, display name, or
-provider state. Declining either prompt exits before the corresponding provider access; a complete
-no-op rerun has no mutation prompt.
+The bootstrap-readiness, bootstrap, and platform-connect repair commands first show the locally
+selected project and parent, confirm that a billing account was configured while redacting its
+details, and require approval before invoking any `gcloud` read. That first prompt authorizes only
+read-only inspection of the active CLI identity and exact selected resources. If bootstrap or
+platform-connect preparation would create or repair anything, the command then shows the resolved
+scope and action in a separate mutation prompt. Readiness and final JSON output expose only a
+billing-validation boolean, never the billing identifier, display name, or provider state.
+Declining either applicable prompt exits before the corresponding provider access; a complete
+platform-connect rerun has no mutation prompt.
 
 The four creation choices above are explicit operator inputs: project ID, project display name,
 billing-account ID, and exactly one organization/folder ID. No organization display-name variable
@@ -82,7 +97,7 @@ output. This is confirmation-only discovery: the helper never chooses from the a
 organizations, folders, or billing accounts and never substitutes the active `gcloud` project.
 Unreadable, mismatched, inactive, or closed selections fail before confirmation or mutation.
 
-Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
+All project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
 only the seven documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
 rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
 precedence over the corresponding file entry, including an explicitly empty value used to clear
@@ -209,6 +224,13 @@ integration records, validate the exact transaction rather than restating those 
 ```bash
 make app-platform-attachment-input-check DEPLOYMENT_ID=<exact-deployment-id>
 ```
+
+Live transaction entry points first run `platform-connect-check`, which performs exact read-only
+Finance project/API/Cloud Run service-agent readback. Their capability-specific validation remains
+credential-free after that shared prerequisite gate. Deterministic compatibility targets such as
+`app-platform-infrastructure-check`, `app-platform-foundation-check`, and
+`app-platform-attachments-check` deliberately do not call a live provider and remain suitable for
+CI.
 
 The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
 separate immutable validated-plan record binds both digests, exact intent/input digests, versions,

@@ -65,6 +65,14 @@ link, and minimum bootstrap APIs. It does not authorize Terraform state, Applica
 connectivity, workload, App Platform, registration, or route mutation. The provider-assigned
 project number must pass `make gcp-project-check` before any later infrastructure action.
 
+Slice 4 additionally authorizes Finance-owned repair of the prerequisites that must exist before
+App Platform can connect that project: enabling the Resource Manager, Compute, IAM, Cloud Run, and
+Service Usage APIs; materializing the exact project-number-derived Google-managed Cloud Run service
+identity when absent; and additively ensuring its normal `roles/run.serviceAgent` binding in the
+Finance project. `make enable-platform-connect` must obtain separate read-only inspection and
+missing-asset installation approvals and close with exact readback. It cannot create Terraform
+state, a workload, Shared VPC association, platform host/subnet grants, route, or registration.
+
 Before Candidate Source Qualification or any external operation other than that bounded project
 bootstrap:
 
@@ -627,6 +635,11 @@ The current continuation extends that checkpoint without claiming a live Candida
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
   and platform environment variable on each target; Finance plan policy and all-or-none readback
   enforce that posture before handoff;
+- the Finance project lifecycle now includes Compute, IAM, and Cloud Run in its prerequisite set;
+  `enable-platform-connect` separately confirms and repairs missing APIs, materializes the exact
+  Cloud Run service identity, additively ensures its normal application-project role, and closes
+  with fresh readback before App Platform connection. Later live transaction commands consume the
+  same strict validation while credential-free compatibility gates remain provider-independent;
 - `make app-platform-candidate` now owns the repeatable ten-stage transaction: exact-source
   preflight, Platform connection/bundle, immutable intent, manual exact-revision image workflow,
   three foundation layers, fresh Qdrant release and schema migration, attachment plan/apply,
@@ -668,6 +681,19 @@ Least-data security remediation verification on 2026-12-01:
 | `make app-platform-infrastructure-check` | passed after the sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 97 infrastructure-package tests, validated all six M12 roots, accepted both credential-free plans, and passed 83 scoped backend tests |
 | `make verify` | passed; backend formatting/lint/type checks and 554 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build passed, and infrastructure formatting/lint/type checks and 97 tests passed; Vite retained its non-failing third-party directive warning |
 | `git diff --check` | passed |
+
+Platform-connect prerequisite remediation verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| `make infrastructure-python-check` | passed; formatting, lint, type checking, and 104 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | passed; all six M12 Terraform roots validated, the 56-resource foundation and seven-resource attachment plans retained every assertion, and 83 scoped backend tests passed |
+| `make gcp-project-check` | expected fail-closed result against the currently selected Finance project: prerequisite services remain incomplete and the operator is directed to `make enable-platform-connect`; no cloud mutation occurred |
+| `git diff --check` | passed |
+
+This verification proves the prerequisite detection and credential-free compatibility gates. It
+does not claim that the operator approved prerequisite installation, that the Finance project was
+mutated, or that `platform-connect-project` subsequently succeeded.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

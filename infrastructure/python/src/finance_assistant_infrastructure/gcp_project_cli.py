@@ -12,6 +12,7 @@ from pathlib import Path
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
+    PlatformConnectPreview,
     ProjectBootstrapPreview,
     ProjectBootstrapReadiness,
     ProjectConfiguration,
@@ -87,11 +88,40 @@ def _confirm(preview: ProjectBootstrapPreview) -> bool:
     )
     print("Billing account: [redacted and provider-validated]", file=sys.stderr)
     print(
-        "This creates or repairs only the project, billing link, and minimum bootstrap APIs. "
-        "It creates no Terraform state, workload, network connection, route, or registration.",
+        "This creates or repairs only the project, billing link, minimum bootstrap APIs, and "
+        "Finance-owned App Platform connection prerequisites. It creates no Terraform state, "
+        "workload, network connection, route, or registration.",
         file=sys.stderr,
     )
+    if preview.missing_platform_connect_assets:
+        print("Missing App Platform connection prerequisites:", file=sys.stderr)
+        for asset in preview.missing_platform_connect_assets:
+            print(f"- {asset}", file=sys.stderr)
     return _accept(f"Proceed with project {preview.action.lower()}? [y/N] ")
+
+
+def _confirm_platform_connect(preview: PlatformConnectPreview) -> bool:
+    """Display the exact missing Finance assets and request bounded repair approval.
+
+    The immutable preview contains only the active account, exact project identity, and canonical
+    non-secret missing-asset labels. Approval authorizes Finance-owned API enablement, Cloud Run
+    service-identity materialization, and its normal project role only. The function performs no
+    provider access or mutation itself, and denial leaves every cloud resource unchanged.
+    """
+
+    print("FINANCE PLATFORM-CONNECT PREREQUISITES", file=sys.stderr)
+    print(f"Authenticated account: {preview.authenticated_account}", file=sys.stderr)
+    print(f"Project: {preview.project_id} ({preview.project_number})", file=sys.stderr)
+    print("Missing required cloud assets:", file=sys.stderr)
+    for asset in preview.missing_assets:
+        print(f"- {asset}", file=sys.stderr)
+    print(
+        "This repair may enable only the named APIs, materialize the project-derived Google "
+        "Cloud Run service identity, and add its normal roles/run.serviceAgent binding inside "
+        "the Finance project. It cannot connect Shared VPC or mutate App Platform.",
+        file=sys.stderr,
+    )
+    return _accept("Install the missing platform-connect prerequisites? [y/N] ")
 
 
 def _readiness_document(readiness: ProjectBootstrapReadiness) -> dict[str, object]:
@@ -116,6 +146,7 @@ def _readiness_document(readiness: ProjectBootstrapReadiness) -> dict[str, objec
         "parent_state": preview.parent_state,
         "project_existence_unconfirmed": preview.project_existence_unconfirmed,
         "selected_billing_account_validated": True,
+        "missing_platform_connect_assets": list(preview.missing_platform_connect_assets),
     }
     if readiness.readback is not None:
         document["project_number"] = readiness.readback.project_number
@@ -140,13 +171,23 @@ def _lifecycle_document(result: ProjectLifecycleResult) -> dict[str, object]:
         "parent": readback.parent,
         "billing_account_validated": True,
         "enabled_services": sorted(readback.enabled_services),
+        "cloud_run_service_identity": (
+            "ready"
+            if readback.cloud_run_service_agent_email is not None
+            and readback.cloud_run_service_agent_disabled is False
+            else "unavailable"
+        ),
+        "cloud_run_service_agent_role": (
+            "ready" if readback.cloud_run_service_agent_role_granted else "missing"
+        ),
     }
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run one explicit project operation and emit bounded operator output.
 
-    ``arguments`` selects ``bootstrap-check``, ``bootstrap``, or ``check`` and may select a local
+    ``arguments`` selects ``bootstrap-check``, ``bootstrap``, ``enable-platform-connect``, or
+    ``check`` and may select a local
     allow-listed environment file; ``None`` uses process arguments. The command loads and validates
     configuration, requires readback approval before bootstrap inspection, requires a separate
     resolved-scope approval before mutation, then delegates all gcloud access to
@@ -158,7 +199,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("bootstrap", "bootstrap-check", "check"))
+    parser.add_argument(
+        "operation",
+        choices=("bootstrap", "bootstrap-check", "check", "enable-platform-connect"),
+    )
     parser.add_argument(
         "--environment-file",
         type=Path,
@@ -170,12 +214,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         project_environment = load_project_environment(os.environ, selected.environment_file)
         configuration = ProjectConfiguration.from_environment(
             project_environment,
-            require_number=selected.operation == "check",
+            require_number=selected.operation in {"check", "enable-platform-connect"},
             require_name=selected.operation in {"bootstrap", "bootstrap-check"},
         )
-        if selected.operation in {"bootstrap", "bootstrap-check"} and not (
-            _confirm_provider_readback(configuration)
-        ):
+        if selected.operation in {
+            "bootstrap",
+            "bootstrap-check",
+            "enable-platform-connect",
+        } and not (_confirm_provider_readback(configuration)):
             raise ProjectOperationError("gcloud readiness inspection was not approved")
         lifecycle = GcpProjectLifecycle(GcloudCommandRunner())
         if selected.operation == "bootstrap-check":
@@ -184,6 +230,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
             return 0
         if selected.operation == "bootstrap":
             result = lifecycle.bootstrap(configuration, confirm=_confirm)
+        elif selected.operation == "enable-platform-connect":
+            result = lifecycle.enable_platform_connect(
+                configuration,
+                confirm=_confirm_platform_connect,
+            )
         else:
             result = lifecycle.check(configuration)
     except (ProjectConfigurationError, ProjectOperationError) as error:

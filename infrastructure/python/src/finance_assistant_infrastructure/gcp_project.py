@@ -33,17 +33,29 @@ PROJECT_ENVIRONMENT_KEYS = frozenset(
     }
 )
 
-BOOTSTRAP_SERVICES = frozenset(
+PLATFORM_CONNECT_SERVICES = frozenset(
     {
         "cloudresourcemanager.googleapis.com",
+        "compute.googleapis.com",
+        "iam.googleapis.com",
+        "run.googleapis.com",
         "serviceusage.googleapis.com",
+    }
+)
+
+BOOTSTRAP_SERVICES = frozenset(
+    {
+        *PLATFORM_CONNECT_SERVICES,
         "storage.googleapis.com",
     }
 )
 
+CLOUD_RUN_SERVICE = "run.googleapis.com"
+CLOUD_RUN_SERVICE_AGENT_ROLE = "roles/run.serviceAgent"
+
 ProjectParentKind: TypeAlias = Literal["folders", "organizations"]
 ProjectBootstrapAction: TypeAlias = Literal["Create", "Repair", "No change"]
-ProjectLifecycleOutcome: TypeAlias = Literal["verified", "unchanged", "bootstrapped"]
+ProjectLifecycleOutcome: TypeAlias = Literal["verified", "unchanged", "bootstrapped", "prepared"]
 ProjectReadinessOutcome: TypeAlias = Literal["ready"]
 
 
@@ -270,6 +282,9 @@ class ProjectReadback:
     billing_account: str | None
     billing_enabled: bool
     enabled_services: frozenset[str]
+    cloud_run_service_agent_email: str | None
+    cloud_run_service_agent_disabled: bool | None
+    cloud_run_service_agent_role_granted: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +310,17 @@ class ProjectBootstrapPreview:
     billing_account_display_name: str
     billing_account_open: bool
     project_existence_unconfirmed: bool = False
+    missing_platform_connect_assets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformConnectPreview:
+    """Exact Finance-owned prerequisites proposed for one approved repair."""
+
+    authenticated_account: str
+    project_id: str
+    project_number: str
+    missing_assets: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +408,24 @@ def _provider_failure_message(operation: str, result: CommandResult) -> str:
             "project creation failed: the effective gcloud identity is not authorized to create "
             "a project under the selected parent"
         )
+    if operation == "platform-connect service enablement" and "PERMISSION_DENIED" in normalized:
+        return (
+            "platform-connect service enablement failed: the active gcloud identity cannot "
+            "enable required APIs in FA_GCP_PROJECT_ID"
+        )
+    if (
+        operation == "Cloud Run service identity materialization"
+        and "PERMISSION_DENIED" in normalized
+    ):
+        return (
+            "Cloud Run service identity materialization failed: the active gcloud identity "
+            "cannot create the run.googleapis.com service identity in FA_GCP_PROJECT_ID"
+        )
+    if operation == "Cloud Run service-agent role grant" and "PERMISSION_DENIED" in normalized:
+        return (
+            "Cloud Run service-agent role grant failed: the active gcloud identity cannot update "
+            "the IAM policy for FA_GCP_PROJECT_ID"
+        )
 
     return f"{operation} failed"
 
@@ -426,6 +470,19 @@ def _service_name(value: object) -> str | None:
         if candidate.endswith(".googleapis.com"):
             return candidate
     return None
+
+
+def cloud_run_service_agent_email(project_number: str) -> str:
+    """Return the exact Google-managed Cloud Run service-agent email.
+
+    ``project_number`` must already be provider-read and validated. The pure helper derives only
+    the documented project-scoped identity and performs no provider access, IAM mutation, or
+    identity creation.
+    """
+
+    if PROJECT_NUMBER_PATTERN.fullmatch(project_number) is None:
+        raise ProjectOperationError("Cloud Run service-agent project number is invalid")
+    return f"service-{project_number}@serverless-robot-prod.iam.gserviceaccount.com"
 
 
 class GcpProjectLifecycle:
@@ -577,6 +634,69 @@ class GcpProjectLifecycle:
             raise ProjectOperationError("selected billing account is not open")
         return display_name.strip(), is_open
 
+    def _read_cloud_run_service_agent(
+        self,
+        project_id: str,
+        project_number: str,
+        enabled_services: frozenset[str],
+    ) -> tuple[str | None, bool | None, bool]:
+        """Read the exact Cloud Run service identity and its normal project role.
+
+        Identity and IAM reads occur only after the Cloud Run and IAM APIs are confirmed enabled.
+        A provider-confirmed missing identity returns an absent posture so an approved Finance
+        lifecycle can materialize it. Other provider, shape, disabled-identity, or policy failures
+        remain explicit closed readback failures. Raw IAM policy and provider output never leave
+        this adapter, and the method performs no mutation.
+        """
+
+        if not {"iam.googleapis.com", CLOUD_RUN_SERVICE}.issubset(enabled_services):
+            return None, None, False
+        expected_email = cloud_run_service_agent_email(project_number)
+        identity_result = self._runner.run(
+            [
+                "iam",
+                "service-accounts",
+                "describe",
+                expected_email,
+                f"--project={project_id}",
+                "--format=json",
+            ]
+        )
+        if identity_result.returncode != 0:
+            normalized = identity_result.stderr.upper()
+            if "NOT_FOUND" in normalized or "UNKNOWN SERVICE ACCOUNT" in normalized:
+                return None, None, False
+            raise ProjectOperationError("Cloud Run service identity readback failed")
+        identity = _json_object(identity_result, "Cloud Run service identity readback")
+        email = identity.get("email")
+        name = identity.get("name")
+        disabled = identity.get("disabled", False)
+        if (
+            email != expected_email
+            or not isinstance(name, str)
+            or not name.endswith(f"/serviceAccounts/{expected_email}")
+            or not isinstance(disabled, bool)
+        ):
+            raise ProjectOperationError("Cloud Run service identity readback mismatch")
+
+        policy = _json_object(
+            self._runner.run(["projects", "get-iam-policy", project_id, "--format=json"]),
+            "Finance project IAM readback",
+        )
+        bindings = policy.get("bindings")
+        if not isinstance(bindings, list):
+            raise ProjectOperationError("Finance project IAM readback is incomplete")
+        member = f"serviceAccount:{expected_email}"
+        role_granted = any(
+            isinstance(binding, dict)
+            and binding.get("role") == CLOUD_RUN_SERVICE_AGENT_ROLE
+            and isinstance(binding.get("members"), list)
+            and member in binding["members"]
+            and "condition" not in binding
+            for binding in bindings
+        )
+        return expected_email, disabled, role_granted
+
     def read(self, project_id: str) -> ProjectReadback | None:
         """Read exact project identity, billing linkage, and enabled-service posture.
 
@@ -629,6 +749,11 @@ class GcpProjectLifecycle:
         services = frozenset(
             service for item in services_document if (service := _service_name(item)) is not None
         )
+        (
+            cloud_run_service_agent,
+            cloud_run_service_agent_disabled,
+            cloud_run_service_agent_role_granted,
+        ) = self._read_cloud_run_service_agent(project_id, project_number, services)
         return ProjectReadback(
             project_id,
             project_number,
@@ -637,7 +762,34 @@ class GcpProjectLifecycle:
             billing_account,
             billing_enabled,
             services,
+            cloud_run_service_agent,
+            cloud_run_service_agent_disabled,
+            cloud_run_service_agent_role_granted,
         )
+
+    @staticmethod
+    def _missing_platform_connect_assets(
+        readback: ProjectReadback | None,
+    ) -> tuple[str, ...]:
+        """Return canonical Finance-owned prerequisites still absent from readback.
+
+        The result is safe for an operator prompt and contains only fixed service/resource labels.
+        It never includes provider payloads, authenticated identities, project policy members, or
+        credentials. A missing project reports the complete prerequisite set because project
+        bootstrap must create that posture before App Platform connection.
+        """
+
+        enabled_services = readback.enabled_services if readback is not None else frozenset()
+        missing = [
+            f"service:{service}" for service in sorted(PLATFORM_CONNECT_SERVICES - enabled_services)
+        ]
+        if readback is None or readback.cloud_run_service_agent_email is None:
+            missing.append("identity:cloud-run-service-agent")
+        elif readback.cloud_run_service_agent_disabled is True:
+            missing.append("identity:cloud-run-service-agent-disabled")
+        if readback is None or not readback.cloud_run_service_agent_role_granted:
+            missing.append(f"role:{CLOUD_RUN_SERVICE_AGENT_ROLE}")
+        return tuple(missing)
 
     @staticmethod
     def _validate_identity(
@@ -669,7 +821,21 @@ class GcpProjectLifecycle:
         if not readback.billing_enabled or readback.billing_account != expected_billing:
             raise ProjectOperationError("project billing readback mismatch")
         if require_services and not BOOTSTRAP_SERVICES.issubset(readback.enabled_services):
-            raise ProjectOperationError("project bootstrap services are incomplete")
+            raise ProjectOperationError(
+                "project prerequisite services are incomplete; run make enable-platform-connect"
+            )
+        if require_services and readback.cloud_run_service_agent_email != (
+            cloud_run_service_agent_email(readback.project_number)
+        ):
+            raise ProjectOperationError(
+                "Cloud Run service identity is unavailable; run make enable-platform-connect"
+            )
+        if require_services and readback.cloud_run_service_agent_disabled is not False:
+            raise ProjectOperationError("Cloud Run service identity is disabled")
+        if require_services and not readback.cloud_run_service_agent_role_granted:
+            raise ProjectOperationError(
+                "Cloud Run service-agent role is missing; run make enable-platform-connect"
+            )
 
     def check(self, configuration: ProjectConfiguration) -> ProjectLifecycleResult:
         """Verify the complete selected project posture for a later infrastructure operation.
@@ -686,6 +852,125 @@ class GcpProjectLifecycle:
             raise ProjectOperationError("Finance GCP project does not exist")
         self._validate_identity(configuration, readback, require_services=True)
         return ProjectLifecycleResult("verified", readback)
+
+    def _repair_platform_connect_prerequisites(
+        self,
+        readback: ProjectReadback,
+    ) -> None:
+        """Materialize and authorize the exact project-derived Cloud Run service agent.
+
+        The caller must have enabled every ``PLATFORM_CONNECT_SERVICES`` entry and obtained fresh
+        project readback. A missing Google-managed identity is created through Service Usage and
+        validated against the provider-assigned project number. The normal Cloud Run service-agent
+        role is added only to that exact identity through an unconditional additive project
+        binding. A disabled identity, provider failure, or response mismatch fails closed. The
+        method does not create workloads, connect Shared VPC, or mutate App Platform.
+        """
+
+        if not PLATFORM_CONNECT_SERVICES.issubset(readback.enabled_services):
+            raise ProjectOperationError("platform-connect services are incomplete")
+        if readback.cloud_run_service_agent_disabled is True:
+            raise ProjectOperationError(
+                "Cloud Run service identity is disabled; restore the Google-managed identity "
+                "before platform connection"
+            )
+        expected_email = cloud_run_service_agent_email(readback.project_number)
+        if readback.cloud_run_service_agent_email is None:
+            identity_result = self._run(
+                [
+                    "beta",
+                    "services",
+                    "identity",
+                    "create",
+                    f"--service={CLOUD_RUN_SERVICE}",
+                    f"--project={readback.project_id}",
+                    "--format=json",
+                ],
+                "Cloud Run service identity materialization",
+            )
+            identity = _json_object(
+                identity_result,
+                "Cloud Run service identity materialization",
+            )
+            if identity.get("email") != expected_email:
+                raise ProjectOperationError(
+                    "Cloud Run service identity materialization returned an unexpected identity"
+                )
+        if not readback.cloud_run_service_agent_role_granted:
+            self._run(
+                [
+                    "projects",
+                    "add-iam-policy-binding",
+                    readback.project_id,
+                    f"--member=serviceAccount:{expected_email}",
+                    f"--role={CLOUD_RUN_SERVICE_AGENT_ROLE}",
+                    "--condition=None",
+                ],
+                "Cloud Run service-agent role grant",
+            )
+
+    def enable_platform_connect(
+        self,
+        configuration: ProjectConfiguration,
+        *,
+        confirm: Callable[[PlatformConnectPreview], bool],
+    ) -> ProjectLifecycleResult:
+        """Repair Finance-owned prerequisites required before App Platform connection.
+
+        Exact project, number, parent, billing, lifecycle, enabled services, Cloud Run identity,
+        and normal service-agent role are read before any mutation. Complete posture returns
+        ``unchanged`` without approval. Otherwise the active gcloud account and canonical missing
+        asset labels are supplied to ``confirm``; denial leaves cloud state unchanged. Approval
+        permits only missing API enablement, exact Cloud Run service-identity materialization, and
+        an additive ``roles/run.serviceAgent`` binding inside the Finance project. Fresh readback
+        must close every prerequisite before ``prepared`` is returned. No Terraform state,
+        workload, Shared VPC connection, App Platform state, route, or registration is created.
+        """
+
+        before = self.read(configuration.project_id)
+        if before is None:
+            raise ProjectOperationError("Finance GCP project does not exist")
+        self._validate_identity(configuration, before, require_services=False)
+        if before.cloud_run_service_agent_disabled is True:
+            raise ProjectOperationError(
+                "Cloud Run service identity is disabled; restore the Google-managed identity "
+                "before platform connection"
+            )
+        missing_assets = self._missing_platform_connect_assets(before)
+        if not missing_assets:
+            return ProjectLifecycleResult("unchanged", before)
+        active_account = self._read_authenticated_account()
+        preview = PlatformConnectPreview(
+            authenticated_account=active_account,
+            project_id=before.project_id,
+            project_number=before.project_number,
+            missing_assets=missing_assets,
+        )
+        if not confirm(preview):
+            raise ProjectOperationError("platform-connect prerequisite repair was not approved")
+
+        missing_services = PLATFORM_CONNECT_SERVICES - before.enabled_services
+        if missing_services:
+            self._run(
+                [
+                    "services",
+                    "enable",
+                    *sorted(missing_services),
+                    f"--project={before.project_id}",
+                ],
+                "platform-connect service enablement",
+            )
+        enabled = self.read(configuration.project_id)
+        if enabled is None:
+            raise ProjectOperationError("project disappeared during prerequisite repair")
+        self._repair_platform_connect_prerequisites(enabled)
+        after = self.read(configuration.project_id)
+        if after is None:
+            raise ProjectOperationError("project disappeared after prerequisite repair")
+        self._validate_identity(configuration, after, require_services=False)
+        if self._missing_platform_connect_assets(after):
+            raise ProjectOperationError("platform-connect prerequisite readback is incomplete")
+        return ProjectLifecycleResult("prepared", after)
 
     def bootstrap_check(self, configuration: ProjectConfiguration) -> ProjectBootstrapReadiness:
         """Resolve and validate every bootstrap prerequisite without mutation.
@@ -722,6 +1007,7 @@ class GcpProjectLifecycle:
                 before.billing_enabled
                 and before.billing_account == expected_billing
                 and BOOTSTRAP_SERVICES.issubset(before.enabled_services)
+                and not self._missing_platform_connect_assets(before)
             )
 
         if configuration.project_name is None:
@@ -746,6 +1032,7 @@ class GcpProjectLifecycle:
             billing_account_display_name=billing_display_name,
             billing_account_open=billing_open,
             project_existence_unconfirmed=project_existence_unconfirmed,
+            missing_platform_connect_assets=self._missing_platform_connect_assets(before),
         )
         return ProjectBootstrapReadiness("ready", preview, before, complete)
 
@@ -817,8 +1104,12 @@ class GcpProjectLifecycle:
                 "bootstrap service enablement",
             )
 
+        enabled = self.read(configuration.project_id)
+        if enabled is None:
+            raise ProjectOperationError("project disappeared after bootstrap")
+        self._repair_platform_connect_prerequisites(enabled)
         after = self.read(configuration.project_id)
         if after is None:
-            raise ProjectOperationError("project disappeared after bootstrap")
+            raise ProjectOperationError("project disappeared after prerequisite repair")
         self._validate_identity(configuration, after, require_services=True)
         return ProjectLifecycleResult("bootstrapped", after)

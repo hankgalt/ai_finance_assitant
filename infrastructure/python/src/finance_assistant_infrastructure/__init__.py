@@ -9,6 +9,7 @@ from finance_assistant_infrastructure.detachment import (
 )
 from finance_assistant_infrastructure.gcp_project import (
     GcpProjectLifecycle,
+    PlatformConnectPreview,
     ProjectConfiguration,
     ProjectConfigurationError,
     ProjectLifecycleResult,
@@ -21,6 +22,7 @@ __all__ = [
     "DetachmentEvidence",
     "DetachmentRefusal",
     "GcpProjectLifecycle",
+    "PlatformConnectPreview",
     "ProjectConfiguration",
     "ProjectConfigurationError",
     "ProjectLifecycleResult",

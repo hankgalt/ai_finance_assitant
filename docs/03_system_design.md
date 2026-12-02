@@ -735,6 +735,17 @@ never edits the base intent or enters either environment file. Neither file is e
 code or committed, and local developer credentials in `backend/.env` never enter cloud deployment
 tooling.
 
+Before App Platform connects the Finance project, the Finance-owned project lifecycle requires
+Resource Manager, Compute, IAM, Cloud Run, and Service Usage APIs; the exact project-number-derived
+Google-managed Cloud Run service identity; and that identity's normal additive
+`roles/run.serviceAgent` binding in the Finance project. `enable-platform-connect` performs one
+read-only inspection approval, displays only missing prerequisite labels, and obtains a separate
+repair approval before enabling missing APIs, materializing the missing identity, or ensuring the
+role. It then requires fresh exact readback. A disabled identity fails closed. App Platform does
+not repair this posture: it owns the later Shared VPC association and host-network/subnet grants.
+Every live Finance transaction entry point consumes the same strict project-prerequisite validator;
+credential-free compatibility and plan-policy targets remain provider-independent.
+
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
 `.operator-records/staging/{candidate|release}/<deployment-id>/`. Before any provider read, the
 operator approves inspection of the active `gcloud` identity and exact project; after Git/project

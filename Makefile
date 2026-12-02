@@ -22,6 +22,7 @@ DEPLOYMENT_ID ?=
 	historical-infrastructure-check app-platform-infrastructure-check infrastructure-check \
 	container-build \
 	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
+	platform-connect-check enable-platform-connect \
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-deployment-intent app-platform-bundle-import \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
@@ -266,6 +267,13 @@ gcp-project-bootstrap:
 gcp-project-check:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli check
 
+## Verify Finance-owned APIs and Cloud Run service-agent posture required by App Platform.
+platform-connect-check: gcp-project-check
+
+## Inspect and explicitly repair Finance-owned prerequisites for platform-connect-project.
+enable-platform-connect:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli enable-platform-connect
+
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
@@ -295,12 +303,14 @@ app-platform-bundle-import:
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_INPUT)" || (echo "INTEGRATION_INPUT is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.platform_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --bundle "$(INTEGRATION_BUNDLE)" --bundle-digest "$(INTEGRATION_BUNDLE_DIGEST)" --integration-input "$(INTEGRATION_INPUT)"
 
 ## Create one private record-derived Terraform variable file for bootstrap, delivery, or foundation.
 app-platform-layer-input:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Create and policy-review one exact saved Terraform layer plan.
@@ -319,22 +329,26 @@ app-platform-layer-apply:
 app-platform-layer-output:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Verify provenance and copy exact Candidate images into the Finance registry by digest.
 app-platform-image-publish:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Execute and bind the exact schema-v6 migration job for one immutable transaction.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Resolve exact foundation, knowledge, image, and migration values for attachments.
 app-platform-attachment-resolution:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(QDRANT_SECRET_VERSION)" || (echo "QDRANT_SECRET_VERSION is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.resolution_cli --deployment-id "$(DEPLOYMENT_ID)" --qdrant-secret-version "$(QDRANT_SECRET_VERSION)"
 
 ## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
@@ -345,19 +359,22 @@ app-platform-attachments-check:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_runtime_config.py tests/test_platform_identity.py
 
-## Validate one exact immutable deployment transaction without provider access.
+## Validate one exact immutable deployment transaction after read-only project validation.
 app-platform-attachment-input-check:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli check --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Create the private complete-set attachment variables for one immutable transaction.
 app-platform-attachment-input-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli input-create --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Read and validate both deployed Cloud Run targets without changing provider or Platform state.
 app-platform-attachments-readback:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.
