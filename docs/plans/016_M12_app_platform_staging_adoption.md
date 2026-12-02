@@ -7,14 +7,16 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is credential-free compatibility qualified on
-`feat/platform-application-attachments` and awaits integration. Its package seam, `web`/`api`
-definitions, migration gate, all-or-none provider readback, and readback-derived handoff path pass.
-No Terraform apply, Cloud Run attachment deployment, App Platform registration, DNS/OAuth
-operation, or former-project cleanup occurred. M12 exits only after Accepted Source qualification
-evidence is accepted on Finance `main`.**
+revision `6aa98b2`. Slice 4 is current. Commit `46b736a` on
+`feat/platform-application-attachments` completes its credential-free compatibility and operator-
+record implementation checkpoint, but Slice 4 has not exited: no Candidate transaction, Terraform
+apply, Cloud Run target, App Platform registration, active route, owner bootstrap, or Candidate
+evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the
+owner at `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live
+staging Candidate deployment.**
 
-Scope: PR-018; QR-001–QR-015; ADR-031, ADR-032, ADR-033, ADR-034, ADR-035; EVAL-21
+Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
+ADR-035; EVAL-21
 
 ## Outcome
 
@@ -32,8 +34,13 @@ host and project connection, registration/generation lifecycle, and Platform Sta
 validates and routes to the targets; it does not create, update, scale, secure, deploy, destroy, or
 roll back them.
 
-M12 ends only after the exact accepted Finance revision passes joint Accepted Source staging
-qualification. It does not activate production DNS, claim production readiness, migrate former
+M12 is owner-only. It qualifies two mutually exclusive runtime profiles sequentially at the same
+staging route: deterministic `credential_free` and separately activated owner-only `live`
+providers. It does not attempt principal-aware mixed-mode serving. Slice 4 qualifies the
+credential-free Candidate, Slice 5 qualifies live providers on the same exact Candidate revision,
+and Slice 6 repeats both qualifications sequentially for the distinct exact accepted `main`
+revision. M12 ends only after both Accepted Source staging records are accepted. It does not admit
+additional Finance Principals, activate production DNS, claim production readiness, migrate former
 Principal-owned data, or authorize former-project cleanup.
 
 ## Dependencies and entry decisions
@@ -77,6 +84,14 @@ bootstrap:
 Missing or stale inputs block external work. They do not block credential-free contract,
 identity, policy, or Terraform-prototype implementation.
 
+Before Slice 5 live-provider activation, the owner must additionally select the exact OpenAI model,
+market provider, and news provider accounts; re-confirm current terms, display/retention rights,
+request and cost limits, and outbound-data minimization; and place positive numeric secret versions
+in Finance-owned Secret Manager through a separately approved activation path. Historical M11
+provider evidence is design input only and does not qualify the new project, App Platform route,
+Candidate revision, secrets, or current account rights. Slice 5 may start only after the exact Slice
+4 Candidate evidence is readable and current.
+
 The preliminary former-project inventory and draft cleanup manifest committed with this authority
 are M12 supporting documents only. They record a reviewable future cleanup boundary, do not start
 M14, and must be refreshed after M13 before any M14 action can be proposed or approved.
@@ -98,6 +113,9 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
   later subjects remain denied until Finance explicitly provisions them.
 - The Candidate-created owner Principal is retained into Accepted Source staging while
   qualification-created product data is deleted.
+- M12 provisions and qualifies no additional Finance Principal. An ordinary Google account gains
+  no Finance access merely by authenticating or becoming a Platform Member; explicit member-to-
+  Principal provisioning and multi-Principal qualification remain later work.
 - Platform logout owns Platform Session termination. Finance Session archive/delete behavior
   remains application-owned and distinct.
 
@@ -139,27 +157,44 @@ Request without owner-bootstrap state. Neither target is registered yet. App Pla
 connected the project and supplied the validated integration bundle; runtime ownership remains
 Finance-owned.
 
-### Candidate Source Qualification
+### Credential-free Candidate Source Qualification
 
 Under separately approved joint operator authority, App Platform compiles and registers the exact
 Candidate request at the staging route. Any clean, pushed non-`main` branch may qualify only its
 latest exact revision; work-branch evidence does not transfer to a later integration revision.
 Finance then runs `make bootstrap-owner` with the exact bundle and digest, completes the
-logout/login journey, and requires atomic provenance readback before EVAL-21 can pass. EVAL-21
-exercises real Platform login/session/membership, assertion/JWKS verification, Shared VPC
-and caller IAM, longest-mount routing, direct-origin denial, product journeys, failure isolation,
-complete-generation rollback, and restoration. This gate may claim App Platform Candidate
-compatibility only. Passing it is a prerequisite for merging that exact revision toward `main`, but
-it is neither staging release qualification nor a Slice 0 prerequisite. Candidate evidence is
-never release evidence.
+logout/login journey, and requires atomic provenance readback before the credential-free layer of
+EVAL-21 can pass. The exact route
+`https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
+real Platform login/session/membership, assertion/JWKS verification, Shared VPC and caller IAM,
+longest-mount routing, direct-origin denial, product journeys, failure isolation, complete-
+generation rollback, and restoration. Model and data-provider modes remain `credential_free` and
+no live provider secret is present. This is the Slice 4 exit gate.
+
+### Live-provider Candidate Source Qualification
+
+Slice 5 uses the same exact Candidate source revision and route. A separate immutable activation
+record selects the reviewed model, market, and news provider profile and positive Secret Manager
+versions; it never edits the credential-free Deployment Intent or places a credential in an
+environment file, Terraform plan/state, handoff, evidence, or operator output. Finance reconciles
+both services as one complete attachment successor, App Platform validates and atomically
+registers the complete set when required by the changed service posture, and the owner repeats the
+provider-specific readiness and critical product journeys. Evidence records measured model usage,
+market provenance, news attribution, rights/budget/readiness results, and direct-origin denial
+without prompts, provider payloads, application values, or secrets. The gate must also prove an
+explicit restoration to the credential-free profile. Slice 5 exit permits that exact Candidate
+revision to proceed toward `main`; it is not staging Release Qualification.
 
 ### Accepted Source Qualification
 
-After the Candidate-qualified cumulative integration revision merges to `main`, the merge result is
-a distinct Accepted Source revision with no inherited release claim. Finance reconciles both
-targets to `environment=staging`, emits a monotonic request bound to that exact `main` revision, and
-repeats the complete joint gate. Staging Release Qualification and application adoption are
-established only by this revision-scoped `main` result.
+After the Candidate revision has passed both sequential qualifications and merges to `main`, the
+merge result is a distinct Accepted Source revision with no inherited release claim. Finance
+reconciles both targets to `environment=staging`, emits a monotonic request bound to that exact
+`main` revision, and first repeats the complete credential-free joint gate. It then separately
+activates and qualifies the owner-only live-provider profile and proves the reviewed profile
+transition/rollback. The two least-data records bind the same exact `main` SHA but remain separate;
+neither substitutes for the other. Staging Release Qualification and application adoption are
+established only when both revision-scoped results pass.
 
 ## Integration-branch workflow
 
@@ -170,21 +205,21 @@ The protected integration branch is `feat/app-platform-migration`.
    branch, and Slice 0 exits without a deployment, registration, or cloud mutation.
 3. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
    request; each preceding slice merges before the next branch is created.
-4. Commit and push one exact clean integration revision after the implementation slices and
-   Compatibility Qualification pass.
-5. Any clean pushed non-`main` revision may run Candidate Qualification for only its exact latest
-   SHA. This remains true for a work branch targeting the integration branch and for the integration
-   branch or another work branch targeting `main`; a pull request's base branch does not make its
-   head revision a `main` revision. The cumulative pre-merge gate runs against the latest committed
-   integration revision; a source change invalidates the affected Candidate evidence.
-6. After that exact integration revision passes Candidate Qualification, its pull request may merge
-   to `main`. The merge and main ruleset produce a distinct Accepted Source SHA; Candidate evidence
-   does not qualify it for release.
-7. Slice 6 invokes staging Release Qualification from that exact clean `main` revision—not from an
-   evidence branch. After the run completes, an evidence-only branch based on that revision records
-   the Accepted Source result. Its branch SHA is not release-qualified. A defect returns to a new
-   implementation slice and invalidates the affected evidence. M12 exits only when the resulting
-   evidence is accepted on `main`.
+4. Slice 4 freezes one exact clean, committed, pushed non-`main` revision after Compatibility
+   Qualification and runs the credential-free Candidate deployment and joint route gate. Any later
+   tracked change invalidates that evidence and requires a new Candidate transaction, and a pull
+   request's base branch does not make its head revision Accepted Source or release-qualified.
+5. Slice 5 activates and qualifies live providers against that same exact Candidate SHA, then
+   proves restoration to credential-free. If Slice 5 discovers a required source change, return to
+   Slice 4 and repeat both Candidate layers for the successor SHA.
+6. Only after the exact revision passes both Candidate layers may its pull request merge to `main`.
+   The merge and main ruleset produce a distinct Accepted Source SHA; neither Candidate record
+   qualifies it for release. Candidate evidence is never release evidence.
+7. Slice 6 runs first credential-free and then owner-only live-provider staging Release
+   Qualification from that exact clean `main` revision—not from an evidence branch. After both runs
+   complete, an evidence-only branch based on that revision records the Accepted Source results.
+   Its branch SHA is not release-qualified. A defect returns to a new implementation slice and
+   invalidates the affected evidence. M12 exits only when both records are accepted on `main`.
 
 ## Ordered Finance slices
 
@@ -408,26 +443,47 @@ billing identifier, Platform Identity assertion, or user data is retained. Live 
 Qdrant selection/release, exact destination values, detachment mapping, and remaining Candidate
 inputs stay gated before the applicable external operation; they do not reopen the Slice 3 design.
 
-### Slice 4 — two Finance-owned attachments
+### Slice 4 — credential-free live staging Candidate
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **complete on the Slice 4 work branch and awaiting integration; branch
-created from protected integration revision `6aa98b2`; credential-free compatibility qualification
-passed without a Terraform apply, live attachment, registration, or App Platform mutation**.
+Current delivery state: **in progress on the Slice 4 work branch; commit `46b736a` completes the
+credential-free compatibility/operator-record checkpoint, but the live staging Candidate exit gate
+has not run**.
 
-Build and test-deploy separate frontend/backend definitions with exact network, audience, caller
-grants, identity verification, base-path/API behavior, migrations, policy tests, and provider
-readback. Here, **test-deploy** means deterministic local/container execution, credential-free
-Terraform qualification, and an explicitly approved disposable smoke deployment when needed. A
-Slice 4 deployment is non-authoritative: it is not the exact Candidate Source deployment, cannot
-carry Candidate evidence, and must not be registered or retained as though it had passed Candidate
-Qualification. Slice 5 first qualifies fresh Finance/Tax knowledge, then deploys and qualifies the
-exact clean, committed, and pushed Candidate revision.
+Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
+audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
+and provider readback. The operated source must be one exact clean, committed, pushed non-`main`
+revision. Its fresh Finance/Tax knowledge, empty Application State, exact saved plans, applies,
+target readback, handoff, complete App Platform registration, owner bootstrap, route journeys,
+failure isolation, rollback, restoration, and least-data evidence are Slice 4 deliverables—not a
+later slice.
 
-Slice 4 implements the Application Handoff Request path and emits a synthetic or disposable test
-request only when both test targets pass exact readback. Owner bootstrap is not a request input, and
-neither target is registered at this slice's exit.
+The live operation uses four independently reviewed state layers in this order:
+
+1. `bootstrap` creates the protected Finance Terraform-state bucket and migrates its own local
+   bootstrap state to the remote `bootstrap` prefix;
+2. `delivery` enables the reviewed project APIs and creates the immutable `finance-containers`
+   registry plus keyless delivery identity before image publication;
+3. `foundation` consumes only provenance-verified digest-preserving image mirrors and creates the
+   Finance identities, budget, secret metadata, Cloud SQL/PSC/DNS state, and operator jobs; and
+4. `attachments` consumes successful knowledge and migration records and creates the complete
+   `web`/`api` service pair.
+
+Each layer has a private record-derived variable file, rendered and binary plan, plan-policy
+record, exact saved-plan apply with no replan, bounded output document, and digest-bound output
+record under the same immutable transaction. The Candidate backend/frontend images are published
+by a manually dispatched image workflow only when its selected ref equals the supplied exact
+40-character revision; the normal `main` push remains the Release publication trigger. Both paths
+run the same image scans and provenance attestations. Finance verifies those attestations against
+the exact application revision before copying either manifest, and the pinned Cloud SQL proxy,
+into the Finance registry without digest change.
+
+Slice 4 emits the Application Handoff Request only when both live Candidate targets pass exact
+readback. Owner bootstrap is not a request input. App Platform compiles and registers the complete
+family; the activated route then permits the explicit browser-authenticated bootstrap and
+credential-free Candidate gate. Slice 4 cannot exit while either target is unregistered or the
+owner cannot use `https://apps-staging.comfforts.com/finance_assistant`.
 
 Slice 4 splits the former mixed `backend/src/ai_finance_assistant/deployment/` package at the
 Finance application/infrastructure seam before adding attachment execution code:
@@ -486,9 +542,10 @@ This checkpoint was not Slice 4 completion evidence. It created no workload, tar
 handoff request for deployed targets, registration, Candidate route, Principal, or cloud mutation.
 The two workload definitions and deterministic test-deployment/readback gates were the next work.
 
-#### Slice 4 delivery record — 2026-12-01
+#### Slice 4 implementation checkpoint — 2026-12-01
 
-The work branch now satisfies the Slice 4 credential-free exit:
+Commit `46b736a` satisfies the deterministic implementation checkpoint, not the revised live
+Candidate exit:
 
 - `.env/.gcp.env` remains project/bootstrap input while strict ignored `.env/.finance.env` accepts
   only non-secret diagnostic/observability runtime overrides; source/stage/attachment revisions,
@@ -502,7 +559,8 @@ The work branch now satisfies the Slice 4 credential-free exit:
 - `finance-deployment-operator-records.v1` closes the secret-free intent, runtime profile,
   generated attachment resolution, validated Terraform-plan, and exact-plan apply-result records;
   private Platform/handoff documents plus `plan.tfplan`/`plan.json` remain ignored transaction
-  assets, and Slice 5—not this credential-free slice—owns their live production and execution;
+  assets; the remaining Slice 4 work must produce and execute them through separately confirmed
+  exact-plan operations;
 - `app_platform_attachments` defines exactly `finance-backend` (`api`) and `finance-frontend`
   (`web`) with digest-pinned Finance images, separate service identities, direct all-traffic Shared
   VPC egress, shared-edge-only ingress, disabled default origins, independent App Platform
@@ -536,38 +594,77 @@ are bounded, and public invokers/origins fail policy/readback. Limitations: all 
 documents are synthetic, no live intent transaction was created, no saved plan was retained or
 applied, no image was deployed, no live Shared VPC connectivity was observed, and no App Platform
 registration, route, owner bootstrap, Candidate evidence, release evidence, DNS/OAuth action, or
-former-project cleanup occurred. Slice 5 must produce the build/foundation/knowledge/migration
-records and implement the separately approved exact-plan apply path before Candidate deployment.
+former-project cleanup occurred. The remaining Slice 4 work must produce the
+build/foundation/knowledge/migration records, implement and run the separately approved exact-plan
+apply path, activate the complete Candidate registration, bootstrap the owner, and retain the
+credential-free Candidate result.
 
-Slice 4 has exited on its work branch: the package seam and both workload definitions are
-independently testable, both synthetic attachments pass deterministic policy/runtime/readback
-checks, and the complete request is generated only from two passing readbacks. No App Platform
-registration, active candidate route, owner bootstrap, Candidate Qualification, staging Release
-Qualification, production operation, or former-project cleanup occurred. After this branch merges
-to the protected integration branch, Slice 5 is the next permitted implementation slice.
+#### Current remaining Slice 4 delivery work
 
-### Slice 5 — knowledge and Candidate Source Qualification
+The current continuation extends that checkpoint without claiming a live Candidate result:
+
+- `finance-deployment-operator-records.v1` now also closes application-validated Platform
+  projections, provenance-verified image publications, four-layer plan/apply kinds, and bounded
+  Terraform output bindings;
+- `.env/.gcp.env` gains only the non-secret bounded monthly-budget selection needed by the Finance
+  budget resource; generated images, identities, outputs, paths, and digests remain records rather
+  than environment variables;
+- the state bucket, API/registry/delivery identity, application foundation, and attachments use
+  separate `bootstrap`, `delivery`, `foundation`, and `attachments` state prefixes so the registry
+  exists before any image must be published;
+- a manual Candidate image workflow requires its selected ref to equal the supplied exact pushed
+  revision and runs the same High/Critical scan and provenance attestations as `main` publication;
+- application code exposes pure Platform bundle projection and complete handoff compilation CLIs,
+  while infrastructure code persists only the already validated narrow projection; and
+- infrastructure code derives private layer variables, verifies exact source attestations, copies
+  backend/frontend/proxy manifests without digest change, policy-reviews exact saved plans, applies
+  without replanning, migrates bootstrap state to its remote prefix, and binds explicit
+  non-sensitive output documents.
+
+Current continuation verification on 2026-12-01:
+
+| Check | Actual result |
+|---|---|
+| `make app-platform-infrastructure-check` | passed after an initial sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 85 infrastructure-package tests, validated all six current M12 roots, accepted the 56-resource foundation and five-resource attachment plans with all assertions, and passed 83 scoped backend tests |
+| `make infrastructure-check` | passed; 39 retained M11 regression tests and all current M12 validation above passed independently |
+| `make verify` | passed; backend formatting/lint/type checks and 542 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus the production build passed, and infrastructure formatting/lint/type checks and 85 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `git diff --check` | passed |
+
+These are implementation prerequisites only. They do not assert that a Platform bundle was
+received, an image workflow ran, Terraform was applied, a Qdrant destination was selected,
+knowledge or migration completed, targets were registered, or route qualification passed.
+
+Slice 4 exits only when the exact pushed Candidate SHA has a private immutable transaction with
+reviewed applies and readbacks; both live targets are atomically registered; the owner bootstrap,
+credential-free EVAL-21 groups, complete-generation rollback, and restoration pass at the staging
+route; and both repositories retain mutually consistent Candidate evidence. No live-provider
+credential or ordinary-user Finance access is part of this gate.
+
+### Slice 5 — owner-only live-provider staging Candidate
 
 Branch: `feat/platform-adoption-qualification`
 
-Release fresh knowledge, deploy the exact committed Candidate revision, execute joint registration,
-run the browser-authenticated owner-bootstrap ceremony against the active candidate route, require
-its exact provenance readback, and execute EVAL-21. Exercise failure cases and whole-generation
-rollback/restoration, and retain separate secret-free Finance and platform Candidate evidence.
-Candidate success permits that exact revision to proceed toward `main`; it is not staging Release
-Qualification.
+Use the exact Slice 4 Candidate SHA and owner Principal. Revalidate current account rights and
+budgets, create a separate immutable live-provider activation record, inject only positive numeric
+Finance Secret Manager versions, reconcile/register the complete attachment successor when its
+runtime posture changes, and qualify the owner-only model, market, and news journeys at the same
+staging route. Retain separate least-data live-provider evidence and prove restoration to the
+credential-free profile. Any source change returns to Slice 4. Only an exact SHA that passed both
+Slice 4 and Slice 5 may proceed toward `main`; neither result is staging Release Qualification.
 
 ### Slice 6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-From the exact accepted Finance `main` revision produced after Candidate qualification, reconcile
-the staging labels, publish a new monotonic request, and run staging Release Qualification by
-repeating EVAL-21. Only after that main-revision run completes, create the evidence branch from the
-qualified revision and record exact Finance and platform revisions, bundle/request/target/image
-digests, generation, results, failures, warnings, skips, and limitations. The evidence-branch SHA
-is not release-qualified and cannot substitute for the recorded `main` SHA. Slice 6 cannot exit
-without evidence bound to that main revision. No implementation changes are permitted.
+From the distinct exact accepted Finance `main` revision, reconcile the targets to
+`environment=staging`, publish a new monotonic complete request, and first repeat the owner
+credential-free gate. Then separately activate and qualify the owner-only live-provider profile
+against the same `main` SHA and prove the reviewed profile transition/rollback. Create the evidence
+branch only after both main-revision runs complete. Record separate results with exact Finance and
+platform revisions, bundle/request/target/image/profile digests, generation, results, failures,
+warnings, skips, and limitations. The evidence-branch SHA is not release-qualified and cannot
+substitute for the recorded `main` SHA. Slice 6 cannot exit without both records. No implementation
+changes are permitted.
 
 ## Acceptance and evidence
 
@@ -580,7 +677,10 @@ M12 is complete only when EVAL-21 passes for Accepted Source staging with:
 - exact project/network/audience/IAM/readiness posture and denied direct origin;
 - product parity for browser, REST, SSE, uploads, Assistant, Portfolio, Market, Goal, History,
   Inspector, accessibility, telemetry, and cleanup;
-- fresh ready Finance/Tax collections and credential-free provider posture;
+- fresh ready Finance/Tax collections, a passing credential-free profile, and a separate passing
+  owner-only live-provider profile with current rights/budget/readiness evidence;
+- explicit transition and rollback between the two mutually exclusive profiles without claiming
+  simultaneous mixed-mode or ordinary-user access;
 - whole-generation and application rollback/restoration plus active-registration destruction
   refusal; and
 - revision-scoped, secret-free EVAL-21 and AP-EVAL-M9-10 evidence.

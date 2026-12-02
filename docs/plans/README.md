@@ -13,20 +13,23 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 Status snapshot: 2026-12-01
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
-  the protected integration branch at revision `6aa98b2`. Slice 4 is credential-free compatibility
-  qualified on `feat/platform-application-attachments` and awaits integration. The application and
-  infrastructure packages are separated; the two attachment definitions, migration gate,
-  immutable deployment-intent/operator-record contract, non-secret runtime profile, all-or-none
-  target readback, and readback-derived handoff path pass their deterministic gates. No live intent
-  transaction, retained saved plan, Terraform apply, attachment deployment, App Platform
-  registration, DNS/OAuth operation, or former-project cleanup occurred.
-- **Current work item:** Integrate the completed M12 Slice 4 branch without expanding its
-  credential-free authority. After merge, the integration branch is ready for Slice 5; neither the
-  synthetic target readback nor handoff request is registration or Candidate evidence.
-- **Next implementation item:** M12 Slice 5 — release fresh knowledge, deploy the exact committed
-  Candidate revision, perform joint App Platform registration, run the browser-authenticated owner
-  bootstrap ceremony, and complete EVAL-21 Candidate Qualification without representing it as
-  staging Release Qualification.
+  the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
+  `feat/platform-application-attachments`. Commit `46b736a` completes its credential-free
+  compatibility/operator-record checkpoint; no live Candidate transaction, apply, target,
+  registration, active route, owner bootstrap, or Candidate evidence exists yet.
+- **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
+  revision as the owner-only credential-free staging Candidate, atomically registering `web` and
+  `api`, and passing the route, identity, product, rollback, and evidence gate at
+  `apps-staging.comfforts.com/finance_assistant`.
+- **Immediate next step:** Finish and review the four-layer exact-plan operator path, commit and
+  push the resulting Candidate revision, then obtain its application-scoped Platform Integration
+  Bundle and select the fresh Qdrant destination before any plan/apply or image publication. The
+  delivery sequence is `bootstrap` → `delivery` → provenance-verified images → `foundation` →
+  knowledge/migration → `attachments` → complete handoff/registration → owner bootstrap and
+  credential-free EVAL-21.
+- **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
+  activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
+  and prove credential-free restoration before the revision may proceed toward `main`.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
@@ -102,7 +105,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–3 integrated; Slice 4 compatibility-qualified and awaiting integration | **Current** | Merge the completed Slice 4 attachment definitions and gates, then begin Slice 5 Candidate deployment and qualification from the integration branch. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–3 integrated; Slice 4 compatibility checkpoint complete and live Candidate gate in progress | **Current** | Deploy and qualify the exact pushed owner-only credential-free staging Candidate; Slice 5 then qualifies live providers on the same SHA. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

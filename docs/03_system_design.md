@@ -699,13 +699,16 @@ attachment-readback document only after the complete target set validates.
 Neither package imports the other, and infrastructure never reimplements Platform bundle or
 handoff validation.
 
-Project setup and application deployment both load only the operator-selected project identity from
-strict `.env/.gcp.env` data (with explicit process overrides). `.env/.finance.env` is a separate,
+Project setup and application deployment both load only the operator-selected project identity,
+billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
+overrides). `.env/.finance.env` is a separate,
 strict non-secret runtime-override profile limited to diagnostics and observability; it cannot
 select a project, target environment, qualification kind, stage, source or attachment revision,
-image, provider/model mode, secret, data service, document path, or digest. M12 derives
-`credential_free` provider/model mode from accepted policy. Neither file is executed as shell code
-or committed, and local developer credentials in `backend/.env` never enter cloud deployment
+image, provider/model mode, secret, data service, document path, or digest. Every M12 deployment
+starts from a policy-derived `credential_free` provider/model profile. The owner-only `live`
+profile is a later immutable activation transaction bound to an already qualified deployment; it
+never edits the base intent or enters either environment file. Neither file is executed as shell
+code or committed, and local developer credentials in `backend/.env` never enter cloud deployment
 tooling.
 
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
@@ -725,10 +728,26 @@ must later consume that exact saved plan without replanning and append a separat
 readback—not the local record alone—establishes current cloud state; committed EVAL-21 evidence
 retains only the least-data revision/digest/generation/result links required for qualification.
 
-Slice 4 implements and credential-free tests the record contracts, intent confirmation flow,
-record-derived attachment input, and canonical readback placement. It does not create a live saved
-plan or apply it. Slice 5 supplies the build/foundation/knowledge/migration record producers and the
-separately confirmed live plan/apply orchestration for the exact Candidate revision.
+The live Finance transaction is layered `bootstrap` → `delivery` → `foundation` → `attachments`.
+`bootstrap` creates the protected state bucket locally and then pushes its state into that bucket's
+own `bootstrap` prefix. `delivery` enables the reviewed APIs and creates the immutable Artifact
+Registry plus keyless delivery identity before any image publication. A manually dispatched
+Candidate image run must name the exact selected pushed revision; it uses the same High/Critical
+scan and provenance attestation as the automatic `main` publication. Finance then verifies the
+backend/frontend attestations against that source revision, mirrors those manifests and the pinned
+Cloud SQL proxy into the Finance registry without digest change, and freezes the three readbacks in
+the transaction. Only then may `foundation` create Finance state, identities, secrets, jobs, and
+private connectivity. Every layer uses its own remote-state prefix, private derived variable file,
+reviewed saved plan, exact-plan apply, and non-sensitive output binding. No Terraform `-target`,
+ambient image variable, mutable tag, or replan-at-apply is an accepted shortcut.
+
+Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
+canonical readback placement, build/foundation/knowledge/migration producers, and separately
+confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and
+qualifies that revision in the credential-free profile at the live App Platform staging route.
+Slice 5 keeps the same source revision, creates a separate owner-only live-provider activation,
+qualifies it, and proves credential-free restoration. Slice 6 repeats both profiles sequentially
+for the distinct accepted `main` revision.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an
@@ -743,16 +762,17 @@ hard refusal. Finance never reads Platform State as a substitute.
 
 Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
 adapters, policies, identity verification, and lifecycle guards without registering Finance. Slice
-4 may build and test-deploy the two definitions locally, synthetically, or in an explicitly approved
-disposable smoke environment; that result is never Candidate evidence. Slice 5 first qualifies
-fresh Finance/Tax knowledge, then creates both unregistered targets from one exact committed, clean,
-pushed integration-branch revision. Candidate Source Qualification temporarily registers
-that revision through App Platform staging and exercises real shared-edge identity, routing,
-network, IAM, product, failure, rollback, and restoration behavior. Candidate success is a
-prerequisite for merge but is not release qualification. Any non-`main` revision can produce only
-Candidate evidence for its exact latest SHA. After the cumulative Candidate-qualified revision
-merges, staging Release Qualification binds the distinct exact accepted `main` revision, reconciles
-it to staging, and repeats the entire gate. Candidate evidence does not qualify the Accepted Source.
+4 then qualifies fresh Finance/Tax knowledge, creates both targets from one exact committed, clean,
+pushed non-`main` revision, and registers the complete set through App Platform staging. Its exit
+requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
+product, failure, rollback, and restoration evidence while provider/model mode remains
+`credential_free`. Slice 5 activates the mutually exclusive owner-only live-provider profile on
+that same exact Candidate SHA, repeats its provider-specific product/readiness gate, and proves
+restoration to credential-free. Both Candidate layers are prerequisites for merge but are not
+release qualification. After that revision merges, Slice 6 binds the distinct exact accepted
+`main` revision, reconciles it to staging, and repeats credential-free and live-provider
+qualification sequentially. Candidate evidence does not qualify the Accepted Source, and neither
+profile's evidence substitutes for the other.
 
 M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
 production activation. Non-`main` M13 revisions can produce only production Candidate evidence;

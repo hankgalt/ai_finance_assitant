@@ -83,28 +83,38 @@ organizations, folders, or billing accounts and never substitutes the active `gc
 Unreadable, mismatched, inactive, or closed selections fail before confirmation or mutation.
 
 Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
-only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
+only the seven documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
 rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
 precedence over the corresponding file entry, including an explicitly empty value used to clear
 one parent choice. The local file is ignored by Git and is never updated automatically. Project
 bootstrap and application runtime setup both load this file; an explicit exported value retains
 precedence.
 
-## M12 App Platform foundation
+## M12 App Platform infrastructure layers
 
-M12 Slice 3 is implemented by three new roots:
+M12 Slice 3 established the credential-free foundation design. Slice 4 separates its live
+operation into four independently reviewed state layers:
 
 1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
-2. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
+2. `environments/app-platform-staging-delivery/` owns the required project APIs, immutable
+   `finance-containers` Artifact Registry repository, and keyless delivery identity;
+3. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
    GCS backend; and
-3. `qualification/app-platform-foundation-plan/` composes both layers without a backend so CI can
-   plan and review the complete foundation without credentials or cloud state.
+4. `environments/app-platform-staging-attachments/` owns the complete Finance `web`/`api` Cloud
+   Run service family.
 
-The foundation owns only Finance resources: required APIs, immutable Artifact Registry, staging
-Workload Identity Federation, least-privilege service accounts and IAM, alert-only budget, secret
-metadata without payloads, Cloud SQL PostgreSQL, migration/qualification/retention jobs, and the
-ADR-035 database endpoint/private DNS resources. It does not define either Cloud Run attachment
-service, an App Platform registration, Platform State, public DNS/OAuth, or former-project cleanup.
+`qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
+a backend so CI can plan and review their complete 56-resource posture without credentials or
+cloud state. `qualification/app-platform-attachments-plan/` separately reviews the five-resource
+attachment family.
+
+All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
+Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
+service accounts and IAM, alert-only budget, secret metadata without payloads, Cloud SQL
+PostgreSQL, migration/qualification/retention jobs, and the ADR-035 database endpoint/private DNS
+resources. Attachments own exactly the separate private frontend/backend Cloud Run services and
+their exact shared-edge invoker grants. None defines an App Platform registration, Platform State,
+public DNS/OAuth, or former-project cleanup.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -134,14 +144,14 @@ expanded variables or a binary plan.
 Use the scoped infrastructure gates according to the authority being checked:
 
 ```bash
-make app-platform-infrastructure-check  # current M12 Slice 3 roots, plan, and contracts
+make app-platform-infrastructure-check  # current M12 roots, plans, and contracts
 make historical-infrastructure-check    # retained M11 roots and regression contracts
 make infrastructure-check               # both scopes; aggregate maintenance convenience
 ```
 
 The required Terraform `static-validation` job runs the current and historical scopes as separate
 steps, so both remain merge-blocking without conflating their authority. Only
-`app-platform-infrastructure-check` qualifies the active App Platform foundation. The historical
+`app-platform-infrastructure-check` qualifies the active App Platform Finance infrastructure. The historical
 job prevents accidental breakage of retained M11 implementation and evidence, but passing it does
 not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
 one recursive Terraform formatting prerequisite.
@@ -153,7 +163,7 @@ credential-free evidence is
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
 Candidate gates.
 
-## M12 App Platform attachments
+## M12 App Platform attachment operation
 
 Slice 4 adds separate attachment roots without merging their state with the foundation:
 
@@ -193,10 +203,11 @@ make app-platform-attachment-input-check DEPLOYMENT_ID=<exact-deployment-id>
 
 The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
 separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
-action counts, and policy result. The later apply entry point must recheck those bindings, display
-the exact selected values and effects, obtain explicit approval, and apply only `plan.tfplan`
-without replanning. Slice 4 defines and tests this record contract; Slice 5 owns the live plan/apply
-orchestration and records its result.
+action counts, and policy result. The Slice 4 apply entry point rechecks those bindings, displays
+the exact selected values and effects, obtains explicit approval, and applies only `plan.tfplan`
+without replanning. Slice 4 owns the live credential-free Candidate deployment and its records;
+Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
+profile and then proves credential-free restoration.
 
 After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
 only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits

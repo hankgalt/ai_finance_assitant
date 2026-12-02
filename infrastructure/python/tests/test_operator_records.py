@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,10 +16,15 @@ from finance_assistant_infrastructure.environment import (
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
+    IMAGE_PUBLICATION_RELATIVE_PATH,
+    INTEGRATION_INPUT_RELATIVE_PATH,
     INTENT_RELATIVE_PATH,
+    PLATFORM_BUNDLE_RELATIVE_PATH,
     RUNTIME_PROFILE_RELATIVE_PATH,
+    ImagePublicationRecord,
     OperatorRecordError,
     OperatorRecordStore,
+    PlatformIntegrationRecord,
     RepositoryState,
     TerraformApplyRecord,
     ValidatedTerraformPlanRecord,
@@ -251,6 +257,94 @@ def test_validated_plan_and_apply_results_append_against_exact_private_assets(
     assert apply_path.stat().st_mode & 0o777 == 0o600
     with pytest.raises(OperatorRecordError, match="could not be created"):
         store.write_apply_result(directory, apply_record)
+
+
+def test_image_publication_is_source_bound_digest_preserving_and_immutable(
+    tmp_path: Path,
+) -> None:
+    """Record only matching GHCR/proxy and Finance Artifact Registry digests."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    registry = "us-west1-docker.pkg.dev/finance-app-staging/finance-containers"
+    record = ImagePublicationRecord(
+        deployment_id=intent.deployment_id,
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        region="us-west1",
+        backend_source_image=f"ghcr.io/hankgalt/ai-finance-assitant-backend@sha256:{'a' * 64}",
+        frontend_source_image=f"ghcr.io/hankgalt/ai-finance-assitant-frontend@sha256:{'b' * 64}",
+        cloud_sql_proxy_source_image=(
+            f"gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:{'c' * 64}"
+        ),
+        backend_image=f"{registry}/finance-assistant-backend@sha256:{'a' * 64}",
+        frontend_image=f"{registry}/finance-assistant-frontend@sha256:{'b' * 64}",
+        cloud_sql_proxy_image=f"{registry}/cloud-sql-proxy@sha256:{'c' * 64}",
+        published_at=datetime(2026, 12, 1, 21, 4, tzinfo=UTC),
+    )
+
+    path = store.write_image_publication(directory, record)
+
+    assert path == directory / IMAGE_PUBLICATION_RELATIVE_PATH
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(OperatorRecordError, match="could not be created"):
+        store.write_image_publication(directory, record)
+    with pytest.raises(ValueError, match="backend digest"):
+        ImagePublicationRecord.model_validate(
+            {**record.model_dump(mode="json"), "backend_image": record.backend_image[:-1] + "d"}
+        )
+
+
+def test_platform_integration_record_binds_private_bundle_projection_and_project(
+    tmp_path: Path,
+) -> None:
+    """Keep the validated external bundle and narrow Finance input in one transaction."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    bundle_path = directory / PLATFORM_BUNDLE_RELATIVE_PATH
+    bundle_path.write_text('{"synthetic":"validated by application"}\n', encoding="utf-8")
+    bundle_path.chmod(0o600)
+    bundle_digest = f"sha256:{'a' * 64}"
+    integration_input = {
+        "contract_version": 1,
+        "document_kind": "finance-infrastructure-integration-input",
+        "environment": "staging",
+        "application_id": "finance-assistant",
+        "route_intent": "/finance_assistant",
+        "generation": 7,
+        "platform_source_revision": "6" * 40,
+        "integration_bundle_digest": bundle_digest,
+        "application_project": {
+            "project_id": intent.project_id,
+            "project_number": intent.project_number,
+        },
+        "network": {},
+        "identity": {},
+        "attachment": {},
+    }
+    input_path = directory / INTEGRATION_INPUT_RELATIVE_PATH
+    input_path.write_text(json.dumps(integration_input) + "\n", encoding="utf-8")
+    input_path.chmod(0o600)
+    record = PlatformIntegrationRecord(
+        deployment_id=intent.deployment_id,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        platform_source_revision="6" * 40,
+        generation=7,
+        integration_bundle_digest=bundle_digest,
+        integration_bundle_file_digest=file_digest(bundle_path, "bundle"),
+        infrastructure_input_digest=document_digest(integration_input),
+        imported_at=datetime(2026, 12, 1, 21, 3, tzinfo=UTC),
+    )
+
+    path = store.write_platform_integration(directory, record)
+
+    assert path.name == "platform-integration.v1.json"
+    with pytest.raises(OperatorRecordError, match="could not be created"):
+        store.write_platform_integration(directory, record)
 
 
 def test_intent_confirmation_displays_scope_and_requires_explicit_yes(

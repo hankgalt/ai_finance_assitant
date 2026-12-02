@@ -120,23 +120,24 @@ access, broader provider rights, or the production-hardening horizon.
 
 ### EVAL-21 App Platform adoption gate
 
-EVAL-21 has three cumulative layers. Compatibility Qualification is credential-free and does not
-register Finance. Any committed, clean, pushed non-`main` revision may run Candidate Source
-Qualification only for its exact latest SHA; the cumulative M12 pre-merge gate uses the integration
-revision temporarily registered through App Platform staging. A pull request targeting the
-integration branch or `main` remains non-`main` and Candidate-only until its revision is merged.
-Passing Candidate Qualification is a prerequisite for merge but is not release qualification.
-Accepted Source staging Release
-Qualification repeats the entire joint gate against the distinct exact accepted `main` revision
-after it is reconciled as staging. A tracked source, contract, target, image, platform generation,
-or material configuration change invalidates the affected evidence. Evidence-only branches record a
-completed main-revision result; they do not run or inherit Release Qualification for their own SHA.
+EVAL-21 has four ordered layers. Compatibility Qualification is credential-free and does not
+register Finance. Slice 4 registers one exact committed, clean, pushed non-`main` revision and
+qualifies its owner-only credential-free Candidate route. Slice 5 binds a separate owner-only
+live-provider activation to that same exact SHA, qualifies it, and proves restoration to
+credential-free. Both Candidate records are prerequisites for merge but are not release
+qualification. Slice 6 reconciles the distinct exact accepted `main` revision as staging and first
+repeats credential-free qualification, then separately repeats owner-only live-provider
+qualification and profile rollback. A tracked source, contract, target, image, runtime profile,
+platform generation, or material configuration change invalidates the affected evidence.
+Evidence-only branches record completed main-revision results; they do not run or inherit Release
+Qualification for their own SHA.
 
 The gate contains these required groups:
 
-1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-031–ADR-035, exact selected Finance and App
-   Platform revisions, Version 3 schema digests, integration bundle, request, and Version 2
-   generation projection are mutually consistent and secret-free.
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-024, ADR-025, ADR-031–ADR-035,
+   exact selected Finance and App Platform revisions, Version 3 schema digests, integration bundle,
+   request, runtime-profile or live-activation record, and Version 2 generation projection are
+   mutually consistent and secret-free.
 2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.
@@ -155,17 +156,22 @@ The gate contains these required groups:
 5. **EVAL-21-05 — Product parity:** browser navigation, REST, SSE, uploads, Assistant, Portfolio,
    Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
    the registered base path without weakening existing product gates.
-6. **EVAL-21-06 — Knowledge, providers, privacy, and rights:** fresh ready Finance/Tax collections,
-   exact provenance, credential-free provider posture, log/trace redaction, secret exclusion, and
-   data cleanup pass; later live-provider rights remain unclaimed.
+6. **EVAL-21-06 — Knowledge, providers, privacy, and rights:** fresh ready Finance/Tax collections
+   and exact provenance pass in both profiles. Credential-free qualification proves that no live
+   secret is present. The separate owner-only live-provider qualification proves current account
+   rights, terms approval, positive numeric Secret Manager versions, budgets, readiness, measured
+   model usage, market provenance, news attribution, log/trace redaction, secret/payload exclusion,
+   and data cleanup. It must also prove credential-free restoration and cannot claim ordinary-user
+   or simultaneous mixed-mode provider access.
 7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** complete-generation failure isolation,
    rollback and restoration pass; application suspension is distinct from target destruction; and
    active, missing, stale, partial, or mismatched detachment evidence refuses before mutation.
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
    environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
-   failures, warnings, skips, limitations, and cleanup. Candidate results are never labeled
-   Accepted Source, production, or former-project cleanup evidence; Slice 6 requires a distinct
-   record bound to the exact accepted Finance `main` revision.
+   failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results
+   are separate even when they share one source SHA. Candidate results are never labeled Accepted
+   Source, production, or former-project cleanup evidence; Slice 6 requires two distinct records
+   bound to the exact accepted Finance `main` revision.
 
 M13 begins after M12 completes and extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce

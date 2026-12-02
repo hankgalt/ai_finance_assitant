@@ -419,6 +419,7 @@ def test_foundation_qualification_replaces_the_historical_remote_plan_job() -> N
     assert "infrastructure-check: historical-infrastructure-check " in makefile
     assert "app-platform-infrastructure-check" in makefile
     assert "terraform/app-platform-bootstrap" in current_gate
+    assert "terraform/environments/app-platform-staging-delivery" in current_gate
     assert "terraform/environments/app-platform-staging-foundation" in current_gate
     assert "terraform/qualification/app-platform-foundation-plan" in current_gate
     assert "finance_assistant_infrastructure.foundation_plan" in current_gate
@@ -431,3 +432,22 @@ def test_foundation_qualification_replaces_the_historical_remote_plan_job() -> N
     assert "make historical-infrastructure-check" in workflow
     assert "staging-plan:" not in workflow
     assert "google-github-actions/auth" not in workflow
+
+
+def test_delivery_identity_accepts_only_the_exact_candidate_ref_or_main() -> None:
+    """Keep one staging identity usable for Candidate and its later accepted Release revision."""
+
+    identity = (REPO_ROOT / "infrastructure/terraform/modules/delivery_identity/main.tf").read_text(
+        encoding="utf-8"
+    )
+    policy = _document(REPO_ROOT / "contracts/deployment/app-platform-images.v1.json")
+
+    assert "assertion.repository_id == '${var.repository_id}'" in identity
+    assert "assertion.repository_owner_id == '${var.repository_owner_id}'" in identity
+    assert "(assertion.ref == '${var.ref}' || assertion.ref == 'refs/heads/main')" in identity
+    assert policy["repository_identity"] == {
+        "repository_id": "1435001816",
+        "repository_owner_id": "2118128",
+        "github_environment": "staging",
+        "immutable_subject_claims": True,
+    }

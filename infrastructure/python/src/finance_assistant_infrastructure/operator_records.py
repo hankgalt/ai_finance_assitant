@@ -53,8 +53,10 @@ INTENT_RELATIVE_PATH = Path("records/deployment-intent.v1.json")
 RUNTIME_PROFILE_RELATIVE_PATH = Path("records/runtime-profile.v1.json")
 RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
 INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
+PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
 MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
+IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 
 SAFE_RUNTIME_OVERRIDE_KEYS = frozenset(
     {
@@ -178,13 +180,94 @@ class AttachmentResolution(_ClosedModel):
     secret_payloads_recorded: Literal[False] = False
 
 
+class ImagePublicationRecord(_ClosedModel):
+    """Immutable digest-pinned image set for one exact Finance source revision."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-image-publication"] = "finance-image-publication"
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    backend_source_image: ImageReference
+    frontend_source_image: ImageReference
+    cloud_sql_proxy_source_image: ImageReference
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    cloud_sql_proxy_image: ImageReference
+    status: Literal["succeeded"] = "succeeded"
+    published_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_image_ownership(self) -> ImagePublicationRecord:
+        """Require exact source repositories and the Finance-owned destination repository."""
+
+        expected_sources = {
+            "backend": "ghcr.io/hankgalt/ai-finance-assitant-backend@sha256:",
+            "frontend": "ghcr.io/hankgalt/ai-finance-assitant-frontend@sha256:",
+            "proxy": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:",
+        }
+        expected_targets = {
+            "backend": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "finance-assistant-backend@sha256:"
+            ),
+            "frontend": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "finance-assistant-frontend@sha256:"
+            ),
+            "proxy": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "cloud-sql-proxy@sha256:"
+            ),
+        }
+        comparisons = {
+            "backend source": self.backend_source_image.startswith(expected_sources["backend"]),
+            "frontend source": self.frontend_source_image.startswith(expected_sources["frontend"]),
+            "proxy source": self.cloud_sql_proxy_source_image.startswith(expected_sources["proxy"]),
+            "backend target": self.backend_image.startswith(expected_targets["backend"]),
+            "frontend target": self.frontend_image.startswith(expected_targets["frontend"]),
+            "proxy target": self.cloud_sql_proxy_image.startswith(expected_targets["proxy"]),
+            "backend digest": self.backend_source_image.rsplit("@", 1)[1]
+            == self.backend_image.rsplit("@", 1)[1],
+            "frontend digest": self.frontend_source_image.rsplit("@", 1)[1]
+            == self.frontend_image.rsplit("@", 1)[1],
+            "proxy digest": self.cloud_sql_proxy_source_image.rsplit("@", 1)[1]
+            == self.cloud_sql_proxy_image.rsplit("@", 1)[1],
+        }
+        failures = sorted(name for name, valid in comparisons.items() if not valid)
+        if failures:
+            raise ValueError(f"image publication disagrees: {', '.join(failures)}")
+        return self
+
+
+class PlatformIntegrationRecord(_ClosedModel):
+    """Immutable binding for an application-validated Platform bundle projection."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-platform-integration"] = "finance-platform-integration"
+    deployment_id: DeploymentId
+    application_id: Literal["finance-assistant"] = "finance-assistant"
+    environment: Literal["staging"] = "staging"
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_revision: SourceRevision
+    generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    integration_bundle_digest: Digest
+    integration_bundle_file_digest: Digest
+    infrastructure_input_digest: Digest
+    imported_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
 class ValidatedTerraformPlanRecord(_ClosedModel):
     """Digest-bound safe summary of one reviewed private Terraform saved plan."""
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-validated-terraform-plan"] = "finance-validated-terraform-plan"
     deployment_id: DeploymentId
-    plan_kind: Literal["foundation", "attachments"]
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
     intent_digest: Digest
     input_record_digests: dict[str, Digest]
     saved_plan_digest: Digest
@@ -203,12 +286,25 @@ class TerraformApplyRecord(_ClosedModel):
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-terraform-apply"] = "finance-terraform-apply"
     deployment_id: DeploymentId
-    plan_kind: Literal["foundation", "attachments"]
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
     validated_plan_record_digest: Digest
     saved_plan_digest: Digest
     application_source_revision: SourceRevision
     status: Literal["succeeded"] = "succeeded"
     applied_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class TerraformOutputRecord(_ClosedModel):
+    """Immutable digest binding for one private, explicitly non-secret Terraform output asset."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-output"] = "finance-terraform-output"
+    deployment_id: DeploymentId
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
+    apply_record_digest: Digest
+    output_digest: Digest
+    recorded_at: AwareDatetime
     secret_payloads_recorded: Literal[False] = False
 
 
@@ -396,6 +492,8 @@ class OperatorRecordStore:
             )
             for relative in (
                 Path("inputs"),
+                Path("terraform/bootstrap"),
+                Path("terraform/delivery"),
                 Path("terraform/foundation"),
                 Path("terraform/attachments"),
                 Path("migration"),
@@ -477,6 +575,69 @@ class OperatorRecordStore:
         _write_private_json(path, record.model_dump(mode="json"))
         return path
 
+    def write_image_publication(
+        self,
+        deployment_directory: Path,
+        record: ImagePublicationRecord,
+    ) -> Path:
+        """Append one exact source-bound digest-preserving Finance image publication."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
+        path = directory / IMAGE_PUBLICATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_platform_integration(
+        self,
+        deployment_directory: Path,
+        record: PlatformIntegrationRecord,
+    ) -> Path:
+        """Append exact application-validated bundle and infrastructure-projection bindings."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bundle_path = directory / PLATFORM_BUNDLE_RELATIVE_PATH
+        input_path = directory / INTEGRATION_INPUT_RELATIVE_PATH
+        integration_input = read_private_json(
+            input_path, "Finance infrastructure integration input"
+        )
+        application_project = integration_input.get("application_project")
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "bundle file digest": record.integration_bundle_file_digest
+            == file_digest(bundle_path, "Platform Integration Bundle"),
+            "infrastructure input digest": record.infrastructure_input_digest
+            == document_digest(integration_input),
+            "application": integration_input.get("application_id") == record.application_id,
+            "environment": integration_input.get("environment") == record.environment,
+            "platform revision": integration_input.get("platform_source_revision")
+            == record.platform_source_revision,
+            "generation": integration_input.get("generation") == record.generation,
+            "bundle digest": integration_input.get("integration_bundle_digest")
+            == record.integration_bundle_digest,
+            "input project": isinstance(application_project, Mapping)
+            and application_project.get("project_id") == record.project_id
+            and application_project.get("project_number") == record.project_number,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"platform integration disagrees: {', '.join(failures)}")
+        path = directory / "records/platform-integration.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
     def write_apply_result(
         self,
         deployment_directory: Path,
@@ -499,6 +660,32 @@ class OperatorRecordStore:
         if failures:
             raise OperatorRecordError(f"apply result disagrees: {', '.join(failures)}")
         path = directory / "records" / f"{record.plan_kind}-apply-result.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_output_record(
+        self,
+        deployment_directory: Path,
+        record: TerraformOutputRecord,
+    ) -> Path:
+        """Append a digest-bound record for one private post-apply Terraform output asset."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        apply_path = directory / "records" / f"{record.plan_kind}-apply-result.v1.json"
+        apply_record = _read_model(apply_path, TerraformApplyRecord, "Terraform apply record")
+        output_path = directory / "terraform" / record.plan_kind / "output.json"
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "apply deployment": apply_record.deployment_id == intent.deployment_id,
+            "apply kind": apply_record.plan_kind == record.plan_kind,
+            "apply record digest": record.apply_record_digest == document_digest(apply_record),
+            "output digest": record.output_digest == file_digest(output_path, "Terraform output"),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"Terraform output record disagrees: {', '.join(failures)}")
+        path = directory / "records" / f"{record.plan_kind}-output.v1.json"
         _write_private_json(path, record.model_dump(mode="json"))
         return path
 

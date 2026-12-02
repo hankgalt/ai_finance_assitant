@@ -15,13 +15,16 @@ Application-owned Platform Integration Bundle validation and Application Handoff
 construction remain under `backend/src/ai_finance_assistant/platform_integration/`. The two
 packages exchange only bounded, versioned, non-secret documents under `contracts/deployment/`.
 
-`.env/.gcp.env` remains the only local source for the operator-selected GCP project and bootstrap
-scope. `.env/.finance.env` now accepts only allow-listed non-secret diagnostic/observability
+`.env/.gcp.env` remains the only local source for the operator-selected GCP project, bootstrap
+scope, billing account, and bounded monthly-budget selection. `.env/.finance.env` now accepts only
+allow-listed non-secret diagnostic/observability
 overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
-generated into immutable operator records; provider and model mode are fixed to `credential_free`
-for M12. Provider credentials and every other secret payload remain outside both files and enter
-Secret Manager only through separately approved activation paths.
+generated into immutable operator records. Provider and model mode are fixed to `credential_free`
+for the Slice 4 transaction. Slice 5 uses a separate immutable activation record for the
+owner-only live-provider profile and proves restoration to credential-free; provider credentials
+and every other secret payload remain outside both files and enter Secret Manager only through
+that separately approved path.
 
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it
@@ -32,14 +35,23 @@ Only then does it atomically create owner-private records under
 `QUALIFICATION_KIND=release`, requires exact pushed `main` plus a prior local Candidate transaction,
 and writes under the separate `release` directory. M12 rejects production intent.
 
-Each transaction has separate `records/`, `inputs/`, `terraform/foundation/`,
-`terraform/attachments/`, `migration/`, `attachments/`, `handoff/`, and `qualification/`
+Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
+`terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
+`attachments/`, `handoff/`, and `qualification/`
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
-runtime-profile, generated attachment-resolution, validated-plan, and apply-result shapes. Binary
-saved plans and rendered plan JSON are Terraform assets referenced by digest, not record documents.
+runtime-profile, application-validated Platform projection, provenance-verified image publication,
+generated attachment-resolution, validated-plan, exact apply-result, and bounded Terraform-output
+shapes. Binary saved plans and rendered plan JSON are Terraform assets referenced by digest, not
+record documents.
 
-After Slice 5 producers populate an exact transaction, run
+Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foundation`, and
+`attachments`. The delivery layer must precede image publication because it owns the immutable
+Finance registry; foundation consumes only digest-preserving image records. Every plan is rendered,
+checked against the exact resource family, and bound by digest before a separate apply operation may
+consume that saved plan without replanning.
+
+After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
 runtime profile, generated values, Platform input, and migration readback without provider access.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and

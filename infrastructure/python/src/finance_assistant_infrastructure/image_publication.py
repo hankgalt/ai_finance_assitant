@@ -1,0 +1,313 @@
+"""Digest-preserving Finance image publication behind an injectable provider seam."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+from finance_assistant_infrastructure.operator_records import (
+    ImagePublicationRecord,
+    OperatorRecordError,
+    OperatorRecordStore,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+IMAGE_POLICY_PATH = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
+
+
+class ImagePublicationError(RuntimeError):
+    """Raised when image provenance, copy, or readback cannot pass without leaking output."""
+
+
+@dataclass(frozen=True, slots=True)
+class CommandResult:
+    """Captured bounded command result kept inside the image adapter."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class CommandRunner(Protocol):
+    """Run one argument vector without shell expansion."""
+
+    def run(self, arguments: Sequence[str], *, timeout_seconds: int) -> CommandResult:
+        """Return captured output for one image/provider command."""
+
+
+class SubprocessCommandRunner:
+    """Capture bounded external image commands without reflecting their output."""
+
+    def run(self, arguments: Sequence[str], *, timeout_seconds: int) -> CommandResult:
+        try:
+            completed = subprocess.run(
+                list(arguments),
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout_seconds,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ImagePublicationError("image publication command did not complete") from error
+        return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+
+
+def load_image_policy(path: Path = IMAGE_POLICY_PATH) -> dict[str, Any]:
+    """Read the committed non-secret image policy as one JSON object."""
+
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ImagePublicationError("image policy is unavailable or invalid") from error
+    if not isinstance(value, dict):
+        raise ImagePublicationError("image policy is unavailable or invalid")
+    return cast(dict[str, Any], value)
+
+
+def _manifest_digest(runner: CommandRunner, reference: str) -> str:
+    result = runner.run(
+        ["docker", "buildx", "imagetools", "inspect", reference, "--format", "{{json .Manifest}}"],
+        timeout_seconds=120,
+    )
+    if result.returncode != 0:
+        raise ImagePublicationError("source image digest could not be resolved")
+    try:
+        document = json.loads(result.stdout)
+        digest = document["digest"]
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        raise ImagePublicationError("source image digest readback is invalid") from error
+    if not isinstance(digest, str) or len(digest) != 71 or not digest.startswith("sha256:"):
+        raise ImagePublicationError("source image digest readback is invalid")
+    return digest
+
+
+def _verify_attestation(
+    runner: CommandRunner,
+    *,
+    reference: str,
+    repository: str,
+    source_revision: str,
+) -> None:
+    result = runner.run(
+        [
+            "gh",
+            "attestation",
+            "verify",
+            f"oci://{reference}",
+            "--repo",
+            repository,
+            "--signer-workflow",
+            f"{repository}/.github/workflows/images.yml",
+            "--source-digest",
+            source_revision,
+            "--deny-self-hosted-runners",
+        ],
+        timeout_seconds=120,
+    )
+    if result.returncode != 0:
+        raise ImagePublicationError("image provenance attestation did not verify")
+
+
+def _gcloud_digest(
+    runner: CommandRunner,
+    *,
+    reference: str,
+    project_id: str,
+) -> str | None:
+    result = runner.run(
+        [
+            "gcloud",
+            "artifacts",
+            "docker",
+            "images",
+            "describe",
+            reference,
+            f"--project={project_id}",
+            "--format=value(image_summary.digest)",
+            "--quiet",
+        ],
+        timeout_seconds=120,
+    )
+    if result.returncode != 0:
+        return None
+    digest = result.stdout.strip()
+    if len(digest) != 71 or not digest.startswith("sha256:"):
+        raise ImagePublicationError("Artifact Registry digest readback is invalid")
+    return digest
+
+
+def _require_repository(runner: CommandRunner, *, project_id: str, region: str) -> None:
+    result = runner.run(
+        [
+            "gcloud",
+            "artifacts",
+            "repositories",
+            "describe",
+            "finance-containers",
+            f"--project={project_id}",
+            f"--location={region}",
+            "--format=value(name)",
+            "--quiet",
+        ],
+        timeout_seconds=120,
+    )
+    if result.returncode != 0 or not result.stdout.strip().endswith(
+        "/repositories/finance-containers"
+    ):
+        raise ImagePublicationError("Finance Artifact Registry repository is unavailable")
+
+
+def _copy_if_needed(
+    runner: CommandRunner,
+    *,
+    source: str,
+    source_digest: str,
+    target_repository: str,
+    target_tag: str,
+    project_id: str,
+    region: str,
+) -> str:
+    tagged_target = f"{target_repository}:{target_tag}"
+    existing = _gcloud_digest(runner, reference=tagged_target, project_id=project_id)
+    if existing is not None:
+        if existing != source_digest:
+            raise ImagePublicationError("immutable target tag already has a different digest")
+        return f"{target_repository}@{existing}"
+    _require_repository(runner, project_id=project_id, region=region)
+    result = runner.run(
+        [
+            "docker",
+            "buildx",
+            "imagetools",
+            "create",
+            "--tag",
+            tagged_target,
+            f"{source}@{source_digest}",
+        ],
+        timeout_seconds=900,
+    )
+    if result.returncode != 0:
+        raise ImagePublicationError("digest-preserving image copy failed")
+    observed = _gcloud_digest(
+        runner,
+        reference=f"{target_repository}@{source_digest}",
+        project_id=project_id,
+    )
+    if observed != source_digest:
+        raise ImagePublicationError("Artifact Registry did not preserve the source digest")
+    return f"{target_repository}@{observed}"
+
+
+def publish_transaction_images(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    region: str,
+    runner: CommandRunner,
+    policy: Mapping[str, Any] | None = None,
+    published_at: datetime | None = None,
+) -> ImagePublicationRecord:
+    """Verify, copy, read back, and bind all three images for one exact transaction."""
+
+    intent = store.load_intent(deployment_directory)
+    selected = dict(policy or load_image_policy())
+    repository = selected.get("source_repository")
+    sources = selected.get("source_repositories")
+    destination = selected.get("destination")
+    if (
+        not isinstance(repository, str)
+        or not isinstance(sources, Mapping)
+        or not isinstance(destination, Mapping)
+    ):
+        raise ImagePublicationError("image policy is invalid")
+    backend_repository = sources.get("backend")
+    frontend_repository = sources.get("frontend")
+    proxy_reference = sources.get("cloud_sql_proxy")
+    target_repository_id = destination.get("repository_id")
+    target_names = {
+        "backend": destination.get("backend_image"),
+        "frontend": destination.get("frontend_image"),
+        "proxy": destination.get("cloud_sql_proxy_image"),
+    }
+    if (
+        not all(
+            isinstance(value, str) and value
+            for value in (
+                backend_repository,
+                frontend_repository,
+                proxy_reference,
+                target_repository_id,
+            )
+        )
+        or target_repository_id != "finance-containers"
+        or not all(isinstance(value, str) and value for value in target_names.values())
+    ):
+        raise ImagePublicationError("image policy is invalid")
+    source_tags = {
+        "backend": f"{backend_repository}:{intent.application_source_revision}",
+        "frontend": f"{frontend_repository}:{intent.application_source_revision}",
+        "proxy": cast(str, proxy_reference),
+    }
+    source_digests = {
+        name: _manifest_digest(runner, reference) for name, reference in source_tags.items()
+    }
+    if not cast(str, proxy_reference).endswith(f"@{source_digests['proxy']}"):
+        raise ImagePublicationError("Cloud SQL proxy policy digest does not match its manifest")
+    source_images = {
+        name: f"{reference.split('@', 1)[0].split(':', 1)[0]}@{source_digests[name]}"
+        for name, reference in source_tags.items()
+    }
+    for name in ("backend", "frontend"):
+        _verify_attestation(
+            runner,
+            reference=source_images[name],
+            repository=repository,
+            source_revision=intent.application_source_revision,
+        )
+    registry_host = f"{region}-docker.pkg.dev"
+    auth = runner.run(
+        ["gcloud", "auth", "configure-docker", registry_host, "--quiet"],
+        timeout_seconds=120,
+    )
+    if auth.returncode != 0:
+        raise ImagePublicationError("Artifact Registry Docker authentication failed")
+    target_root = f"{registry_host}/{intent.project_id}/finance-containers"
+    target_images = {
+        name: _copy_if_needed(
+            runner,
+            source=source_images[name].split("@", 1)[0],
+            source_digest=source_digests[name],
+            target_repository=f"{target_root}/{target_names[name]}",
+            target_tag=(
+                intent.application_source_revision
+                if name != "proxy"
+                else f"proxy-{source_digests[name].removeprefix('sha256:')}"
+            ),
+            project_id=intent.project_id,
+            region=region,
+        )
+        for name in ("backend", "frontend", "proxy")
+    }
+    record = ImagePublicationRecord(
+        deployment_id=intent.deployment_id,
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        region=region,
+        backend_source_image=source_images["backend"],
+        frontend_source_image=source_images["frontend"],
+        cloud_sql_proxy_source_image=source_images["proxy"],
+        backend_image=target_images["backend"],
+        frontend_image=target_images["frontend"],
+        cloud_sql_proxy_image=target_images["proxy"],
+        published_at=published_at or datetime.now(UTC),
+    )
+    try:
+        store.write_image_publication(deployment_directory, record)
+    except OperatorRecordError as error:
+        raise ImagePublicationError("image publication record could not be created") from error
+    return record

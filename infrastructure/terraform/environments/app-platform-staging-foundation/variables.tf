@@ -18,9 +18,7 @@ variable "monthly_budget_usd" {
   type = number
 }
 
-variable "state_bucket_name" {
-  type = string
-}
+variable "delivery_service_account_email" { type = string }
 
 variable "integration_bundle_digest" {
   type = string
@@ -47,24 +45,4 @@ variable "cloud_sql_proxy_image" {
 variable "database_tier" {
   type    = string
   default = "db-g1-small"
-}
-
-variable "repository" {
-  type    = string
-  default = "hankgalt/ai_finance_assitant"
-}
-
-variable "repository_id" {
-  type    = string
-  default = "1435001816"
-}
-
-variable "repository_owner_id" {
-  type    = string
-  default = "2118128"
-}
-
-variable "ref" {
-  type    = string
-  default = "refs/heads/main"
 }

@@ -210,9 +210,10 @@ historical-infrastructure-check: infrastructure-format-check
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
 	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py
 
-## Validate only the M12 App Platform foundation and attachment roots, plans, and contracts.
+## Validate only the M12 App Platform Finance roots, plans, and contracts.
 app-platform-infrastructure-check: infrastructure-format-check infrastructure-python-check
 	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/environments/app-platform-staging-delivery && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-attachments && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate

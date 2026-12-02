@@ -435,7 +435,7 @@ def test_trivy_scans_pin_a_supported_action_and_scanner_version() -> None:
     assert images.count(PINNED_TRIVY_VERSION) == 4
 
 
-def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
+def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     images = _workflow("images.yml")
     trigger = images.split("permissions:", maxsplit=1)[0]
     pull_request_job = images.split("  build-scan:\n", maxsplit=1)[1].split(
@@ -443,6 +443,7 @@ def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
     )[0]
     publish_job = images.split("  build-scan-publish:\n", maxsplit=1)[1]
     main_push_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    manual_guard = "github.event_name == 'workflow_dispatch'"
 
     assert re.search(r"^  pull_request:\n    branches: \[main\]$", trigger, re.MULTILINE)
     assert "if: github.event_name == 'pull_request'" in pull_request_job
@@ -453,6 +454,10 @@ def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
     assert pull_request_job.count("scan-type: image") == 2
     assert "if: github.event_name != 'pull_request'" in publish_job
     assert publish_job.count(main_push_guard) == 4
+    assert publish_job.count(manual_guard) == 5
+    assert "expected_source_revision:" in trigger
+    assert 'test "$GITHUB_SHA" = "$EXPECTED_SOURCE_REVISION"' in publish_job
+    assert "attest-build-provenance" in publish_job
 
 
 def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
