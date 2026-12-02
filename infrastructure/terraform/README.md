@@ -186,12 +186,13 @@ make app-platform-deployment-intent QUALIFICATION_KIND=candidate
 make app-platform-attachments-check
 ```
 
-The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, and application-
-default authentication; exact GCP project identity, billing, parent, lifecycle, and bootstrap-
-service readback against `.env/.gcp.env`; a clean worktree whose exact `HEAD` equals its configured
-upstream; a non-`main` branch for `candidate` or `main` for `release`; and the complete current M12
-Terraform and two-attachment contract gate. It does not print authenticated identities, billing
-details, access tokens, or raw provider output.
+The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, an active gcloud
+project equal to `FA_GCP_PROJECT_ID`, and application-default authentication; exact GCP project
+identity, billing, parent, lifecycle, and bootstrap-service readback against `.env/.gcp.env`; a
+clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` branch for
+`candidate` or `main` for `release`; and the complete current M12 Terraform and two-attachment
+contract gate. It does not print authenticated identities, billing details, access tokens, or raw
+provider output and never changes the active gcloud configuration.
 
 Intent creation requires separate approval before provider inspection and before writing the exact
 derived transaction. It creates owner-private mode-0600 records in ignored

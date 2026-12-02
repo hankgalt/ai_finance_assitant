@@ -100,14 +100,24 @@ def _verify_github_authentication(runner: GitHubRunner) -> None:
         raise CandidatePreflightError("GitHub CLI authentication is not ready")
 
 
-def _verify_gcp_authentication(runner: GcpCommandRunner) -> None:
-    """Require exactly one active gcloud identity and usable application-default credentials."""
+def _verify_gcp_authentication(
+    runner: GcpCommandRunner,
+    *,
+    expected_project_id: str,
+) -> None:
+    """Require authenticated gcloud identities and the exact configured Finance project."""
 
     accounts_result = runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"])
     adc_result = runner.run(["auth", "application-default", "print-access-token"])
-    if accounts_result.returncode != 0 or adc_result.returncode != 0:
+    active_project_result = runner.run(["config", "get-value", "project"])
+    if (
+        accounts_result.returncode != 0
+        or adc_result.returncode != 0
+        or active_project_result.returncode != 0
+    ):
         raise CandidatePreflightError(
-            "active gcloud CLI and application-default authentication are required"
+            "active gcloud CLI, project configuration, and application-default authentication "
+            "are required"
         )
     try:
         account_documents = json.loads(accounts_result.stdout)
@@ -125,6 +135,11 @@ def _verify_gcp_authentication(runner: GcpCommandRunner) -> None:
         raise CandidatePreflightError(
             "exactly one active gcloud account and valid application-default credentials "
             "are required"
+        )
+    if active_project_result.stdout.strip() != expected_project_id:
+        raise CandidatePreflightError(
+            "active gcloud project does not match FA_GCP_PROJECT_ID; run "
+            f"gcloud config set project {expected_project_id}"
         )
 
 
@@ -148,7 +163,7 @@ def run_candidate_preflight(
     _validate_source_branch(repository, qualification_kind)
     _verify_github_authentication(github_runner or GhCommandRunner())
     gcloud = gcloud_runner or GcloudCommandRunner()
-    _verify_gcp_authentication(gcloud)
+    _verify_gcp_authentication(gcloud, expected_project_id=project.project_id)
     project_result = GcpProjectLifecycle(gcloud).check(project)
     return CandidatePreflightResult(
         qualification_kind=qualification_kind,
@@ -162,6 +177,7 @@ def _success_document(result: CandidatePreflightResult) -> dict[str, object]:
     """Return a bounded summary that excludes authenticated identities and provider output."""
 
     return {
+        "active_gcloud_project": result.project_id,
         "exact_head_pushed": result.repository.pushed,
         "gcp_authentication": "verified",
         "github_authentication": "verified",

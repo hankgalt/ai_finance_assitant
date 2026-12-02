@@ -73,7 +73,14 @@ class FakeGitHubRunner:
 class FakeGcloudRunner:
     """Return authenticated exact-project readback for preflight."""
 
-    def __init__(self, *, adc_ready: bool = True, project_number: str = PROJECT_NUMBER) -> None:
+    def __init__(
+        self,
+        *,
+        active_project_id: str = PROJECT_ID,
+        adc_ready: bool = True,
+        project_number: str = PROJECT_NUMBER,
+    ) -> None:
+        self.active_project_id = active_project_id
         self.adc_ready = adc_ready
         self.project_number = project_number
         self.calls: list[tuple[str, ...]] = []
@@ -93,6 +100,8 @@ class FakeGcloudRunner:
             return CommandResult(
                 0 if self.adc_ready else 1, "test-token" if self.adc_ready else "", ""
             )
+        if command[:3] == ("config", "get-value", "project"):
+            return CommandResult(0, self.active_project_id, "")
         if command[:2] == ("projects", "describe"):
             return CommandResult(
                 0,
@@ -138,13 +147,14 @@ def test_preflight_accepts_only_the_branch_for_qualification_kind(
     """Accept a clean pushed feature Candidate or clean pushed main Release."""
 
     github = FakeGitHubRunner()
+    gcloud = FakeGcloudRunner()
     result = run_candidate_preflight(
         qualification_kind=qualification_kind,
         project_environment=_project_environment(),
         repository_root=tmp_path,
         git_runner=FakeGitRunner(branch),
         github_runner=github,
-        gcloud_runner=FakeGcloudRunner(),
+        gcloud_runner=gcloud,
     )
 
     assert result.repository.branch == branch
@@ -152,6 +162,7 @@ def test_preflight_accepts_only_the_branch_for_qualification_kind(
     assert result.project_id == PROJECT_ID
     assert result.project_number == PROJECT_NUMBER
     assert github.calls == [("auth", "status")]
+    assert ("config", "get-value", "project") in gcloud.calls
 
 
 @pytest.mark.parametrize(
@@ -217,3 +228,19 @@ def test_preflight_requires_project_number_to_match_gcp_env(tmp_path: Path) -> N
             github_runner=FakeGitHubRunner(),
             gcloud_runner=FakeGcloudRunner(project_number="999999999999"),
         )
+
+
+def test_preflight_requires_active_gcloud_project_to_match_gcp_env(tmp_path: Path) -> None:
+    """Reject a valid login whose active gcloud configuration selects another project."""
+
+    gcloud = FakeGcloudRunner(active_project_id="unrelated-project")
+    with pytest.raises(CandidatePreflightError, match="gcloud config set project"):
+        run_candidate_preflight(
+            qualification_kind="candidate",
+            project_environment=_project_environment(),
+            repository_root=tmp_path,
+            git_runner=FakeGitRunner("feat/app-platform-attachments"),
+            github_runner=FakeGitHubRunner(),
+            gcloud_runner=gcloud,
+        )
+    assert ("projects", "describe", PROJECT_ID, "--format=json") not in gcloud.calls
