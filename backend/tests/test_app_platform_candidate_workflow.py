@@ -69,6 +69,8 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
     assert 'gh workflow run images.yml --repo "$REPOSITORY" --ref "$SOURCE_BRANCH"' in wizard
     assert "OBSERVED_BUNDLE_DIGEST" in wizard
     assert "PLATFORM_BUNDLE_DIGEST=$(jq -er" in wizard
+    assert "INTEGRATION_INPUT=" not in wizard
+    assert "PROJECTION=" not in wizard
 
 
 def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:

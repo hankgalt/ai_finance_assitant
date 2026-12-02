@@ -329,12 +329,10 @@ OBSERVED_BUNDLE_DIGEST=$(cd "$REPO_ROOT/backend" && uv run python -m \
   warn "received Platform bundle does not match the Platform-produced digest"
   exit 1
 }
-PROJECTION="$TEMP_DIR/finance-infrastructure-integration-input.v1.json"
 cd "$REPO_ROOT/backend"
 uv run python -m ai_finance_assistant.platform_integration.operator_cli project-bundle \
-  --bundle "$PLATFORM_BUNDLE_PATH" --bundle-digest "$PLATFORM_BUNDLE_DIGEST" \
-  --output "$PROJECTION"
-say "The application validated the bundle and produced its narrow infrastructure projection."
+  --bundle "$PLATFORM_BUNDLE_PATH" --bundle-digest "$PLATFORM_BUNDLE_DIGEST" >/dev/null
+say "The application validated the bundle; import will generate its private projection."
 
 stage "Create the immutable Candidate transaction"
 INTENT_RESULT="$TEMP_DIR/intent-result.json"
@@ -347,8 +345,7 @@ TRANSACTION="$REPO_ROOT/.operator-records/$RECORD_DIRECTORY"
 make -C "$REPO_ROOT" app-platform-bundle-import \
   DEPLOYMENT_ID="$DEPLOYMENT_ID" \
   INTEGRATION_BUNDLE="$PLATFORM_BUNDLE_PATH" \
-  INTEGRATION_BUNDLE_DIGEST="$PLATFORM_BUNDLE_DIGEST" \
-  INTEGRATION_INPUT="$PROJECTION"
+  INTEGRATION_BUNDLE_DIGEST="$PLATFORM_BUNDLE_DIGEST"
 say "Created private transaction $DEPLOYMENT_ID."
 
 stage "Publish the exact Candidate images"

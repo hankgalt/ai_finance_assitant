@@ -649,6 +649,10 @@ The current continuation extends that checkpoint without claiming a live Candida
 - the wizard consumes the `platform-outputs` path and independent digest as one machine result,
   checks the received bytes against that digest, and retains the App Platform handoff,
   registration, and active-generation results instead of accepting operator-restated values;
+- bundle import no longer exposes the deterministic Finance infrastructure-projection path as an
+  operator input; the operator wrapper creates that least-data document privately, passes it only
+  across the application/infrastructure package seam, persists its canonical transaction copy, and
+  removes the temporary artifact;
 - the knowledge stage generates a transaction-private fresh-destination contract from the existing
   qualified collection artifacts, accepts key payloads only through hidden input and
   execution-scoped mode-0600 files, stores only positive Secret Manager versions, proves runtime
@@ -712,6 +716,20 @@ The correction changes only validation: approved repair still materializes the i
 Service Usage, validates the returned project-derived email, and ensures the exact unconditional
 project-policy binding. It neither weakens the prerequisite nor claims direct ownership of the
 Google-managed service agent.
+
+Bundle-import operator-interface verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| `bash -n infrastructure/terraform/scripts/import-app-platform-bundle.sh` and Candidate wizard syntax | passed |
+| focused infrastructure wrapper/project tests | passed; 42 tests verified internal projection generation, identical seam path consumption, cleanup, project checks, and the simplified Make interface |
+| focused Candidate workflow/application projection tests | passed; 10 tests verified the wizard no longer supplies a projection path while retaining full bundle validation |
+| `make infrastructure-python-check` | passed; formatting, lint, type checking, and 105 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | passed; all six M12 Terraform roots, both plan-policy checks, and 83 scoped backend tests passed |
+| `git diff --check` | passed |
+
+No live bundle was imported, no operator transaction was created or changed, and no cloud or App
+Platform mutation occurred during this interface verification.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

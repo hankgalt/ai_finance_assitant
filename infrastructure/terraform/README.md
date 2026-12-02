@@ -220,6 +220,13 @@ partial/public/wrong network or identity posture, tests all-or-none provider nor
 handoff construction, and exercises the application identity/runtime policy. Neither command
 applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.
 
+Bundle import takes the immutable deployment ID, externally received Platform Integration Bundle
+path, and App Platform-produced canonical digest. It does not accept an operator-selected Finance
+integration-input path. The wrapper generates that versioned least-data projection through the
+application package in a mode-0700 temporary directory, passes it to the independent infrastructure
+package, persists the canonical mode-0600 transaction inputs, and removes the temporary projection
+on success or failure.
+
 Once the later Candidate workflow has populated build, foundation, knowledge, migration, and
 integration records, validate the exact transaction rather than restating those values:
 

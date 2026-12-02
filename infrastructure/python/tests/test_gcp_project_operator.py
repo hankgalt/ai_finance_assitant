@@ -1187,6 +1187,11 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
     assert "platform-connect-check: gcp-project-check" in makefile
     assert "enable-platform-connect:" in makefile
     assert "gcp_project_cli enable-platform-connect" in makefile
+    bundle_import = makefile.split("app-platform-bundle-import:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    assert "INTEGRATION_INPUT" not in bundle_import
+    assert "import-app-platform-bundle.sh" in bundle_import
     for target in (
         "app-platform-bundle-import",
         "app-platform-layer-input",

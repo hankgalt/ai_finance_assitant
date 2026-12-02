@@ -769,6 +769,11 @@ the exact intent and input-record digests, tool versions, action counts, and pol
 must later consume that exact saved plan without replanning and append a separate result. Provider
 readback—not the local record alone—establishes current cloud state; committed EVAL-21 evidence
 retains only the least-data revision/digest/generation/result links required for qualification.
+The operator supplies the externally produced Platform bundle path and independent digest, but
+never supplies a Finance integration-input path. Bundle import application-validates the source,
+generates the deterministic least-data projection in an owner-private temporary directory, imports
+the canonical projection into the fixed transaction path, and removes the temporary artifact on
+success or failure.
 
 The live Finance transaction is layered `bootstrap` → `delivery` → `foundation` → `attachments`.
 `bootstrap` creates the protected state bucket locally and then pushes its state into that bucket's

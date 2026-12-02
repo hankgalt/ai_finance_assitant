@@ -302,9 +302,8 @@ app-platform-bundle-import:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
-	@test -n "$(INTEGRATION_INPUT)" || (echo "INTEGRATION_INPUT is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.platform_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --bundle "$(INTEGRATION_BUNDLE)" --bundle-digest "$(INTEGRATION_BUNDLE_DIGEST)" --integration-input "$(INTEGRATION_INPUT)"
+	./infrastructure/terraform/scripts/import-app-platform-bundle.sh "$(DEPLOYMENT_ID)" "$(INTEGRATION_BUNDLE)" "$(INTEGRATION_BUNDLE_DIGEST)"
 
 ## Create one private record-derived Terraform variable file for bootstrap, delivery, or foundation.
 app-platform-layer-input:

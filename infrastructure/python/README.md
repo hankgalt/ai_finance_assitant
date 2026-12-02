@@ -69,6 +69,13 @@ selectors required by the attachment record and Terraform `secret_key_ref`; key 
 enter these documents. The attachment-resolution terminal result omits even those selectors, and
 credential-free qualification writes its temporary variable file explicitly at mode 0600.
 
+`make app-platform-bundle-import` accepts only the deployment ID, external Platform Integration
+Bundle path, and independently supplied bundle digest. Its operator wrapper application-validates
+the bundle, generates the deterministic Finance infrastructure projection in an owner-private
+temporary directory, passes that internal path across the package seam, and always removes the
+temporary artifact. The infrastructure CLI retains `--integration-input` as an internal package
+and test interface; it is not a human operator input.
+
 Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foundation`, and
 `attachments`. The delivery layer must precede image publication because it owns the immutable
 Finance registry; foundation consumes only digest-preserving image records. Every plan is rendered,
