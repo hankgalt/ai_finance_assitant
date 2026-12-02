@@ -20,8 +20,10 @@ lifecycle to inspect and, after separate approval, repair only Finance-owned pre
 required services include Resource Manager, Compute, IAM, Cloud Run, and Service Usage. The repair
 materializes the exact project-number-derived Google-managed Cloud Run service identity when
 absent, additively ensures its normal `roles/run.serviceAgent` project role, and requires fresh
-readback. App Platform remains responsible for Shared VPC association and host/subnet grants; this
-package never performs those platform mutations.
+project-policy readback. It does not attempt to describe that service agent through the IAM
+service-account API because Google-managed service agents do not reside in the customer project
+and cannot be accessed directly. App Platform remains responsible for Shared VPC association and
+host/subnet grants; this package never performs those platform mutations.
 
 `.env/.gcp.env` remains the only local source for the operator-selected GCP project, bootstrap
 scope, billing account, and bounded monthly-budget selection. `.env/.finance.env` now accepts only
@@ -40,9 +42,10 @@ Candidate revision or use `QUALIFICATION_KIND=release` for an exact pushed `main
 read-only gate requires a clean worktree, exact `HEAD` at its configured upstream, working GitHub
 CLI authentication, one active gcloud account, an active gcloud project equal to
 `FA_GCP_PROJECT_ID`, working application-default credentials, and an exact project-number,
-parent, billing, lifecycle, service, and identity readback matching `.env/.gcp.env`. It then runs
-the current M12 Terraform and two-attachment contract gate. Authenticated identities, billing
-details, tokens, and raw provider output are not printed.
+parent, billing, lifecycle, and service readback matching `.env/.gcp.env`, plus the exact Cloud Run
+service-agent project-policy binding. It then runs the current M12 Terraform and two-attachment
+contract gate. Authenticated identities, billing details, tokens, and raw provider output are not
+printed.
 
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it

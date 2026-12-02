@@ -741,9 +741,16 @@ Google-managed Cloud Run service identity; and that identity's normal additive
 `roles/run.serviceAgent` binding in the Finance project. `enable-platform-connect` performs one
 read-only inspection approval, displays only missing prerequisite labels, and obtains a separate
 repair approval before enabling missing APIs, materializing the missing identity, or ensuring the
-role. It then requires fresh exact readback. A disabled identity fails closed. App Platform does
-not repair this posture: it owns the later Shared VPC association and host-network/subnet grants.
-Every live Finance transaction entry point consumes the same strict project-prerequisite validator;
+role. Because Google-managed service agents do not reside in the customer project and cannot be
+[accessed directly](https://cloud.google.com/iam/docs/service-account-types#service_agents)
+through the IAM service-account API, readback uses the exact unconditional project-policy binding
+that Google documents for
+[Cloud Run Shared VPC readiness](https://cloud.google.com/run/docs/configuring/shared-vpc-direct-vpc).
+Approved repair uses Service Usage's idempotent
+[identity materialization command](https://cloud.google.com/sdk/gcloud/reference/beta/services/identity/create)
+and validates its returned email before ensuring that binding. App Platform does not repair this
+posture: it owns the later Shared VPC association and host-network/subnet grants. Every live
+Finance transaction entry point consumes the same strict project-prerequisite validator;
 credential-free compatibility and plan-policy targets remain provider-independent.
 
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored

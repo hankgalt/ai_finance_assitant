@@ -53,8 +53,10 @@ the missing `cloudresourcemanager.googleapis.com`, `compute.googleapis.com`,
 materializes only the project-number-derived Google-managed Cloud Run service agent when absent,
 and additively ensures its normal unconditional role inside the Finance project. It performs fresh
 readback and creates no Shared VPC association or App Platform resource. `platform-connect-check`
-is the non-mutating alias used by later live operator targets; a disabled identity fails closed for
-manual recovery rather than being silently re-enabled.
+is the non-mutating alias used by later live operator targets. Readback checks the exact
+unconditional project-policy binding rather than attempting the unsupported direct IAM lookup of a
+Google-managed service agent; approved repair validates the email returned by Service Usage's
+idempotent materialization operation before ensuring the binding.
 
 Mutation failures never reflect raw provider output. Known project-ID collisions,
 project-creation authorization failures, and billing-link quota exhaustion are translated into
@@ -70,8 +72,8 @@ not create a second project.
 
 `gcp-project-bootstrap-check` is the non-mutating readiness gate consumed by the actual bootstrap.
 It validates the same local configuration, active `gcloud` account, exact parent, billing account,
-required services, Cloud Run service identity and normal service-agent role, and any readable
-existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
+required services, exact Cloud Run service-agent project-policy binding, and any readable existing
+project posture, then reports `Create`, `Repair`, or `No change`. For an
 inaccessible-or-unused ID it can prove that the surrounding inputs are ready, but it cannot prove
 global ID availability or `resourcemanager.projects.create` permission without attempting the
 confirmed create. The actual bootstrap repeats this same readiness path immediately before asking

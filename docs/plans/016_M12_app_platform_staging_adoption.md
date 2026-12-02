@@ -637,9 +637,11 @@ The current continuation extends that checkpoint without claiming a live Candida
   enforce that posture before handoff;
 - the Finance project lifecycle now includes Compute, IAM, and Cloud Run in its prerequisite set;
   `enable-platform-connect` separately confirms and repairs missing APIs, materializes the exact
-  Cloud Run service identity, additively ensures its normal application-project role, and closes
-  with fresh readback before App Platform connection. Later live transaction commands consume the
-  same strict validation while credential-free compatibility gates remain provider-independent;
+  Cloud Run service identity through Service Usage, additively ensures its exact unconditional
+  application-project role, and closes with project-policy readback before App Platform
+  connection. It does not directly inspect the Google-managed agent through the customer-project
+  IAM service-account API. Later live transaction commands consume the same strict validation
+  while credential-free compatibility gates remain provider-independent;
 - `make app-platform-candidate` now owns the repeatable ten-stage transaction: exact-source
   preflight, Platform connection/bundle, immutable intent, manual exact-revision image workflow,
   three foundation layers, fresh Qdrant release and schema migration, attachment plan/apply,
@@ -694,6 +696,22 @@ Platform-connect prerequisite remediation verification on 2026-12-02:
 This verification proves the prerequisite detection and credential-free compatibility gates. It
 does not claim that the operator approved prerequisite installation, that the Finance project was
 mutated, or that `platform-connect-project` subsequently succeeded.
+
+Google-managed service-agent readback correction verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| `make gcp-project-check` before correction | reproduced `Cloud Run service identity readback failed`; a minimized redacted probe established that direct IAM service-account access returned `iam.serviceAccounts.get` denied even though the active operator had a direct project Owner grant and could read project IAM policy |
+| `uv run pytest -q tests/test_gcp_project_operator.py::test_read_only_check_does_not_directly_access_google_managed_service_agent` before correction | failed at the direct `gcloud iam service-accounts describe` call, proving the regression test was red-capable for the reported failure |
+| the same regression test after correction | passed; project-policy readback validates the exact unconditional service-agent binding without directly accessing the Google-managed identity |
+| `make gcp-project-check` after correction | passed against the selected Finance project with `outcome: verified`; the prior approved preparation had already enabled the required APIs and established the normal service-agent role, and this diagnostic rerun made no cloud mutation |
+| `make infrastructure-python-check` | passed; formatting, lint, type checking, and 104 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | passed; all six M12 Terraform roots, both plan-policy checks, and 83 scoped backend tests passed |
+
+The correction changes only validation: approved repair still materializes the identity through
+Service Usage, validates the returned project-derived email, and ensures the exact unconditional
+project-policy binding. It neither weakens the prerequisite nor claims direct ownership of the
+Google-managed service agent.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

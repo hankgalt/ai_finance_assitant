@@ -133,19 +133,6 @@ class FakeGcloudRunner:
                 json.dumps([{"name": service} for service in sorted(BOOTSTRAP_SERVICES)]),
                 "",
             )
-        if command[:3] == ("iam", "service-accounts", "describe"):
-            email = cloud_run_service_agent_email(self.project_number)
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "disabled": False,
-                        "email": email,
-                        "name": f"projects/-/serviceAccounts/{email}",
-                    }
-                ),
-                "",
-            )
         if command[:2] == ("projects", "get-iam-policy"):
             email = cloud_run_service_agent_email(self.project_number)
             return CommandResult(

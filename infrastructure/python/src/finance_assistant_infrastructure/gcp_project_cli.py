@@ -172,10 +172,7 @@ def _lifecycle_document(result: ProjectLifecycleResult) -> dict[str, object]:
         "billing_account_validated": True,
         "enabled_services": sorted(readback.enabled_services),
         "cloud_run_service_identity": (
-            "ready"
-            if readback.cloud_run_service_agent_email is not None
-            and readback.cloud_run_service_agent_disabled is False
-            else "unavailable"
+            "ready" if readback.cloud_run_service_agent_email is not None else "unavailable"
         ),
         "cloud_run_service_agent_role": (
             "ready" if readback.cloud_run_service_agent_role_granted else "missing"

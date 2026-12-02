@@ -283,7 +283,6 @@ class ProjectReadback:
     billing_enabled: bool
     enabled_services: frozenset[str]
     cloud_run_service_agent_email: str | None
-    cloud_run_service_agent_disabled: bool | None
     cloud_run_service_agent_role_granted: bool
 
 
@@ -639,46 +638,22 @@ class GcpProjectLifecycle:
         project_id: str,
         project_number: str,
         enabled_services: frozenset[str],
-    ) -> tuple[str | None, bool | None, bool]:
-        """Read the exact Cloud Run service identity and its normal project role.
+    ) -> tuple[str | None, bool]:
+        """Read the exact Cloud Run service-agent grant from project IAM policy.
 
-        Identity and IAM reads occur only after the Cloud Run and IAM APIs are confirmed enabled.
-        A provider-confirmed missing identity returns an absent posture so an approved Finance
-        lifecycle can materialize it. Other provider, shape, disabled-identity, or policy failures
-        remain explicit closed readback failures. Raw IAM policy and provider output never leave
-        this adapter, and the method performs no mutation.
+        Google-managed service agents are not customer-project service accounts and cannot be
+        accessed directly through the IAM service-account API. After the Cloud Run and IAM APIs
+        are confirmed enabled, this method therefore follows the provider-supported validation
+        seam: it reads the Finance project policy and accepts only the exact project-number-derived
+        principal with an unconditional ``roles/run.serviceAgent`` binding. The matching email is
+        returned as established posture; absence returns no identity so an approved lifecycle can
+        idempotently materialize it through Service Usage. Provider or policy-shape failures remain
+        explicit. Raw IAM policy never leaves this adapter, and the method performs no mutation.
         """
 
         if not {"iam.googleapis.com", CLOUD_RUN_SERVICE}.issubset(enabled_services):
-            return None, None, False
+            return None, False
         expected_email = cloud_run_service_agent_email(project_number)
-        identity_result = self._runner.run(
-            [
-                "iam",
-                "service-accounts",
-                "describe",
-                expected_email,
-                f"--project={project_id}",
-                "--format=json",
-            ]
-        )
-        if identity_result.returncode != 0:
-            normalized = identity_result.stderr.upper()
-            if "NOT_FOUND" in normalized or "UNKNOWN SERVICE ACCOUNT" in normalized:
-                return None, None, False
-            raise ProjectOperationError("Cloud Run service identity readback failed")
-        identity = _json_object(identity_result, "Cloud Run service identity readback")
-        email = identity.get("email")
-        name = identity.get("name")
-        disabled = identity.get("disabled", False)
-        if (
-            email != expected_email
-            or not isinstance(name, str)
-            or not name.endswith(f"/serviceAccounts/{expected_email}")
-            or not isinstance(disabled, bool)
-        ):
-            raise ProjectOperationError("Cloud Run service identity readback mismatch")
-
         policy = _json_object(
             self._runner.run(["projects", "get-iam-policy", project_id, "--format=json"]),
             "Finance project IAM readback",
@@ -695,7 +670,7 @@ class GcpProjectLifecycle:
             and "condition" not in binding
             for binding in bindings
         )
-        return expected_email, disabled, role_granted
+        return (expected_email if role_granted else None), role_granted
 
     def read(self, project_id: str) -> ProjectReadback | None:
         """Read exact project identity, billing linkage, and enabled-service posture.
@@ -751,7 +726,6 @@ class GcpProjectLifecycle:
         )
         (
             cloud_run_service_agent,
-            cloud_run_service_agent_disabled,
             cloud_run_service_agent_role_granted,
         ) = self._read_cloud_run_service_agent(project_id, project_number, services)
         return ProjectReadback(
@@ -763,7 +737,6 @@ class GcpProjectLifecycle:
             billing_enabled,
             services,
             cloud_run_service_agent,
-            cloud_run_service_agent_disabled,
             cloud_run_service_agent_role_granted,
         )
 
@@ -785,8 +758,6 @@ class GcpProjectLifecycle:
         ]
         if readback is None or readback.cloud_run_service_agent_email is None:
             missing.append("identity:cloud-run-service-agent")
-        elif readback.cloud_run_service_agent_disabled is True:
-            missing.append("identity:cloud-run-service-agent-disabled")
         if readback is None or not readback.cloud_run_service_agent_role_granted:
             missing.append(f"role:{CLOUD_RUN_SERVICE_AGENT_ROLE}")
         return tuple(missing)
@@ -828,10 +799,8 @@ class GcpProjectLifecycle:
             cloud_run_service_agent_email(readback.project_number)
         ):
             raise ProjectOperationError(
-                "Cloud Run service identity is unavailable; run make enable-platform-connect"
+                "Cloud Run service-agent binding is unavailable; run make enable-platform-connect"
             )
-        if require_services and readback.cloud_run_service_agent_disabled is not False:
-            raise ProjectOperationError("Cloud Run service identity is disabled")
         if require_services and not readback.cloud_run_service_agent_role_granted:
             raise ProjectOperationError(
                 "Cloud Run service-agent role is missing; run make enable-platform-connect"
@@ -863,17 +832,13 @@ class GcpProjectLifecycle:
         project readback. A missing Google-managed identity is created through Service Usage and
         validated against the provider-assigned project number. The normal Cloud Run service-agent
         role is added only to that exact identity through an unconditional additive project
-        binding. A disabled identity, provider failure, or response mismatch fails closed. The
-        method does not create workloads, connect Shared VPC, or mutate App Platform.
+        binding. Provider failure or response mismatch fails closed. The method does not use the
+        unsupported direct IAM lookup for a Google-managed service agent, create workloads,
+        connect Shared VPC, or mutate App Platform.
         """
 
         if not PLATFORM_CONNECT_SERVICES.issubset(readback.enabled_services):
             raise ProjectOperationError("platform-connect services are incomplete")
-        if readback.cloud_run_service_agent_disabled is True:
-            raise ProjectOperationError(
-                "Cloud Run service identity is disabled; restore the Google-managed identity "
-                "before platform connection"
-            )
         expected_email = cloud_run_service_agent_email(readback.project_number)
         if readback.cloud_run_service_agent_email is None:
             identity_result = self._run(
@@ -931,11 +896,6 @@ class GcpProjectLifecycle:
         if before is None:
             raise ProjectOperationError("Finance GCP project does not exist")
         self._validate_identity(configuration, before, require_services=False)
-        if before.cloud_run_service_agent_disabled is True:
-            raise ProjectOperationError(
-                "Cloud Run service identity is disabled; restore the Google-managed identity "
-                "before platform connection"
-            )
         missing_assets = self._missing_platform_connect_assets(before)
         if not missing_assets:
             return ProjectLifecycleResult("unchanged", before)

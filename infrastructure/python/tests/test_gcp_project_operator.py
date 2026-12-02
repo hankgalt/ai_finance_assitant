@@ -102,8 +102,6 @@ class FakeGcloudRunner:
         ambiguous_missing_project: bool = False,
         project_create_fails: bool = False,
         billing_link_fails_with_quota: bool = False,
-        service_agent_exists: bool = True,
-        service_agent_disabled: bool = False,
         service_agent_role_granted: bool = True,
     ) -> None:
         """Store deterministic provider posture and failure selections without external access."""
@@ -122,8 +120,6 @@ class FakeGcloudRunner:
         self.ambiguous_missing_project = ambiguous_missing_project
         self.project_create_fails = project_create_fails
         self.billing_link_fails_with_quota = billing_link_fails_with_quota
-        self.service_agent_exists = service_agent_exists
-        self.service_agent_disabled = service_agent_disabled
         self.service_agent_role_granted = service_agent_role_granted
         self.calls: list[tuple[str, ...]] = []
 
@@ -214,21 +210,6 @@ class FakeGcloudRunner:
                 ),
                 "",
             )
-        if command[:3] == ("iam", "service-accounts", "describe"):
-            if not self.service_agent_exists:
-                return CommandResult(1, "", "NOT_FOUND: Unknown service account")
-            email = cloud_run_service_agent_email(self.project_number)
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "disabled": self.service_agent_disabled,
-                        "email": email,
-                        "name": f"projects/-/serviceAccounts/{email}",
-                    }
-                ),
-                "",
-            )
         if command[:2] == ("projects", "get-iam-policy"):
             email = cloud_run_service_agent_email(self.project_number)
             bindings = (
@@ -270,7 +251,6 @@ class FakeGcloudRunner:
             self.services = BOOTSTRAP_SERVICES
             return CommandResult(0, "", "")
         if command[:4] == ("beta", "services", "identity", "create"):
-            self.service_agent_exists = True
             return CommandResult(
                 0,
                 json.dumps({"email": cloud_run_service_agent_email(self.project_number)}),
@@ -443,16 +423,23 @@ def test_project_prerequisites_include_platform_connect_services() -> None:
     }.issubset(BOOTSTRAP_SERVICES)
 
 
-def test_read_only_check_rejects_missing_cloud_run_identity_or_role() -> None:
-    """Fail closed when APIs exist but the project-derived agent posture is incomplete."""
-
-    missing_identity = FakeGcloudRunner(service_agent_exists=False)
-    with pytest.raises(ProjectOperationError, match="service identity is unavailable"):
-        GcpProjectLifecycle(missing_identity).check(_configuration(require_name=False))
+def test_read_only_check_rejects_missing_cloud_run_service_agent_binding() -> None:
+    """Fail closed when the exact project-derived service-agent grant is absent."""
 
     missing_role = FakeGcloudRunner(service_agent_role_granted=False)
-    with pytest.raises(ProjectOperationError, match="service-agent role is missing"):
+    with pytest.raises(ProjectOperationError, match="service-agent binding is unavailable"):
         GcpProjectLifecycle(missing_role).check(_configuration(require_name=False))
+
+
+def test_read_only_check_does_not_directly_access_google_managed_service_agent() -> None:
+    """Validate Google-managed service-agent posture through project IAM only."""
+
+    runner = FakeGcloudRunner()
+
+    result = GcpProjectLifecycle(runner).check(_configuration(require_name=False))
+
+    assert result.outcome == "verified"
+    assert not any(call[:3] == ("iam", "service-accounts", "describe") for call in runner.calls)
 
 
 def test_enable_platform_connect_repairs_only_missing_finance_prerequisites() -> None:
@@ -466,7 +453,6 @@ def test_enable_platform_connect_repairs_only_missing_finance_prerequisites() ->
                 "storage.googleapis.com",
             }
         ),
-        service_agent_exists=False,
         service_agent_role_granted=False,
     )
     previews: list[PlatformConnectPreview] = []
@@ -505,7 +491,6 @@ def test_enable_platform_connect_requires_approval_before_mutation() -> None:
 
     runner = FakeGcloudRunner(
         services=BOOTSTRAP_SERVICES - {"run.googleapis.com"},
-        service_agent_exists=False,
         service_agent_role_granted=False,
     )
 
@@ -515,37 +500,6 @@ def test_enable_platform_connect_requires_approval_before_mutation() -> None:
             confirm=lambda _preview: False,
         )
 
-    assert not any(
-        call[:2] in {("services", "enable"), ("projects", "add-iam-policy-binding")}
-        or call[:4] == ("beta", "services", "identity", "create")
-        for call in runner.calls
-    )
-
-
-def test_enable_platform_connect_refuses_disabled_service_identity_before_mutation() -> None:
-    """Require explicit recovery of a disabled Google-managed identity before repair."""
-
-    runner = FakeGcloudRunner(
-        services=BOOTSTRAP_SERVICES - {"compute.googleapis.com"},
-        service_agent_disabled=True,
-        service_agent_role_granted=False,
-    )
-    confirmation_called = False
-
-    def approve(_preview: PlatformConnectPreview) -> bool:
-        """Record an unexpected request for mutation approval."""
-
-        nonlocal confirmation_called
-        confirmation_called = True
-        return True
-
-    with pytest.raises(ProjectOperationError, match="service identity is disabled"):
-        GcpProjectLifecycle(runner).enable_platform_connect(
-            _configuration(require_name=False),
-            confirm=approve,
-        )
-
-    assert confirmation_called is False
     assert not any(
         call[:2] in {("services", "enable"), ("projects", "add-iam-policy-binding")}
         or call[:4] == ("beta", "services", "identity", "create")
@@ -597,7 +551,6 @@ def test_bootstrap_creates_missing_project_and_returns_provider_number() -> None
         billing_account=None,
         billing_enabled=False,
         services=frozenset(),
-        service_agent_exists=False,
         service_agent_role_granted=False,
     )
     environment = _environment(FA_GCP_PROJECT_NUMBER="")
@@ -794,7 +747,13 @@ def test_bootstrap_is_unchanged_when_exact_readback_is_already_complete() -> Non
     )
 
     assert result.outcome == "unchanged"
-    assert len(runner.calls) == 8
+    assert not any(
+        call[:2] in {("projects", "create"), ("services", "enable")}
+        or call[:3] == ("billing", "projects", "link")
+        or call[:4] == ("beta", "services", "identity", "create")
+        or call[:2] == ("projects", "add-iam-policy-binding")
+        for call in runner.calls
+    )
 
 
 def test_bootstrap_refuses_wrong_existing_parent_before_any_mutation() -> None:
@@ -1105,7 +1064,6 @@ def test_cli_enable_platform_connect_displays_and_repairs_missing_assets(
     _set_project_environment(monkeypatch)
     runner = FakeGcloudRunner(
         services=BOOTSTRAP_SERVICES - {"run.googleapis.com"},
-        service_agent_exists=False,
         service_agent_role_granted=False,
     )
     answers = iter(("yes", "yes"))
