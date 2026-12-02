@@ -14,16 +14,17 @@ Status snapshot: 2026-12-01
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. Commits `46b736a` and `c70dc08` are implementation
-  checkpoints; the worktree now adds the repeatable ten-stage Candidate operator path, but no live
-  Candidate transaction, apply, target, registration, active route, owner bootstrap, or Candidate
-  evidence exists yet.
+  `feat/platform-application-attachments`. Commits through `38e2756` are pushed implementation
+  checkpoints; the branch also tightens least-data handling for the repeatable ten-stage Candidate
+  operator path, but no live Candidate transaction, apply, target, registration, active route,
+  owner bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review, commit, and push the completed Finance Candidate operator path,
-  then run `make app-platform-candidate` for that exact revision. The delivery sequence is Platform
+- **Immediate next step:** Once the least-data security fix for the completed Finance Candidate
+  operator path is committed and pushed, run `make app-platform-candidate` for that exact revision.
+  The delivery sequence is Platform
   project connection/bundle → immutable intent → exact image workflow → `bootstrap` → `delivery` →
   provenance-verified image mirrors → `foundation` → fresh knowledge/migration → `attachments` →
   complete handoff/registration → owner bootstrap and credential-free EVAL-21. App Platform must

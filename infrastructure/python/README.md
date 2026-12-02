@@ -53,7 +53,10 @@ mutable `latest` pointer is authoritative. `finance-deployment-operator-records.
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
 generated attachment-resolution, validated-plan, exact apply-result, and bounded Terraform-output
 shapes. Binary saved plans and rendered plan JSON are Terraform assets referenced by digest, not
-record documents.
+record documents. Secret Manager resource IDs and positive numeric versions are non-secret
+selectors required by the attachment record and Terraform `secret_key_ref`; key payloads never
+enter these documents. The attachment-resolution terminal result omits even those selectors, and
+credential-free qualification writes its temporary variable file explicitly at mode 0600.
 
 Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foundation`, and
 `attachments`. The delivery layer must precede image publication because it owns the immutable

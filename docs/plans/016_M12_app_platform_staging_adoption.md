@@ -7,13 +7,14 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits `46b736a` and `c70dc08` on
-`feat/platform-application-attachments` are implementation checkpoints, and the current worktree
-adds the repeatable Candidate operator path, but Slice 4 has not exited: no Candidate transaction, Terraform
-apply, Cloud Run target, App Platform registration, active route, owner bootstrap, or Candidate
-evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the
-owner at `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live
-staging Candidate deployment.**
+revision `6aa98b2`. Slice 4 is current. Commits through `38e2756` on
+`feat/platform-application-attachments` are pushed implementation checkpoints, and the branch also
+tightens least-data handling for the repeatable Candidate operator path, but Slice 4 has not exited:
+no Candidate transaction, Terraform apply, Cloud Run target, App Platform registration, active
+route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
+non-`main` revision is available to the owner at
+`https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
+Candidate deployment.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035; EVAL-21
@@ -638,6 +639,9 @@ The current continuation extends that checkpoint without claiming a live Candida
   execution-scoped mode-0600 files, stores only positive Secret Manager versions, proves runtime
   read-only access and alias rollback/restoration, and requires Qdrant revocation plus destruction
   of the temporary release version before attachment resolution; and
+- the qualification variable file is explicitly mode 0600; Secret Manager resource IDs and numeric
+  versions remain non-secret Terraform selectors, while the attachment-resolution terminal result
+  omits both selectors and key payloads; and
 - the existing deployed Playwright journey now accepts an explicit target origin, owner display
   email, and identity mode, preserving the historical IAP defaults while allowing the exact
   `apps-staging.comfforts.com` App Platform Candidate route.
@@ -655,6 +659,15 @@ Current continuation verification on 2026-12-01:
 These are implementation prerequisites only. They do not assert that a Platform bundle was
 received, an image workflow ran, Terraform was applied, a Qdrant destination was selected,
 knowledge or migration completed, targets were registered, or route qualification passed.
+
+Least-data security remediation verification on 2026-12-01:
+
+| Check | Actual result |
+|---|---|
+| `uv run pytest -q tests/test_attachments.py tests/test_resolution_cli.py` from `infrastructure/python/` | passed; 13 tests proved owner-only immutable qualification inputs and least-data attachment-resolution output |
+| `make app-platform-infrastructure-check` | passed after the sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 97 infrastructure-package tests, validated all six M12 roots, accepted both credential-free plans, and passed 83 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/type checks and 554 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build passed, and infrastructure formatting/lint/type checks and 97 tests passed; Vite retained its non-failing third-party directive warning |
+| `git diff --check` | passed |
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

@@ -14,6 +14,7 @@ import pytest
 from finance_assistant_infrastructure.attachment_cli import _write_readback
 from finance_assistant_infrastructure.attachment_plan import (
     AttachmentPlanError,
+    _write_private_qualification_variables,
     build_qualification_variables,
     review_attachment_plan,
 )
@@ -333,6 +334,23 @@ def test_readback_output_is_new_absolute_and_owner_readable(tmp_path: Path) -> N
         _write_readback(output, '{"status":"replacement"}')
     with pytest.raises(ValueError, match="must be absolute"):
         _write_readback(Path("relative.json"), '{"status":"passed"}')
+
+
+def test_qualification_variables_are_temporary_owner_only_references(tmp_path: Path) -> None:
+    """Protect exact Terraform selectors without treating them as credential payloads."""
+
+    output = tmp_path / "variables.tfvars.json"
+    variables = {
+        "qdrant_secret_id": "finance-staging-qdrant-runtime-api-key",
+        "qdrant_secret_version": "3",
+    }
+
+    _write_private_qualification_variables(output, variables)
+
+    assert json.loads(output.read_text(encoding="utf-8")) == variables
+    assert output.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(AttachmentPlanError, match="could not be protected"):
+        _write_private_qualification_variables(output, variables)
 
 
 def test_attachment_variables_require_exact_migration_and_bundle_bindings() -> None:

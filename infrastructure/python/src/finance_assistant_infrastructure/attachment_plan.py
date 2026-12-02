@@ -108,6 +108,32 @@ def build_qualification_variables(document: Mapping[str, Any]) -> dict[str, obje
         raise AttachmentPlanError("attachment qualification input is invalid") from error
 
 
+def _write_private_qualification_variables(
+    path: Path,
+    variables: Mapping[str, object],
+) -> None:
+    """Create one owner-only temporary Terraform input containing non-secret references.
+
+    ``path`` must not exist and ``variables`` is the already validated synthetic qualification
+    mapping. The function creates exactly one mode-0600 JSON file, never overwrites an existing
+    path, and reflects neither content nor local paths. Secret Manager resource IDs and positive
+    numeric versions are selectors rather than credential payloads; Terraform requires their exact
+    values to review the Cloud Run ``secret_key_ref`` posture. Filesystem failure becomes one
+    bounded ``AttachmentPlanError`` and leaves no partially authorized provider operation.
+    """
+
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            # These are non-secret Secret Manager selectors; no credential payload is serialized.
+            # codeql[py/clear-text-storage-sensitive-data]
+            output.write(json.dumps(variables))
+    except OSError as error:
+        raise AttachmentPlanError(
+            "credential-free attachment variables could not be protected"
+        ) from error
+
+
 def review_attachment_plan(
     plan: Mapping[str, Any],
     variables: Mapping[str, object],
@@ -291,7 +317,14 @@ def qualify_attachment_plan(
     terraform_root: Path = DEFAULT_TERRAFORM_ROOT,
     runner: CommandRunner | None = None,
 ) -> dict[str, object]:
-    """Compile, review, and reduce one refresh-free plan without applying or retaining inputs."""
+    """Compile, review, and reduce one refresh-free plan without provider access or retention.
+
+    The validated synthetic input is written only to an owner-readable temporary file, Terraform
+    runs with its backend and refresh disabled, and the plan is reduced to the bounded policy
+    summary returned to the caller. The temporary tree is removed on success or failure. Invalid
+    input, local execution failure, malformed plan output, or policy drift raises a bounded
+    ``AttachmentPlanError``; this function never applies Terraform or reads provider state.
+    """
 
     variables = build_qualification_variables(
         read_json_object(input_path, "attachment qualification input")
@@ -308,7 +341,7 @@ def qualify_attachment_plan(
         root = Path(temporary)
         variable_file = root / "variables.tfvars.json"
         plan_file = root / "attachments.tfplan"
-        variable_file.write_text(json.dumps(variables), encoding="utf-8")
+        _write_private_qualification_variables(variable_file, variables)
         selected_runner.run(
             ["init", "-backend=false", "-input=false"], cwd=terraform_root, environment=environment
         )

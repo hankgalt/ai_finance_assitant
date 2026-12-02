@@ -208,7 +208,34 @@ def build_resolution(
     )
 
 
+def _success_document(resolution: AttachmentResolution) -> dict[str, object]:
+    """Return the least-data terminal result without reflecting Secret Manager selectors.
+
+    ``resolution`` is the already persisted immutable record. The returned mapping identifies the
+    deployment and successful operation only; it deliberately omits the secret resource ID and
+    numeric version, both of which remain available in the owner-only transaction record. The pure
+    transformation performs no provider access, persistence, logging, or state transition.
+    """
+
+    return {
+        "deployment_id": resolution.deployment_id,
+        "operation": "attachment-resolution",
+        "status": "created",
+    }
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
+    """Validate and persist one exact attachment resolution with bounded terminal output.
+
+    ``arguments`` selects an immutable deployment, positive runtime-key version, and optional
+    private records root. The command reads the transaction, asks gcloud only whether that exact
+    Secret Manager version is enabled, derives the closed resolution, and writes it once. Invalid
+    input, missing or disabled provider state, inconsistent records, or persistence failure prints
+    a generic refusal and returns two; success prints only deployment and operation status and
+    returns zero. It never reads or prints a secret payload, applies Terraform, or changes cloud or
+    App Platform state.
+    """
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
     parser.add_argument("--qdrant-secret-version", required=True)
@@ -242,12 +269,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 2
     print(
         json.dumps(
-            {
-                "deployment_id": resolution.deployment_id,
-                "operation": "attachment-resolution",
-                "qdrant_secret_version": resolution.qdrant_secret_version,
-                "status": "created",
-            },
+            _success_document(resolution),
             indent=2,
             sort_keys=True,
         )

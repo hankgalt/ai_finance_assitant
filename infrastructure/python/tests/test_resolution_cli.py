@@ -22,7 +22,7 @@ from finance_assistant_infrastructure.operator_records import (
     build_deployment_intent,
     build_runtime_profile,
 )
-from finance_assistant_infrastructure.resolution_cli import build_resolution
+from finance_assistant_infrastructure.resolution_cli import _success_document, build_resolution
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = (
@@ -174,3 +174,8 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
     assert resolution.qdrant_secret_id == "finance-staging-qdrant-runtime-api-key"
     assert resolution.qdrant_secret_version == "3"
     assert resolution.database_name == "finance_assistant"
+    assert _success_document(resolution) == {
+        "deployment_id": intent.deployment_id,
+        "operation": "attachment-resolution",
+        "status": "created",
+    }
