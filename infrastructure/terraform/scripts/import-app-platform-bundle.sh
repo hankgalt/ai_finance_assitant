@@ -35,7 +35,8 @@ fi
 INTENT_PATH=""
 for candidate in \
   "$RECORDS_ROOT/staging/candidate/$DEPLOYMENT_ID/records/deployment-intent.v1.json" \
-  "$RECORDS_ROOT/staging/release/$DEPLOYMENT_ID/records/deployment-intent.v1.json"; do
+  "$RECORDS_ROOT/staging/release/$DEPLOYMENT_ID/records/deployment-intent.v1.json" \
+  "$RECORDS_ROOT/staging/dirty/$DEPLOYMENT_ID/records/deployment-intent.v1.json"; do
   if [[ -f "$candidate" ]]; then
     if [[ -n "$INTENT_PATH" ]]; then
       echo "Finance Platform import refused: deployment transaction is ambiguous" >&2

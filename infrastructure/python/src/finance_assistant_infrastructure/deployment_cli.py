@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
 from finance_assistant_infrastructure.environment import (
     FinanceEnvironmentError,
@@ -29,6 +29,7 @@ from finance_assistant_infrastructure.operator_records import (
     DeploymentIntent,
     OperatorRecordError,
     OperatorRecordStore,
+    QualificationKind,
     build_deployment_intent,
     build_runtime_profile,
     inspect_repository_state,
@@ -84,11 +85,20 @@ def _confirm_intent(intent: DeploymentIntent) -> bool:
     print(f"Derived workload label: {intent.deployment_stage}", file=sys.stderr)
     print(f"Source branch: {intent.source_branch}", file=sys.stderr)
     print(f"Source revision: {intent.application_source_revision}", file=sys.stderr)
+    print(f"Source clean: {str(intent.source_clean).lower()}", file=sys.stderr)
+    if intent.source_snapshot_digest is not None:
+        print(f"Local source snapshot: {intent.source_snapshot_digest}", file=sys.stderr)
     print(f"Attachment revision: {intent.attachment_revision}", file=sys.stderr)
     print(f"Previous attachment revision: {predecessor}", file=sys.stderr)
     print("Provider mode: credential_free", file=sys.stderr)
     print("Model mode: credential_free", file=sys.stderr)
     print("Attachments: api -> finance-backend /api; web -> finance-frontend /", file=sys.stderr)
+    if intent.qualification_kind == "dirty":
+        print(
+            "Testing authority: dirty staging only; this transaction cannot qualify a Candidate "
+            "or Release and its runtime images remain bound to the pushed base revision.",
+            file=sys.stderr,
+        )
     print(
         "This creates one private immutable local transaction and runtime-profile record. It "
         "does not create a Terraform plan, apply Terraform, publish an image, execute a migration, "
@@ -136,6 +146,7 @@ def _success_document(
         "qualification_kind": intent.qualification_kind,
         "record_directory": str(deployment_directory.relative_to(records_root)),
         "source_revision": intent.application_source_revision,
+        "source_snapshot_digest": intent.source_snapshot_digest,
         "status": "created",
         "target_environment": intent.target_environment,
     }
@@ -148,7 +159,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("operation", choices=("intent-create",))
     parser.add_argument(
         "--qualification-kind",
-        choices=("candidate", "release"),
+        choices=("candidate", "release", "dirty"),
         required=True,
     )
     parser.add_argument(
@@ -189,7 +200,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             os.environ,
             selected.finance_environment_file,
         )
-        qualification_kind = cast(Literal["candidate", "release"], selected.qualification_kind)
+        qualification_kind = cast(QualificationKind, selected.qualification_kind)
         runtime_profile = build_runtime_profile(
             qualification_kind=qualification_kind,
             runtime_overrides=runtime_environment,
@@ -203,10 +214,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
         gcloud = GcloudCommandRunner()
         account = _active_gcloud_account(gcloud)
         project_result = GcpProjectLifecycle(gcloud).check(project)
-        repository = inspect_repository_state(repository_root=REPO_ROOT)
+        repository = inspect_repository_state(
+            repository_root=REPO_ROOT,
+            allow_dirty=qualification_kind == "dirty",
+        )
         store = OperatorRecordStore(selected.records_root)
         previous = store.latest_attachment_revision()
-        if qualification_kind == "release" and previous is None:
+        if qualification_kind == "release" and not store.has_candidate_transaction():
             raise OperatorRecordError(
                 "Release intent requires a prior local Candidate deployment transaction"
             )

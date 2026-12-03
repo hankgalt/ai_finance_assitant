@@ -98,12 +98,15 @@
         "deployment_id": { "$ref": "#/$defs/deployment_id" },
         "application_id": { "const": "finance-assistant" },
         "target_environment": { "const": "staging" },
-        "qualification_kind": { "enum": ["candidate", "release"] },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
         "deployment_stage": { "enum": ["qualification", "staging"] },
         "application_source_revision": { "$ref": "#/$defs/source_revision" },
         "source_branch": { "type": "string", "minLength": 1, "maxLength": 255 },
-        "source_clean": { "const": true },
+        "source_clean": { "type": "boolean" },
         "source_pushed": { "const": true },
+        "source_snapshot_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
         "project_id": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
@@ -117,7 +120,31 @@
         "authenticated_gcloud_account": { "type": "string", "minLength": 3, "maxLength": 320 },
         "approved_at": { "type": "string", "format": "date-time" },
         "approved": { "const": true }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "qualification_kind": { "const": "dirty" } } },
+          "then": {
+            "required": ["source_snapshot_digest"],
+            "properties": {
+              "deployment_stage": { "const": "qualification" },
+              "source_clean": { "const": false },
+              "source_snapshot_digest": { "$ref": "#/$defs/digest" }
+            }
+          },
+          "else": {
+            "properties": {
+              "source_clean": { "const": true },
+              "source_snapshot_digest": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "qualification_kind": { "const": "release" } } },
+          "then": { "properties": { "deployment_stage": { "const": "staging" } } },
+          "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        }
+      ]
     },
     "runtime_profile": {
       "type": "object",
@@ -139,13 +166,20 @@
         "document_kind": { "const": "finance-runtime-profile" },
         "application_id": { "const": "finance-assistant" },
         "target_environment": { "const": "staging" },
-        "qualification_kind": { "enum": ["candidate", "release"] },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
         "deployment_stage": { "enum": ["qualification", "staging"] },
         "provider_mode": { "const": "credential_free" },
         "model_mode": { "const": "credential_free" },
         "backend_overrides": { "$ref": "#/$defs/runtime_overrides" },
         "secret_payloads_recorded": { "const": false }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "qualification_kind": { "const": "release" } } },
+          "then": { "properties": { "deployment_stage": { "const": "staging" } } },
+          "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        }
+      ]
     },
     "attachment_resolution": {
       "type": "object",
@@ -257,7 +291,7 @@
         "contract_version": { "const": 1 },
         "document_kind": { "const": "finance-knowledge-release-operation" },
         "deployment_id": { "$ref": "#/$defs/deployment_id" },
-        "qualification_kind": { "enum": ["candidate", "release"] },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
         "deployment_stage": { "enum": ["qualification", "staging"] },
         "application_source_revision": { "$ref": "#/$defs/source_revision" },
         "project_id": {

@@ -90,7 +90,7 @@ def qualification_kind_from_deployment(document: Mapping[str, Any]) -> Qualifica
         or document.get("document_kind") != "finance-deployment-intent"
         or document.get("application_id") != "finance-assistant"
         or document.get("target_environment") != "staging"
-        or document.get("qualification_kind") not in {"candidate", "release"}
+        or document.get("qualification_kind") not in {"candidate", "release", "dirty"}
     ):
         raise PlatformOperatorError("Finance deployment intent is unavailable or invalid")
     return cast(QualificationKind, document["qualification_kind"])
@@ -139,7 +139,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     projection.add_argument("--bundle", type=Path, required=True)
     projection.add_argument("--bundle-digest", required=True)
     projection.add_argument("--deployment-intent", type=Path)
-    projection.add_argument("--qualification-kind", choices=("candidate", "release"))
+    projection.add_argument("--qualification-kind", choices=("candidate", "release", "dirty"))
     projection.add_argument("--output", type=Path)
     digest = subparsers.add_parser("document-digest")
     digest.add_argument("--document", type=Path, required=True)
@@ -150,7 +150,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     handoff.add_argument("--readback", type=Path, required=True)
     handoff.add_argument("--readback-digest", required=True)
     handoff.add_argument("--deployment-intent", type=Path)
-    handoff.add_argument("--qualification-kind", choices=("candidate", "release"))
+    handoff.add_argument("--qualification-kind", choices=("candidate", "release", "dirty"))
     handoff.add_argument("--output", type=Path)
     selected = parser.parse_args(arguments)
     try:

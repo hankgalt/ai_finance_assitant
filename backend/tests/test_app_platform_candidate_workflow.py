@@ -218,10 +218,10 @@ def test_database_privilege_wrapper_preserves_the_application_infrastructure_sea
     assert "TEMP_DIR=$(mktemp -d" in wrapper
     assert "umask 077" in wrapper
     assert "trap cleanup EXIT" in wrapper
-    assert "CURRENT_REVISION" in wrapper
-    assert "UPSTREAM_REVISION" in wrapper
-    assert "backend/artifacts/knowledge/*" in wrapper
-    assert "changes outside generated knowledge evidence are not allowed" in wrapper
+    assert "finance_assistant_infrastructure.source_check" in wrapper
+    assert "MIGRATION_ROLE=${MIGRATION_EMAIL%.gserviceaccount.com}" in wrapper
+    assert "RUNTIME_ROLE=${RUNTIME_EMAIL%.gserviceaccount.com}" in wrapper
+    assert "RETENTION_ROLE=${RETENTION_EMAIL%.gserviceaccount.com}" in wrapper
     assert "--policy-file" in wrapper
     assert "--verification-file" in wrapper
     syntax = subprocess.run(

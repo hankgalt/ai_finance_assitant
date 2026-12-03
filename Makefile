@@ -33,7 +33,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
 	platform-connect-check enable-platform-connect \
 	app-platform-contracts-check app-platform-foundation-check \
-	app-platform-deployment-intent app-platform-bundle-import \
+	app-platform-deployment-intent app-platform-source-check app-platform-bundle-import \
 	source-images-create app-platform-source-images-create app-platform-images-publish \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-deploy \
@@ -306,15 +306,21 @@ app-platform-contracts-check:
 app-platform-foundation-check:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
 
-## Create one approved immutable staging Candidate or Release deployment intent.
+## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli intent-create --qualification-kind "$(QUALIFICATION_KIND)" --target-environment "$(TARGET_ENVIRONMENT)"
+
+## Verify current clean or dirty repository source against one immutable deployment intent.
+app-platform-source-check:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_check --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Import one application-validated Platform bundle projection into an immutable transaction.
 app-platform-bundle-import:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
 	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/import-app-platform-bundle.sh "$(DEPLOYMENT_ID)" "$(INTEGRATION_BUNDLE)" "$(INTEGRATION_BUNDLE_DIGEST)"
 
@@ -325,12 +331,14 @@ source-images-create:
 ## Build or reuse source images whose branch and revision exactly match one Deployment Intent.
 app-platform-source-images-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Create or reuse one exact record-derived input for bootstrap, delivery, foundation, or attachments.
 app-platform-layer-input:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
@@ -338,18 +346,21 @@ app-platform-layer-input:
 app-platform-layer-plan:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator plan --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Apply once or reuse evidence for one previously validated exact saved Terraform layer plan.
 app-platform-layer-apply:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator apply --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Read and bind once, or reuse, one applied Terraform layer's explicit non-secret outputs.
 app-platform-layer-output:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
@@ -357,12 +368,14 @@ app-platform-layer-output:
 app-platform-layer-deploy:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_deployment --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Verify provenance and publish exact intent-bound images into the Finance registry by digest.
 app-platform-images-publish:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
@@ -372,24 +385,28 @@ app-platform-image-publish: app-platform-images-publish
 ## Install and verify base grants, then remove temporary database elevation and Data API access.
 app-platform-database-privileges:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Release and qualify transaction-bound Finance/Tax knowledge without terminal secret entry.
 finance-knowledge-release:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/finance-knowledge-release.sh --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Resolve exact foundation, knowledge, image, and migration values for attachments.
 app-platform-attachment-resolution:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.resolution_cli --deployment-id "$(DEPLOYMENT_ID)"
 
@@ -404,24 +421,28 @@ app-platform-attachments-check:
 ## Validate one exact immutable deployment transaction after read-only project validation.
 app-platform-attachment-input-check:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli check --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Create the private complete-set attachment variables for one immutable transaction.
 app-platform-attachment-input-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli input-create --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Read and validate both deployed Cloud Run targets without changing provider or Platform state.
 app-platform-attachments-readback:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Create or verify one immutable complete-set Application Handoff Request after target readback.
 app-platform-handoff-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	./infrastructure/terraform/scripts/create-app-platform-handoff.sh "$(DEPLOYMENT_ID)"
 
 ## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.

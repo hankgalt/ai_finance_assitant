@@ -27,7 +27,9 @@ choices. The expected Application Handoff Request is compiled from that intent p
 readback, never from operator-authored target claims. All files remain synthetic and inactive.
 
 Live Slice 5 inputs do not reuse this flat synthetic envelope. They are generated into one ignored,
-owner-private transaction under `.operator-records/staging/{candidate|release}/<deployment-id>/`.
+owner-private transaction under
+`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Dirty transactions are
+staging-only tests and never become qualification evidence.
 The immutable intent, runtime profile, attachment resolution, validated-plan and apply-result
 metadata follow `finance-deployment-operator-records.v1`; Platform/integration/handoff/readback
 documents and Terraform plan assets remain private files referenced by digest. No fixture here is

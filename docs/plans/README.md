@@ -19,24 +19,28 @@ Status snapshot: 2026-12-02
   Candidate transaction has applied bootstrap, delivery, and foundation and completed exact-image
   and knowledge qualification. Its first migration execution failed before attachments; review
   then found that M12 had no step to initialize the required base PostgreSQL grants, the
-  high-confidence repository-side cause. Successors `f4c0a46` and `2461cb6` reached the new
-  privilege step. Both created and cleaned up the temporary IAM database user without running the
-  grant SQL; the second proved that ten successful Cloud SQL user-list reads still did not expose
-  usable role evidence. The role projection is therefore no longer accepted as the authorization
-  gate. No target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
+  high-confidence repository-side cause. Successors `f4c0a46` and `2461cb6` established direct
+  IAM-authenticated database verification as the authorization gate. Successor `c65e1fc` reached
+  the reviewed grant policy, where full service-account emails disagreed with the suffix-trimmed
+  PostgreSQL IAM role names and Cloud SQL returned an embedded failure despite a zero process exit.
+  Cleanup still removed the temporary identity and Data API access. The current correction aligns
+  role derivation, treats embedded provider status as failure, and adds exact-snapshot `dirty`
+  staging transactions for non-qualifying operator-flow testing without repeated commits. No
+  target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit, push, and pass protected checks for the IAM-authenticated Data
-  API capability verification and secret-safe operator diagnostics, then create a successor
-  immutable Candidate transaction for that exact revision; the failed `20c439e` migration plus
-  the cleaned-up `f4c0a46` and `2461cb6` privilege operations remain historical and cannot be
-  rebound. Reconcile its
-  foundation stages, repeat fresh knowledge qualification, run
-  `make app-platform-database-privileges DEPLOYMENT_ID=<successor-id>`, verify base-grant and
-  temporary-capability cleanup evidence, and then run `app-platform-migrate`. Continue only after
-  the exact schema-v6 success readback. The full delivery sequence is Platform
+- **Immediate next step:** Review the current correction, then use an immutable staging-only
+  `QUALIFICATION_KIND=dirty` transaction to exercise and, if necessary, refine the corrected
+  database-privilege and migration operator flow against the exact local source snapshot. A dirty
+  transaction is testing only: it cannot qualify a Candidate or Release, satisfy the Release
+  predecessor, or include uncommitted runtime changes in published images. After the flow is
+  proven, commit, push, pass protected checks, and create a new clean Candidate transaction for
+  that exact revision. The failed `20c439e` migration and the cleaned-up `f4c0a46`, `2461cb6`, and
+  `c65e1fc` privilege operations remain immutable history. Reconcile the new Candidate's foundation
+  stages, repeat fresh knowledge qualification, establish and clean up base-grant capability, and
+  run `app-platform-migrate`; continue only after the exact schema-v6 success readback. The full delivery sequence is Platform
   project connection/bundle → immutable intent → intent-bound source-image workflow → `bootstrap`
   → `delivery` → provenance-verified Artifact Registry publication → `foundation` → fresh
   knowledge → database privileges/cleanup → migration → `attachments` →

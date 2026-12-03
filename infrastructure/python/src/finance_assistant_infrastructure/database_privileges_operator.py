@@ -38,6 +38,8 @@ from finance_assistant_infrastructure.operator_records import (
 )
 
 VERIFICATION_MARKER = "finance_database_role_policy_verified"
+CLOUD_IAM_SERVICE_ACCOUNT_SUFFIX = ".gserviceaccount.com"
+POSTGRES_IDENTIFIER_MAX_BYTES = 63
 TEMPORARY_OWNER_VERIFICATION_SQL = (
     "SELECT current_user, pg_has_role(current_user, 'cloudsqlsuperuser', 'MEMBER');"
 )
@@ -59,6 +61,21 @@ class DatabaseContext:
     migration_role: str
     runtime_role: str
     retention_role: str
+
+
+def _database_service_account_role(email: str) -> str:
+    """Return the PostgreSQL role created for one Cloud SQL IAM service account."""
+
+    if not email.endswith(CLOUD_IAM_SERVICE_ACCOUNT_SUFFIX):
+        raise DatabasePrivilegeOperatorError(
+            "foundation output has invalid database service-account identity"
+        )
+    role = email.removesuffix(CLOUD_IAM_SERVICE_ACCOUNT_SUFFIX)
+    if not role or len(role.encode("utf-8")) > POSTGRES_IDENTIFIER_MAX_BYTES:
+        raise DatabasePrivilegeOperatorError(
+            "foundation output has invalid database service-account role"
+        )
+    return role
 
 
 def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
@@ -87,9 +104,9 @@ def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
         instance_name=cast(str, values["instance"]),
         database_name=cast(str, values["database"]),
         schema_name="public",
-        migration_role=cast(str, values["migration"]),
-        runtime_role=cast(str, values["runtime"]),
-        retention_role=cast(str, values["retention"]),
+        migration_role=_database_service_account_role(cast(str, values["migration"])),
+        runtime_role=_database_service_account_role(cast(str, values["runtime"])),
+        retention_role=_database_service_account_role(cast(str, values["retention"])),
     )
 
 
@@ -449,7 +466,25 @@ def _execute_sql(
     )
     if not isinstance(document, Mapping):
         raise DatabasePrivilegeOperatorError(f"{description} readback is invalid")
+    _validate_sql_status(document, description)
     return cast(Mapping[str, Any], document)
+
+
+def _validate_sql_status(document: Mapping[str, Any], description: str) -> None:
+    """Reject database errors embedded in a successful gcloud process result."""
+
+    status = document.get("status")
+    if status is None:
+        return
+    if not isinstance(status, Mapping):
+        raise DatabasePrivilegeOperatorError(f"{description} status readback is invalid")
+    code = status.get("code")
+    if isinstance(code, bool) or not isinstance(code, int):
+        raise DatabasePrivilegeOperatorError(f"{description} status readback is invalid")
+    if code != 0:
+        raise DatabasePrivilegeOperatorError(
+            f"{description} failed with database status code {code}"
+        )
 
 
 def _temporary_owner_readback(
@@ -481,6 +516,7 @@ def _temporary_owner_readback(
         raise DatabasePrivilegeOperatorError(
             "temporary database owner verification readback is invalid"
         )
+    _validate_sql_status(document, "temporary database owner verification")
     return cast(Mapping[str, Any], document)
 
 

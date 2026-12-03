@@ -39,7 +39,7 @@ owner-only live-provider profile and proves restoration to credential-free; prov
 and every other secret payload remain outside both files and enter Secret Manager only through
 that separately approved path.
 
-Before starting either qualification kind, run
+Before starting Candidate or Release qualification, run
 `make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
 Candidate revision or use `QUALIFICATION_KIND=release` for an exact pushed `main` revision. The
 read-only gate requires a clean worktree, exact `HEAD` at its configured upstream, working GitHub
@@ -50,14 +50,24 @@ service-agent project-policy binding. It then runs the current M12 Terraform and
 contract gate. Authenticated identities, billing details, tokens, and raw provider output are not
 printed.
 
+For staging-only operator and Terraform debugging, use `QUALIFICATION_KIND=dirty` for both
+preflight and intent creation. Dirty testing requires a pushed non-`main` base `HEAD` plus local
+source changes and records their exact digest under `.operator-records/staging/dirty/`. Each later
+operator step rechecks that digest. It grants no Candidate or Release authority, cannot satisfy an
+M12 exit gate or Release predecessor, and cannot be promoted. Source-image operations reuse the
+scanned images for base `HEAD`; uncommitted backend/frontend runtime changes are not present in
+those images.
+
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it
-displays the derived clean pushed source, staging target, qualification kind, workload label,
+displays the derived pushed base source and clean/dirty posture, staging target, operation kind,
+workload label,
 project, attachment/predecessor revisions, credential-free posture, and complete attachment set.
 Only then does it atomically create owner-private records under
 `.operator-records/staging/candidate/<deployment-id>/`. Release intent uses
 `QUALIFICATION_KIND=release`, requires exact pushed `main` plus a prior local Candidate transaction,
-and writes under the separate `release` directory. M12 rejects production intent.
+and writes under the separate `release` directory. Dirty intent writes under `dirty`, requires an
+exact local-source snapshot, and is testing-only. M12 rejects production intent.
 
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
@@ -78,7 +88,8 @@ file explicitly at mode 0600.
 
 `make app-platform-bundle-import` accepts only the deployment ID, external Platform Integration
 Bundle path, and independently supplied bundle digest. Its operator wrapper application-validates
-the bundle using Candidate or Release policy derived from the immutable Deployment Intent,
+the bundle using Candidate, Release, or Candidate-compatible dirty-test policy derived from the
+immutable Deployment Intent,
 generates the deterministic Finance infrastructure projection in an owner-private temporary
 directory, passes that internal path across the package seam, and always removes the temporary
 artifact. Candidate permits candidate/unqualified Platform posture and records it exactly; Release
@@ -210,7 +221,8 @@ pass together. It refuses overwrite and reflects no provider values to the termi
 command applies Terraform or contacts App Platform.
 
 After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
-Candidate or Release transaction and every handoff input without additional paths or digests. It
+Candidate, Release, or dirty-test transaction and every handoff input without additional paths or
+digests. It
 compiles the expected request privately and displays the exact local intent and Platform posture
 before asking `y/N` permission to create
 `handoff/application-handoff-request.v1.json`. An identical rerun reports `unchanged` without

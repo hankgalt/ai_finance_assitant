@@ -185,6 +185,19 @@ def test_candidate_qualification_accepts_and_preserves_candidate_platform_postur
     assert projection.qualification_status == "unqualified"
 
 
+def test_dirty_staging_test_accepts_candidate_platform_posture_without_release_authority() -> None:
+    """Use the Candidate-compatible bundle only for an explicitly nonqualifying dirty test."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle["platform_source_authority"] = "candidate"
+    bundle["qualification_status"] = "unqualified"
+
+    consumed = _consume_bundle(bundle, qualification_kind="dirty")
+
+    assert consumed.platform_source_authority == "candidate"
+    assert consumed.qualification_status == "unqualified"
+
+
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [

@@ -214,9 +214,15 @@ clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` b
 contract gate. It does not print authenticated identities, billing details, access tokens, or raw
 provider output and never changes the active gcloud configuration.
 
+`QUALIFICATION_KIND=dirty` is the staging-only testing exception: base `HEAD` must still equal its
+upstream on a non-`main` branch, but local source changes are permitted and digest-bound. The dirty
+transaction can exercise infrastructure and handoff machinery but cannot qualify Candidate or
+Release source, count as a Release predecessor, or be promoted. Its runtime images remain those of
+the pushed base revision.
+
 Intent creation requires separate approval before provider inspection and before writing the exact
 derived transaction. It creates owner-private mode-0600 records in ignored
-`.operator-records/staging/{candidate|release}/<deployment-id>/`, segregates private Terraform
+`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`, segregates private Terraform
 assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
 The attachment gate validates both roots, runs the synthetic seven-resource plan, rejects
 partial/public/wrong network or identity posture, tests all-or-none provider normalization and

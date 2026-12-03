@@ -38,6 +38,7 @@ from finance_assistant_infrastructure.operator_records import (
     build_runtime_profile,
     file_digest,
     inspect_repository_state,
+    verify_repository_source,
 )
 
 REVISION = "5" * 40
@@ -46,9 +47,16 @@ REVISION = "5" * 40
 class FakeGitRunner:
     """Return exact read-only Git values and retain the bounded command sequence."""
 
-    def __init__(self, *, dirty: bool = False, upstream: str = REVISION) -> None:
+    def __init__(
+        self,
+        *,
+        dirty: bool = False,
+        upstream: str = REVISION,
+        tracked_diff: str = "diff --git a/changed.py b/changed.py\n+local change",
+    ) -> None:
         self.dirty = dirty
         self.upstream = upstream
+        self.tracked_diff = tracked_diff
         self.calls: list[tuple[str, ...]] = []
 
     def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
@@ -64,6 +72,23 @@ class FakeGitRunner:
                 " M changed.py" if self.dirty else ""
             ),
             ("rev-parse", "@{upstream}"): self.upstream,
+            (
+                "diff",
+                "--binary",
+                "HEAD",
+                "--",
+                ".",
+                ":(exclude)backend/artifacts/knowledge/**",
+            ): self.tracked_diff if self.dirty else "",
+            (
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+                ":(exclude)backend/artifacts/knowledge/**",
+            ): "",
         }
         return responses[command]
 
@@ -106,6 +131,34 @@ def test_repository_state_requires_clean_exact_upstream_revision(tmp_path: Path)
         inspect_repository_state(
             FakeGitRunner(upstream="6" * 40),
             repository_root=tmp_path,
+        )
+
+
+def test_dirty_repository_state_binds_exact_local_source_without_qualification(
+    tmp_path: Path,
+) -> None:
+    """Allow a pushed base revision only when its local test snapshot is digest-bound."""
+
+    state = inspect_repository_state(
+        FakeGitRunner(dirty=True),
+        repository_root=tmp_path,
+        allow_dirty=True,
+    )
+
+    assert state.clean is False
+    assert state.pushed is True
+    assert state.source_snapshot_digest is not None
+    changed = inspect_repository_state(
+        FakeGitRunner(dirty=True, tracked_diff="different local source"),
+        repository_root=tmp_path,
+        allow_dirty=True,
+    )
+    assert changed.source_snapshot_digest != state.source_snapshot_digest
+    with pytest.raises(OperatorRecordError, match="requires local source changes"):
+        inspect_repository_state(
+            FakeGitRunner(),
+            repository_root=tmp_path,
+            allow_dirty=True,
         )
 
 
@@ -218,6 +271,104 @@ def test_candidate_and_release_intents_derive_stage_and_enforce_branch() -> None
             runtime_profile=release_profile,
             approved_at=datetime(2026, 12, 1, 22, 1, tzinfo=UTC),
         )
+
+
+def test_dirty_intent_is_staging_only_nonqualifying_and_snapshot_bound() -> None:
+    """Keep a dirty test transaction distinct from Candidate and Release authority."""
+
+    profile = build_runtime_profile(qualification_kind="dirty", runtime_overrides={})
+    intent = build_deployment_intent(
+        qualification_kind="dirty",
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch="feat/app-platform-migration",
+            clean=False,
+            pushed=True,
+            source_snapshot_digest="sha256:" + "a" * 64,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=2,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 2, 23, 30, tzinfo=UTC),
+    )
+
+    assert intent.target_environment == "staging"
+    assert intent.qualification_kind == "dirty"
+    assert intent.deployment_stage == "qualification"
+    assert intent.source_clean is False
+    assert intent.source_snapshot_digest == "sha256:" + "a" * 64
+
+
+def test_dirty_intent_rejects_a_changed_local_snapshot(tmp_path: Path) -> None:
+    """Prevent an approved dirty transaction from drifting during operator execution."""
+
+    profile = build_runtime_profile(qualification_kind="dirty", runtime_overrides={})
+    original = inspect_repository_state(
+        FakeGitRunner(dirty=True),
+        repository_root=tmp_path,
+        allow_dirty=True,
+    )
+    intent = build_deployment_intent(
+        qualification_kind="dirty",
+        repository_state=original,
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=2,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 2, 23, 31, tzinfo=UTC),
+    )
+
+    assert (
+        verify_repository_source(
+            intent,
+            FakeGitRunner(dirty=True),
+            repository_root=tmp_path,
+        ).source_snapshot_digest
+        == intent.source_snapshot_digest
+    )
+    with pytest.raises(OperatorRecordError, match="does not match"):
+        verify_repository_source(
+            intent,
+            FakeGitRunner(dirty=True, tracked_diff="different local source"),
+            repository_root=tmp_path,
+        )
+
+
+def test_dirty_transaction_does_not_count_as_release_candidate_predecessor(
+    tmp_path: Path,
+) -> None:
+    """Keep dirty testing outside Candidate and Release qualification lineage."""
+
+    root = tmp_path / ".operator-records"
+    store = OperatorRecordStore(root)
+    dirty_profile = build_runtime_profile(qualification_kind="dirty", runtime_overrides={})
+    dirty = build_deployment_intent(
+        qualification_kind="dirty",
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch="feat/app-platform-migration",
+            clean=False,
+            pushed=True,
+            source_snapshot_digest="sha256:" + "a" * 64,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=dirty_profile,
+        approved_at=datetime(2026, 12, 2, 23, 32, tzinfo=UTC),
+    )
+    store.write_intent(dirty, dirty_profile)
+
+    assert store.latest_attachment_revision() == 1
+    assert store.has_candidate_transaction() is False
+
+    candidate, candidate_profile = _candidate_intent(previous=1)
+    store.write_intent(candidate, candidate_profile)
+    assert store.has_candidate_transaction() is True
 
 
 def test_validated_plan_and_apply_results_append_against_exact_private_assets(

@@ -334,13 +334,17 @@ done
 jq -e --arg deployment_id "$DEPLOYMENT_ID" '
   .document_kind == "finance-deployment-intent" and
   .deployment_id == $deployment_id and
-  (.qualification_kind == "candidate" or .qualification_kind == "release") and
+  (.qualification_kind == "candidate" or .qualification_kind == "release" or
+    .qualification_kind == "dirty") and
   (.deployment_stage == "qualification" or .deployment_stage == "staging") and
-  .source_clean == true and .source_pushed == true and .approved == true
+  ((.qualification_kind == "dirty" and .source_clean == false and
+      (.source_snapshot_digest | test("^sha256:[0-9a-f]{64}$"))) or
+    (.qualification_kind != "dirty" and .source_clean == true and
+      .source_snapshot_digest == null)) and
+  .source_pushed == true and .approved == true
 ' "$INTENT" >/dev/null || { warn "deployment intent is invalid"; exit 1; }
 QUALIFICATION_KIND=$(jq -er '.qualification_kind' "$INTENT")
 DEPLOYMENT_STAGE=$(jq -er '.deployment_stage' "$INTENT")
-SOURCE_BRANCH=$(jq -er '.source_branch' "$INTENT")
 SOURCE_REVISION=$(jq -er '.application_source_revision' "$INTENT")
 PROJECT_ID=$(jq -er '.project_id' "$INTENT")
 jq -e --arg deployment_id "$DEPLOYMENT_ID" --arg revision "$SOURCE_REVISION" '
@@ -358,21 +362,14 @@ jq -e --arg qualification "$QUALIFICATION_KIND" --arg stage "$DEPLOYMENT_STAGE" 
   .provider_mode == "credential_free" and .model_mode == "credential_free" and
   .secret_payloads_recorded == false
 ' "$RUNTIME_PROFILE" >/dev/null || { warn "runtime profile is invalid"; exit 1; }
-cd "$REPO_ROOT"
-[[ -z "$(git status --porcelain)" ]] || { warn "the worktree must be clean"; exit 1; }
-[[ "$(git branch --show-current)" == "$SOURCE_BRANCH" ]] || {
-  warn "current branch does not match the deployment intent"
+(
+  cd "$REPO_ROOT/infrastructure/python"
+  uv run python -m finance_assistant_infrastructure.source_check \
+    --deployment-id "$DEPLOYMENT_ID" >/dev/null
+) || {
+  warn "repository source does not match the deployment intent"
   exit 1
 }
-[[ "$(git rev-parse HEAD)" == "$SOURCE_REVISION" ]] || {
-  warn "current revision does not match the deployment intent"
-  exit 1
-}
-git show-ref --verify --quiet "refs/remotes/origin/$SOURCE_BRANCH" &&
-  git merge-base --is-ancestor "$SOURCE_REVISION" "origin/$SOURCE_BRANCH" || {
-    warn "the exact deployment revision is not present on its remote branch"
-    exit 1
-  }
 say "Verified $QUALIFICATION_KIND/$DEPLOYMENT_STAGE transaction $DEPLOYMENT_ID."
 say "No Qdrant credential payload will be entered into this terminal or written to a document."
 

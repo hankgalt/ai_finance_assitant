@@ -47,24 +47,14 @@ INTENT="$TRANSACTION/records/deployment-intent.v1.json"
   exit 2
 }
 
-INTENT_REVISION=$(jq -er '.application_source_revision' "$INTENT")
-CURRENT_REVISION=$(git -C "$REPO_ROOT" rev-parse HEAD)
-UPSTREAM_REVISION=$(git -C "$REPO_ROOT" rev-parse '@{upstream}')
-[[ "$CURRENT_REVISION" == "$INTENT_REVISION" && "$UPSTREAM_REVISION" == "$INTENT_REVISION" ]] || {
-  warn "repository HEAD and upstream must equal the deployment source revision"
+(
+  cd "$REPO_ROOT/infrastructure/python"
+  uv run python -m finance_assistant_infrastructure.source_check \
+    --deployment-id "$DEPLOYMENT_ID" >/dev/null
+) || {
+  warn "repository source does not match the deployment intent"
   exit 2
 }
-while IFS= read -r status_line; do
-  [[ -z "$status_line" ]] && continue
-  status_path="${status_line:3}"
-  case "$status_path" in
-    backend/artifacts/knowledge/*) ;;
-    *)
-      warn "repository changes outside generated knowledge evidence are not allowed"
-      exit 2
-      ;;
-  esac
-done < <(git -C "$REPO_ROOT" status --porcelain --untracked-files=all)
 
 read_foundation() {
   local expression="$1"
@@ -73,13 +63,22 @@ read_foundation() {
 
 INSTANCE=$(read_foundation '.managed_state.instance_name')
 DATABASE=$(read_foundation '.managed_state.database_name')
-MIGRATION_ROLE=$(read_foundation '.service_account_emails.migration')
-RUNTIME_ROLE=$(read_foundation '.service_account_emails.runtime')
-RETENTION_ROLE=$(read_foundation '.service_account_emails.retention')
+MIGRATION_EMAIL=$(read_foundation '.service_account_emails.migration')
+RUNTIME_EMAIL=$(read_foundation '.service_account_emails.runtime')
+RETENTION_EMAIL=$(read_foundation '.service_account_emails.retention')
 [[ "$INSTANCE" == "aifa-staging-postgres" && "$DATABASE" == "aifa" ]] || {
   warn "foundation managed-state interface is invalid"
   exit 2
 }
+for service_account_email in "$MIGRATION_EMAIL" "$RUNTIME_EMAIL" "$RETENTION_EMAIL"; do
+  [[ "$service_account_email" == *.gserviceaccount.com ]] || {
+    warn "foundation database service-account identity is invalid"
+    exit 2
+  }
+done
+MIGRATION_ROLE=${MIGRATION_EMAIL%.gserviceaccount.com}
+RUNTIME_ROLE=${RUNTIME_EMAIL%.gserviceaccount.com}
+RETENTION_ROLE=${RETENTION_EMAIL%.gserviceaccount.com}
 
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/aifa-database-privileges.XXXXXX")
 chmod 700 "$TEMP_DIR"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -46,6 +47,8 @@ DeploymentId = Annotated[
         max_length=64,
     ),
 ]
+QualificationKind = Literal["candidate", "release", "dirty"]
+DeploymentStage = Literal["qualification", "staging"]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_OPERATOR_RECORDS_ROOT = REPO_ROOT / ".operator-records"
@@ -82,6 +85,13 @@ SAFE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS",
     }
 )
+_KNOWLEDGE_ARTIFACT_PATHSPEC = ":(exclude)backend/artifacts/knowledge/**"
+
+
+def _deployment_stage(qualification_kind: QualificationKind) -> DeploymentStage:
+    """Map non-release testing to the isolated qualification workload label."""
+
+    return "staging" if qualification_kind == "release" else "qualification"
 
 
 class OperatorRecordError(ValueError):
@@ -102,8 +112,8 @@ class RuntimeProfile(_ClosedModel):
     document_kind: Literal["finance-runtime-profile"] = "finance-runtime-profile"
     application_id: Literal["finance-assistant"] = "finance-assistant"
     target_environment: Literal["staging"] = "staging"
-    qualification_kind: Literal["candidate", "release"]
-    deployment_stage: Literal["qualification", "staging"]
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
     provider_mode: Literal["credential_free"] = "credential_free"
     model_mode: Literal["credential_free"] = "credential_free"
     backend_overrides: dict[str, str] = Field(default_factory=dict)
@@ -113,9 +123,7 @@ class RuntimeProfile(_ClosedModel):
     def validate_profile(self) -> RuntimeProfile:
         """Reject secret, derived, or malformed runtime overrides."""
 
-        if self.deployment_stage != (
-            "qualification" if self.qualification_kind == "candidate" else "staging"
-        ):
+        if self.deployment_stage != _deployment_stage(self.qualification_kind):
             raise ValueError("runtime stage does not match qualification kind")
         unsupported = sorted(set(self.backend_overrides) - SAFE_RUNTIME_OVERRIDE_KEYS)
         if unsupported:
@@ -132,12 +140,13 @@ class DeploymentIntent(_ClosedModel):
     deployment_id: DeploymentId
     application_id: Literal["finance-assistant"] = "finance-assistant"
     target_environment: Literal["staging"] = "staging"
-    qualification_kind: Literal["candidate", "release"]
-    deployment_stage: Literal["qualification", "staging"]
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
     application_source_revision: SourceRevision
     source_branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
-    source_clean: Literal[True] = True
+    source_clean: bool = True
     source_pushed: Literal[True] = True
+    source_snapshot_digest: Digest | None = None
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
     attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
@@ -155,13 +164,20 @@ class DeploymentIntent(_ClosedModel):
     def validate_intent(self) -> DeploymentIntent:
         """Require M12 branch/stage semantics and a monotonic attachment revision."""
 
-        expected_stage = "qualification" if self.qualification_kind == "candidate" else "staging"
+        expected_stage = _deployment_stage(self.qualification_kind)
         if self.deployment_stage != expected_stage:
             raise ValueError("deployment stage does not match qualification kind")
-        if self.qualification_kind == "candidate" and self.source_branch == "main":
-            raise ValueError("Candidate deployment requires a non-main source branch")
+        if self.qualification_kind in {"candidate", "dirty"} and self.source_branch == "main":
+            raise ValueError(
+                "Candidate and dirty test deployments require a non-main source branch"
+            )
         if self.qualification_kind == "release" and self.source_branch != "main":
             raise ValueError("Release deployment requires the main source branch")
+        if self.qualification_kind == "dirty":
+            if self.source_clean or self.source_snapshot_digest is None:
+                raise ValueError("dirty test deployment requires an exact local source snapshot")
+        elif not self.source_clean or self.source_snapshot_digest is not None:
+            raise ValueError("Candidate and Release deployments require clean source")
         if self.previous_attachment_revision is None:
             if self.attachment_revision != 1:
                 raise ValueError("first attachment revision must be one")
@@ -338,8 +354,8 @@ class KnowledgeReleaseOperationRecord(_ClosedModel):
         "finance-knowledge-release-operation"
     )
     deployment_id: DeploymentId
-    qualification_kind: Literal["candidate", "release"]
-    deployment_stage: Literal["qualification", "staging"]
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
     application_source_revision: SourceRevision
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     knowledge_contract_sha256: Digest
@@ -352,7 +368,7 @@ class KnowledgeReleaseOperationRecord(_ClosedModel):
     def validate_stage(self) -> KnowledgeReleaseOperationRecord:
         """Require the deployment stage implied by the immutable qualification kind."""
 
-        expected = "qualification" if self.qualification_kind == "candidate" else "staging"
+        expected = _deployment_stage(self.qualification_kind)
         if self.deployment_stage != expected:
             raise ValueError("knowledge release stage does not match qualification kind")
         return self
@@ -486,8 +502,17 @@ class RepositoryState(_ClosedModel):
 
     revision: SourceRevision
     branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
-    clean: Literal[True]
+    clean: bool
     pushed: Literal[True]
+    source_snapshot_digest: Digest | None = None
+
+    @model_validator(mode="after")
+    def validate_snapshot(self) -> RepositoryState:
+        """Bind dirty state to a digest and keep clean state digest-free."""
+
+        if self.clean == (self.source_snapshot_digest is not None):
+            raise ValueError("repository source snapshot posture is invalid")
+        return self
 
 
 class GitRunner(Protocol):
@@ -508,6 +533,16 @@ class SubprocessGitRunner:
             ("symbolic-ref", "--quiet", "--short", "HEAD"),
             ("status", "--porcelain", "--untracked-files=all"),
             ("rev-parse", "@{upstream}"),
+            ("diff", "--binary", "HEAD", "--", ".", _KNOWLEDGE_ARTIFACT_PATHSPEC),
+            (
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+                _KNOWLEDGE_ARTIFACT_PATHSPEC,
+            ),
         }
         command = tuple(arguments)
         if command not in allowed:
@@ -532,31 +567,115 @@ def inspect_repository_state(
     runner: GitRunner | None = None,
     *,
     repository_root: Path = REPO_ROOT,
+    allow_dirty: bool = False,
+    allow_generated_knowledge: bool = False,
 ) -> RepositoryState:
-    """Require one clean branch whose exact HEAD equals its configured upstream."""
+    """Bind a clean source or one exact dirty test snapshot to pushed base HEAD."""
 
     selected = runner or SubprocessGitRunner()
     revision = selected.run(["rev-parse", "HEAD"], cwd=repository_root)
     branch = selected.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository_root)
     status = selected.run(["status", "--porcelain", "--untracked-files=all"], cwd=repository_root)
     upstream = selected.run(["rev-parse", "@{upstream}"], cwd=repository_root)
-    if status:
+    filtered_inspection = allow_dirty or allow_generated_knowledge
+    if status and not filtered_inspection:
         raise OperatorRecordError("deployment source must have a clean working tree")
     if upstream != revision:
         raise OperatorRecordError("deployment source must be pushed at its exact revision")
-    return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
+    if not filtered_inspection:
+        return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
+    tracked_diff = selected.run(
+        ["diff", "--binary", "HEAD", "--", ".", _KNOWLEDGE_ARTIFACT_PATHSPEC],
+        cwd=repository_root,
+    )
+    untracked = selected.run(
+        [
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+            _KNOWLEDGE_ARTIFACT_PATHSPEC,
+        ],
+        cwd=repository_root,
+    )
+    digest = hashlib.sha256()
+    digest.update(b"finance-dirty-source-v1\0")
+    digest.update(revision.encode("ascii"))
+    digest.update(b"\0tracked\0")
+    digest.update(tracked_diff.encode("utf-8"))
+    digest.update(b"\0untracked\0")
+    for relative in sorted(value for value in untracked.split("\0") if value):
+        path = (repository_root / relative).resolve()
+        try:
+            path.relative_to(repository_root.resolve())
+        except ValueError as error:
+            raise OperatorRecordError("dirty source contains an invalid untracked path") from error
+        if path.is_symlink() or not path.is_file():
+            raise OperatorRecordError("dirty source contains an unsupported untracked path")
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        try:
+            with path.open("rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    digest.update(chunk)
+        except OSError as error:
+            raise OperatorRecordError("dirty source could not be read") from error
+        digest.update(b"\0")
+    if not allow_dirty:
+        if tracked_diff or untracked:
+            raise OperatorRecordError(
+                "repository changes outside generated knowledge evidence are not allowed"
+            )
+        return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
+    if not tracked_diff and not untracked:
+        raise OperatorRecordError(
+            "dirty testing requires local source changes outside generated knowledge evidence"
+        )
+    return RepositoryState(
+        revision=revision,
+        branch=branch,
+        clean=False,
+        pushed=True,
+        source_snapshot_digest=f"sha256:{digest.hexdigest()}",
+    )
+
+
+def verify_repository_source(
+    intent: DeploymentIntent,
+    runner: GitRunner | None = None,
+    *,
+    repository_root: Path = REPO_ROOT,
+) -> RepositoryState:
+    """Rebind the current repository to one immutable clean or dirty intent."""
+
+    state = inspect_repository_state(
+        runner,
+        repository_root=repository_root,
+        allow_dirty=intent.qualification_kind == "dirty",
+        allow_generated_knowledge=intent.qualification_kind != "dirty",
+    )
+    if (
+        state.revision != intent.application_source_revision
+        or state.branch != intent.source_branch
+        or state.clean != intent.source_clean
+        or state.source_snapshot_digest != intent.source_snapshot_digest
+    ):
+        raise OperatorRecordError(
+            "repository source does not match the immutable Deployment Intent"
+        )
+    return state
 
 
 def build_runtime_profile(
     *,
-    qualification_kind: Literal["candidate", "release"],
+    qualification_kind: QualificationKind,
     runtime_overrides: Mapping[str, str],
 ) -> RuntimeProfile:
     """Derive the fixed M12 credential-free runtime profile from bounded overrides."""
 
-    deployment_stage: Literal["qualification", "staging"] = (
-        "qualification" if qualification_kind == "candidate" else "staging"
-    )
+    deployment_stage = _deployment_stage(qualification_kind)
     return RuntimeProfile(
         qualification_kind=qualification_kind,
         deployment_stage=deployment_stage,
@@ -566,7 +685,7 @@ def build_runtime_profile(
 
 def build_deployment_intent(
     *,
-    qualification_kind: Literal["candidate", "release"],
+    qualification_kind: QualificationKind,
     repository_state: RepositoryState,
     project_id: str,
     project_number: str,
@@ -589,6 +708,8 @@ def build_deployment_intent(
             deployment_stage=runtime_profile.deployment_stage,
             application_source_revision=repository_state.revision,
             source_branch=repository_state.branch,
+            source_clean=repository_state.clean,
+            source_snapshot_digest=repository_state.source_snapshot_digest,
             project_id=project_id,
             project_number=project_number,
             attachment_revision=attachment_revision,
@@ -638,6 +759,24 @@ class OperatorRecordStore:
         if len(revisions) != len(set(revisions)):
             raise OperatorRecordError("operator records contain duplicate attachment revisions")
         return max(revisions, default=None)
+
+    def has_candidate_transaction(self, target_environment: Literal["staging"] = "staging") -> bool:
+        """Return whether a real Candidate intent exists independently of dirty tests."""
+
+        candidate_root = self.root / target_environment / "candidate"
+        if not candidate_root.exists():
+            return False
+        for path in sorted(candidate_root.glob(f"*/{INTENT_RELATIVE_PATH.as_posix()}")):
+            intent = _read_model(path, DeploymentIntent, "deployment intent")
+            if (
+                intent.target_environment != target_environment
+                or intent.qualification_kind != "candidate"
+            ):
+                raise OperatorRecordError("Candidate operator-record path is invalid")
+            if path != self.deployment_directory(intent) / INTENT_RELATIVE_PATH:
+                raise OperatorRecordError("operator-record path disagrees with deployment intent")
+            return True
+        return False
 
     def write_intent(
         self,

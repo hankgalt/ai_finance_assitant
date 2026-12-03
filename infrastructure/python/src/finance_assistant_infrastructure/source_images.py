@@ -17,6 +17,7 @@ from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
     OperatorRecordStore,
+    QualificationKind,
     RepositoryState,
     inspect_repository_state,
 )
@@ -74,7 +75,7 @@ class SourceImageContext:
     branch: str
     revision: str
     deployment_id: str | None
-    qualification_kind: Literal["candidate", "release"] | None
+    qualification_kind: QualificationKind | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +108,6 @@ def resolve_source_image_context(
 ) -> SourceImageContext:
     """Derive source from Git and optionally bind it to one immutable Deployment Intent."""
 
-    state = repository_state or inspect_repository_state(repository_root=REPO_ROOT)
     selected = dict(policy or load_image_policy())
     repository = selected.get("source_repository")
     publication = selected.get("publication")
@@ -117,19 +117,24 @@ def resolve_source_image_context(
     if not isinstance(workflow, str) or not workflow.startswith(".github/workflows/"):
         raise SourceImageError("image policy workflow is invalid")
 
-    qualification_kind: Literal["candidate", "release"] | None = None
+    qualification_kind: QualificationKind | None = None
+    intent = None
     if deployment_id is not None:
         store = OperatorRecordStore(records_root)
         directory = store.find_deployment(deployment_id)
         intent = store.load_intent(directory)
-        if (
-            state.revision != intent.application_source_revision
-            or state.branch != intent.source_branch
-        ):
-            raise SourceImageError(
-                "repository branch and revision do not match the immutable Deployment Intent"
-            )
         qualification_kind = intent.qualification_kind
+    state = repository_state or inspect_repository_state(
+        repository_root=REPO_ROOT,
+        allow_dirty=qualification_kind == "dirty",
+    )
+    if intent is not None and (
+        state.revision != intent.application_source_revision
+        or state.branch != intent.source_branch
+        or state.clean != intent.source_clean
+        or state.source_snapshot_digest != intent.source_snapshot_digest
+    ):
+        raise SourceImageError("repository source does not match the immutable Deployment Intent")
 
     return SourceImageContext(
         repository=repository,
@@ -368,6 +373,12 @@ def _print_dispatch_preview(context: SourceImageContext) -> None:
     print(f"Source revision: {context.revision}", file=sys.stderr)
     if context.deployment_id is not None:
         print(f"Deployment ID: {context.deployment_id}", file=sys.stderr)
+    if context.qualification_kind == "dirty":
+        print(
+            "Dirty staging testing reuses runtime images for the pushed base revision; local "
+            "changes are not included in these images and grant no qualification authority.",
+            file=sys.stderr,
+        )
     print(
         "This dispatches the trusted GitHub builder for the exact pushed source. The workflow "
         "builds, scans, attests, and publishes backend and frontend source images to GHCR; it "

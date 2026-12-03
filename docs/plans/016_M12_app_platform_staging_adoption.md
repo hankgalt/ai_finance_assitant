@@ -7,17 +7,22 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits through `2461cb6` on
+revision `6aa98b2`. Slice 4 is current. Commits through `c65e1fc` on
 `feat/platform-application-attachments` are pushed implementation checkpoints. A private Candidate
 transaction now has successful bootstrap, delivery, foundation, exact-image, and knowledge-release
 evidence. Its first schema-migration execution failed before attachments and exposed the missing
-base PostgreSQL privilege initialization. The `f4c0a46` and `2461cb6` successors reached that new
-step, but Cloud SQL user-list metadata did not expose usable role evidence even after the second
-transaction's ten bounded reads. Both attempts cleaned up the user and Data API before SQL
-execution. The operator must instead verify the exact IAM-authenticated database capability
-directly. Slice 4 has not exited: no Cloud Run attachment, App
-Platform registration, active route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
-non-`main` revision is available to the owner at
+base PostgreSQL privilege initialization. The `f4c0a46` and `2461cb6` successors established that
+the temporary operator must be verified through an IAM-authenticated database query rather than
+Cloud SQL user-list metadata. The `c65e1fc` successor passed that check and submitted the reviewed
+policy, but both policy execution and verification exposed that it named full service-account
+emails while Terraform created the corresponding PostgreSQL IAM roles without the
+`.gserviceaccount.com` suffix. Cloud SQL returned embedded database status code 3 even though
+`gcloud` exited zero; no grant was established, and mandatory cleanup still removed the temporary
+user and disabled the Data API. The current continuation corrects the role derivation and
+embedded-status handling and introduces exact-snapshot dirty staging transactions for iterative,
+non-qualifying operator-flow testing before another clean successor transaction. Slice 4 has not
+exited: no Cloud Run attachment, App Platform registration, active route, owner bootstrap, or
+Candidate evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
 
@@ -937,6 +942,58 @@ on control-plane role projection. No live privilege retry, SQL grant, migration,
 attachment deployment, or App Platform mutation occurred during the correction. The `2461cb6`
 transaction remains immutable and cleaned up; a new exact pushed Candidate revision must create a
 successor transaction before retry.
+
+Database IAM-role and embedded-status correction on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| exact `c65e1fc` Candidate privilege attempt | the IAM-authenticated capability check passed, but the reviewed grant SQL used full service-account emails and PostgreSQL emitted identifier-truncation notices plus embedded database status code 3 with a missing-role failure while `gcloud` exited zero; because the executor did not inspect that status, it continued to verification, which returned the same embedded failure and surfaced only as invalid readback |
+| provider cleanup readback | passed; the exact temporary operator user was deleted, the Data API was changed to `DISALLOW_DATA_API`, and final user/instance reads completed without a cleanup failure; no success result record was written |
+| minimized red/green regressions | failed before the correction because `database_context()` returned full service-account emails and the SQL executor accepted an embedded nonzero database status; passed after role derivation matched Terraform's suffix-trimmed Cloud SQL users and the executor rejected nonzero status codes without exposing provider messages or identities |
+| `make infrastructure-python-check` | passed; formatting, lint, strict type checking, and 145 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | passed after the sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 145 infrastructure-package tests, validated all six M12 Terraform roots, retained both plan-policy assertion sets, and passed 85 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/typing and 566 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 145 tests passed; Vite retained its non-failing third-party directive warning |
+
+The correction preserves the application-owned SQL and least-privilege assertions; it changes only
+the infrastructure binding from service-account email to the actual PostgreSQL IAM role created by
+the foundation. No live retry, SQL grant, migration, attachment deployment, registration, or App
+Platform mutation occurred during the correction. The failed `c65e1fc` transaction remains
+immutable and cleaned up; after commit and push, a successor Deployment Intent and transaction are
+required before the privilege workflow is retried.
+
+Dirty staging test transactions and exact-source continuation on 2026-12-02:
+
+- `qualification_kind=dirty` is accepted only for M12 staging on a non-`main` branch whose base
+  `HEAD` exactly equals its upstream. It records `source_clean=false` and a deterministic digest of
+  tracked and untracked local source changes, excluding ignored private operator records and
+  generated knowledge evidence;
+- every deployment-ID Make stage re-derives and compares the branch, pushed base revision, clean
+  posture, and local snapshot digest before provider inspection or mutation. Any source drift
+  refuses the transaction rather than silently widening it;
+- dirty transactions use the isolated `qualification` workload label and provisional Platform
+  bundle posture only to test the staging operator flow. They cannot serve as a Candidate
+  predecessor for Release, cannot produce Candidate or Release authority, and are not Slice 4
+  acceptance evidence;
+- source-image creation remains bound to the pushed base revision and the existing scanned,
+  attested workflow. Uncommitted backend or frontend runtime changes are deliberately absent from
+  dirty images, so the posture is useful for testing local operator/infrastructure corrections,
+  not for qualifying altered application runtime code; and
+- the same continuation completes the database-role correction at the shell boundary by supplying
+  the suffix-trimmed Cloud SQL IAM role names to the reviewed SQL renderer. The executor now treats
+  an embedded nonzero Cloud SQL database status as failure even when `gcloud` exits zero.
+
+| Check | Actual result |
+|---|---|
+| dirty-source red/green coverage | passed; dirty intent creation requires a non-`main` pushed base plus a local source digest, source drift is refused, generated knowledge evidence does not contaminate clean Candidate checks, and a dirty transaction cannot satisfy the Release predecessor |
+| application handoff coverage | passed; provisional dirty bundle consumption is accepted for testing while the strict accepted-and-qualified requirement remains Release-only |
+| shell and machine-contract validation | passed; the four changed operator wrappers pass `bash -n`, the JSON contract parses, and both Python models and JSON Schema bind dirty/candidate to the `qualification` workload label while Release alone uses `staging` |
+| `make app-platform-infrastructure-check` | passed; 152 infrastructure-package tests passed, all six M12 Terraform roots validated, both policy-plan assertions passed, and 86 scoped backend tests passed |
+| `make verify` | passed; backend formatting/lint/typing and 567 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 152 tests passed; Vite retained its non-failing third-party directive warning |
+
+No dirty transaction, cloud mutation, SQL grant, migration, attachment deployment, registration,
+or App Platform mutation was executed while implementing these controls. A dirty transaction may
+now be created explicitly for staging testing, but it does not change the clean pushed Candidate
+required by the Slice 4 exit gate.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

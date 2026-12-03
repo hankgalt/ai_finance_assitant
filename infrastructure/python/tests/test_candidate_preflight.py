@@ -10,7 +10,6 @@ import pytest
 
 from finance_assistant_infrastructure.candidate_preflight import (
     CandidatePreflightError,
-    QualificationKind,
     run_candidate_preflight,
 )
 from finance_assistant_infrastructure.gcp_project import (
@@ -19,6 +18,7 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectOperationError,
     cloud_run_service_agent_email,
 )
+from finance_assistant_infrastructure.operator_records import QualificationKind
 
 PROJECT_ID = "finance-assistant-staging"
 PROJECT_NUMBER = "123456789012"
@@ -41,8 +41,9 @@ def _project_environment() -> dict[str, str]:
 class FakeGitRunner:
     """Return deterministic clean and exact-upstream repository state."""
 
-    def __init__(self, branch: str) -> None:
+    def __init__(self, branch: str, *, dirty: bool = False) -> None:
         self.branch = branch
+        self.dirty = dirty
 
     def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
         """Return the requested synthetic Git fact without external access."""
@@ -51,8 +52,27 @@ class FakeGitRunner:
         responses = {
             ("rev-parse", "HEAD"): REVISION,
             ("symbolic-ref", "--quiet", "--short", "HEAD"): self.branch,
-            ("status", "--porcelain", "--untracked-files=all"): "",
+            ("status", "--porcelain", "--untracked-files=all"): (
+                " M infrastructure/python/operator.py" if self.dirty else ""
+            ),
             ("rev-parse", "@{upstream}"): REVISION,
+            (
+                "diff",
+                "--binary",
+                "HEAD",
+                "--",
+                ".",
+                ":(exclude)backend/artifacts/knowledge/**",
+            ): "local operator change" if self.dirty else "",
+            (
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+                ":(exclude)backend/artifacts/knowledge/**",
+            ): "",
         }
         return responses[tuple(arguments)]
 
@@ -182,11 +202,31 @@ def test_preflight_accepts_only_the_branch_for_qualification_kind(
     assert ("config", "get-value", "project") in gcloud.calls
 
 
+def test_preflight_accepts_dirty_staging_test_without_granting_qualification(
+    tmp_path: Path,
+) -> None:
+    """Bind local changes for testing while retaining pushed base-source provenance."""
+
+    result = run_candidate_preflight(
+        qualification_kind="dirty",
+        project_environment=_project_environment(),
+        repository_root=tmp_path,
+        git_runner=FakeGitRunner("feat/app-platform-attachments", dirty=True),
+        github_runner=FakeGitHubRunner(),
+        gcloud_runner=FakeGcloudRunner(),
+    )
+
+    assert result.qualification_kind == "dirty"
+    assert result.repository.clean is False
+    assert result.repository.source_snapshot_digest is not None
+
+
 @pytest.mark.parametrize(
     ("qualification_kind", "branch", "message"),
     (
         ("candidate", "main", "non-main"),
         ("release", "feat/app-platform-attachments", "main branch"),
+        ("dirty", "main", "non-main"),
     ),
 )
 def test_preflight_refuses_the_wrong_qualification_branch(
@@ -203,7 +243,7 @@ def test_preflight_refuses_the_wrong_qualification_branch(
             qualification_kind=qualification_kind,
             project_environment=_project_environment(),
             repository_root=tmp_path,
-            git_runner=FakeGitRunner(branch),
+            git_runner=FakeGitRunner(branch, dirty=qualification_kind == "dirty"),
             github_runner=github,
             gcloud_runner=FakeGcloudRunner(),
         )

@@ -38,7 +38,7 @@ file_mode() {
 
 INTENT_PATH=""
 QUALIFICATION_DIRECTORY=""
-for qualification_kind in candidate release; do
+for qualification_kind in candidate release dirty; do
   candidate="$RECORDS_ROOT/staging/$qualification_kind/$DEPLOYMENT_ID/records/deployment-intent.v1.json"
   if [[ -f "$candidate" && ! -L "$candidate" ]]; then
     if [[ -n "$INTENT_PATH" ]]; then
@@ -80,7 +80,8 @@ INTENT_SUMMARY=$(jq -er --arg deployment_id "$DEPLOYMENT_ID" '
     .deployment_id == $deployment_id and
     .application_id == "finance-assistant" and
     .target_environment == "staging" and
-    (.qualification_kind == "candidate" or .qualification_kind == "release") and
+    (.qualification_kind == "candidate" or .qualification_kind == "release" or
+      .qualification_kind == "dirty") and
     (.deployment_stage == "qualification" or .deployment_stage == "staging") and
     (.application_source_revision | type == "string") and
     (.attachment_revision | type == "number")

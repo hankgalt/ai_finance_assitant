@@ -726,7 +726,8 @@ readbacks, handoff documents, and qualification evidence under the target enviro
 qualification kind. It never persists Qdrant or provider credential payloads.
 
 Knowledge release has one resumable staged/end-to-end operator interface:
-`make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate or Release posture,
+`make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate, Release, or dirty-test
+posture,
 deployment stage, source revision, project, runtime profile, and completed foundation from the
 immutable transaction. The operator creates the read-only runtime key and short-lived manage/write
 release key in Qdrant, then pastes each payload directly into its separate GCP Secret Manager
@@ -801,12 +802,22 @@ Finance transaction entry point consumes the same strict project-prerequisite va
 credential-free compatibility and plan-policy targets remain provider-independent.
 
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
-`.operator-records/staging/{candidate|release}/<deployment-id>/`. Before any provider read, the
+`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Before any provider read, the
 operator approves inspection of the active `gcloud` identity and exact project; after Git/project
-readback derives the clean pushed revision, monotonic attachment revision, and workload label, the
+readback derives the pushed base revision, source posture, monotonic attachment revision, and
+workload label, the
 operator separately approves the displayed intent. A changed input creates a new transaction; no
 record is promoted or edited. Production intent remains M13 authority and cannot be created by the
 M12 entry point.
+
+`qualification_kind=dirty` is a staging-only testing posture, not qualification authority. It
+requires a non-`main` branch whose base `HEAD` equals its upstream, records `source_clean=false`,
+and binds an exact digest of local source changes while excluding generated knowledge evidence.
+Every later local operator step rechecks that snapshot. Dirty transactions may exercise the same
+plan/apply/readback/handoff machinery, but cannot satisfy Candidate or Release gates, cannot count
+as the Candidate predecessor of a Release intent, and cannot be promoted. Their runtime images
+remain the scanned and attested images of the pushed base revision; uncommitted backend/frontend
+runtime changes are therefore outside dirty testing and require a normal pushed Candidate.
 
 Subsequent private transaction directories segregate bounded records from Terraform assets and
 from imported/generated inputs. Platform bundles, Finance integration inputs, migration and target
@@ -818,7 +829,8 @@ readback—not the local record alone—establishes current cloud state; committ
 retains only the least-data revision/digest/generation/result links required for qualification.
 The operator supplies the externally produced Platform bundle path and independent digest, but
 never supplies a Finance integration-input path. Bundle import application-validates the source,
-derives Candidate or Release admission from the selected immutable Deployment Intent,
+derives Candidate, Release, or nonqualifying dirty-test admission from the selected immutable
+Deployment Intent,
 generates the deterministic least-data projection in an owner-private temporary directory, imports
 the canonical projection into the fixed transaction path, and removes the temporary artifact on
 success or failure.

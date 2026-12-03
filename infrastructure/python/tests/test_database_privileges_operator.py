@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
 from finance_assistant_infrastructure.database_privileges_operator import (
     TEMPORARY_OWNER_VERIFICATION_SQL,
     DatabasePrivilegeOperatorError,
+    _execute_sql,
     data_api_enabled,
     database_context,
     temporary_owner_verified,
@@ -41,9 +43,9 @@ def test_database_context_is_derived_only_from_foundation_output() -> None:
     assert context.instance_name == "aifa-staging-postgres"
     assert context.database_name == "aifa"
     assert context.schema_name == "public"
-    assert context.migration_role.startswith("finance-migration@")
-    assert context.runtime_role.startswith("finance-backend@")
-    assert context.retention_role.startswith("finance-retention@")
+    assert context.migration_role == "finance-migration@finance-app-staging.iam"
+    assert context.runtime_role == "finance-backend@finance-app-staging.iam"
+    assert context.retention_role == "finance-retention@finance-app-staging.iam"
 
 
 def test_database_context_rejects_missing_or_unexpected_foundation_values() -> None:
@@ -247,3 +249,39 @@ def test_role_policy_readback_requires_all_least_privilege_assertions() -> None:
 
     with pytest.raises(DatabasePrivilegeOperatorError, match="verification readback"):
         validate_role_policy_readback({"rows": []})
+
+
+def test_sql_execution_rejects_embedded_database_error_when_gcloud_exits_zero(
+    tmp_path: Path,
+) -> None:
+    class DatabaseErrorRunner(GcloudCommandRunner):
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            del arguments
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "metadata": {"sqlStatementExecutionTime": "0.01s"},
+                        "status": {
+                            "code": 3,
+                            "message": "role finance-migration@example does not exist",
+                        },
+                    }
+                ),
+                "",
+            )
+
+    sql_path = tmp_path / "verification.sql"
+    sql_path.write_text("SELECT 1;\n", encoding="utf-8")
+
+    with pytest.raises(
+        DatabasePrivilegeOperatorError,
+        match="database role-policy verification failed with database status code 3",
+    ):
+        _execute_sql(
+            DatabaseErrorRunner(),
+            project="finance-app-staging",
+            context=database_context(_foundation()),
+            path=sql_path,
+            description="database role-policy verification",
+        )

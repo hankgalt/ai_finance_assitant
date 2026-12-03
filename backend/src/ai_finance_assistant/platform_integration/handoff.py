@@ -42,7 +42,7 @@ SourceRevision = Annotated[
     str,
     StringConstraints(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40),
 ]
-QualificationKind = Literal["candidate", "release"]
+QualificationKind = Literal["candidate", "release", "dirty"]
 PlatformSourceAuthority = Literal["accepted", "candidate"]
 PlatformQualificationStatus = Literal["qualified", "unqualified"]
 ResourceReference = Annotated[
@@ -423,13 +423,14 @@ def consume_platform_integration_bundle(
     The caller supplies already transferred non-secret JSON material and its independently
     transferred canonical digest. Candidate qualification accepts either Platform source authority
     and qualification posture so Finance can qualify the exact staging Candidate jointly with App
-    Platform. Release qualification requires an accepted, qualified Platform source. Validation
-    performs no file, credential, provider, network, Terraform, or Platform State access. Invalid,
-    wrong-application, wrong-policy, or digest-mismatched documents raise before a usable bundle is
-    returned.
+    Platform. Dirty testing uses that same provisional bundle posture but grants no Candidate or
+    Release qualification authority. Release qualification requires an accepted, qualified
+    Platform source. Validation performs no file, credential, provider, network, Terraform, or
+    Platform State access. Invalid, wrong-application, wrong-policy, or digest-mismatched documents
+    raise before a usable bundle is returned.
     """
 
-    if qualification_kind not in {"candidate", "release"}:
+    if qualification_kind not in {"candidate", "release", "dirty"}:
         raise ValueError("qualification kind is unsupported")
     _reject_prohibited_material(document)
     bundle = PlatformIntegrationBundle.model_validate(document)

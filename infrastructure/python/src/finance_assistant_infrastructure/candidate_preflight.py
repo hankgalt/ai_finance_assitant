@@ -10,7 +10,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Protocol, cast
 
 from finance_assistant_infrastructure.gcp_project import (
     CommandResult,
@@ -28,11 +28,11 @@ from finance_assistant_infrastructure.operator_records import (
     REPO_ROOT,
     GitRunner,
     OperatorRecordError,
+    QualificationKind,
     RepositoryState,
     inspect_repository_state,
 )
 
-QualificationKind = Literal["candidate", "release"]
 DEFAULT_PROJECT_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".gcp.env"
 
 
@@ -84,12 +84,12 @@ def _validate_source_branch(
     repository: RepositoryState,
     qualification_kind: QualificationKind,
 ) -> None:
-    """Require Candidate work off main and Release work on main."""
+    """Require Candidate/dirty testing off main and Release work on main."""
 
-    if qualification_kind == "candidate" and repository.branch == "main":
-        raise CandidatePreflightError("Candidate qualification requires a non-main branch")
-    if qualification_kind != "candidate" and repository.branch != "main":
-        raise CandidatePreflightError("non-Candidate qualification requires the main branch")
+    if qualification_kind in {"candidate", "dirty"} and repository.branch == "main":
+        raise CandidatePreflightError("Candidate and dirty testing require a non-main branch")
+    if qualification_kind == "release" and repository.branch != "main":
+        raise CandidatePreflightError("Release qualification requires the main branch")
 
 
 def _verify_github_authentication(runner: GitHubRunner) -> None:
@@ -159,7 +159,11 @@ def run_candidate_preflight(
         require_number=True,
         require_name=False,
     )
-    repository = inspect_repository_state(git_runner, repository_root=repository_root)
+    repository = inspect_repository_state(
+        git_runner,
+        repository_root=repository_root,
+        allow_dirty=qualification_kind == "dirty",
+    )
     _validate_source_branch(repository, qualification_kind)
     _verify_github_authentication(github_runner or GhCommandRunner())
     gcloud = gcloud_runner or GcloudCommandRunner()
@@ -187,6 +191,7 @@ def _success_document(result: CandidatePreflightResult) -> dict[str, object]:
         "qualification_kind": result.qualification_kind,
         "source_branch": result.repository.branch,
         "source_revision": result.repository.revision,
+        "source_snapshot_digest": result.repository.source_snapshot_digest,
         "status": "source-and-provider-checks-passed",
         "worktree_clean": result.repository.clean,
     }
@@ -198,7 +203,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--qualification-kind",
-        choices=("candidate", "release"),
+        choices=("candidate", "release", "dirty"),
         required=True,
     )
     parser.add_argument(

@@ -12,6 +12,7 @@ import pytest
 
 from finance_assistant_infrastructure.operator_records import (
     OperatorRecordStore,
+    QualificationKind,
     RepositoryState,
     build_deployment_intent,
     build_runtime_profile,
@@ -81,16 +82,21 @@ class FakeGitHubRunner:
         raise AssertionError(f"unexpected command: {command}")
 
 
-def _write_intent(root: Path) -> tuple[OperatorRecordStore, str]:
-    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+def _write_intent(
+    root: Path, *, dirty: bool = False
+) -> tuple[OperatorRecordStore, str, RepositoryState]:
+    kind: QualificationKind = "dirty" if dirty else "candidate"
+    profile = build_runtime_profile(qualification_kind=kind, runtime_overrides={})
+    repository = RepositoryState(
+        revision=REVISION,
+        branch=BRANCH,
+        clean=not dirty,
+        pushed=True,
+        source_snapshot_digest="sha256:" + "a" * 64 if dirty else None,
+    )
     intent = build_deployment_intent(
-        qualification_kind="candidate",
-        repository_state=RepositoryState(
-            revision=REVISION,
-            branch=BRANCH,
-            clean=True,
-            pushed=True,
-        ),
+        qualification_kind=kind,
+        repository_state=repository,
         project_id="finance-app-staging",
         project_number="123456789012",
         authenticated_gcloud_account="finance-operator@example.com",
@@ -100,13 +106,13 @@ def _write_intent(root: Path) -> tuple[OperatorRecordStore, str]:
     )
     store = OperatorRecordStore(root)
     store.write_intent(intent, profile)
-    return store, intent.deployment_id
+    return store, intent.deployment_id, repository
 
 
 def test_deployment_source_images_require_exact_repository_intent_binding(tmp_path: Path) -> None:
     """Reject a locally selected branch or revision that differs from immutable intent."""
 
-    store, deployment_id = _write_intent(tmp_path / ".operator-records")
+    store, deployment_id, _ = _write_intent(tmp_path / ".operator-records")
     matching = RepositoryState(revision=REVISION, branch=BRANCH, clean=True, pushed=True)
 
     context = resolve_source_image_context(
@@ -118,7 +124,7 @@ def test_deployment_source_images_require_exact_repository_intent_binding(tmp_pa
 
     assert context.deployment_id == deployment_id
     assert context.qualification_kind == "candidate"
-    with pytest.raises(SourceImageError, match="do not match"):
+    with pytest.raises(SourceImageError, match="does not match"):
         resolve_source_image_context(
             deployment_id=deployment_id,
             records_root=store.root,
@@ -127,6 +133,36 @@ def test_deployment_source_images_require_exact_repository_intent_binding(tmp_pa
                 branch=BRANCH,
                 clean=True,
                 pushed=True,
+            ),
+            policy=POLICY,
+        )
+
+
+def test_dirty_source_images_reuse_pushed_base_only_for_exact_local_snapshot(
+    tmp_path: Path,
+) -> None:
+    """Do not imply that a GitHub image contains uncommitted dirty-test changes."""
+
+    store, deployment_id, repository = _write_intent(
+        tmp_path / ".operator-records",
+        dirty=True,
+    )
+
+    context = resolve_source_image_context(
+        deployment_id=deployment_id,
+        records_root=store.root,
+        repository_state=repository,
+        policy=POLICY,
+    )
+
+    assert context.qualification_kind == "dirty"
+    assert context.revision == REVISION
+    with pytest.raises(SourceImageError, match="does not match"):
+        resolve_source_image_context(
+            deployment_id=deployment_id,
+            records_root=store.root,
+            repository_state=repository.model_copy(
+                update={"source_snapshot_digest": "sha256:" + "b" * 64}
             ),
             policy=POLICY,
         )
