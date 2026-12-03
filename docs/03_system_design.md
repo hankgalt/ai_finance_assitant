@@ -804,20 +804,23 @@ credential-free compatibility and plan-policy targets remain provider-independen
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
 `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Before any provider read, the
 operator approves inspection of the active `gcloud` identity and exact project; after Git/project
-readback derives the pushed base revision, source posture, monotonic attachment revision, and
-workload label, the
+readback derives the exact source snapshot, publication posture, monotonic attachment revision,
+and workload label, the
 operator separately approves the displayed intent. A changed input creates a new transaction; no
 record is promoted or edited. Production intent remains M13 authority and cannot be created by the
 M12 entry point.
 
 `qualification_kind=dirty` is a staging-only testing posture, not qualification authority. It
-requires a non-`main` branch whose base `HEAD` equals its upstream, records `source_clean=false`,
-and binds an exact digest of local source changes while excluding generated knowledge evidence.
-Every later local operator step rechecks that snapshot. Dirty transactions may exercise the same
+accepts `main` or any other branch with either a clean or modified worktree and binds an exact
+digest of that local source snapshot while excluding generated knowledge evidence. It records
+whether `HEAD` currently equals its upstream but does not make publication a dirty-intent or
+preflight eligibility rule. Every later local operator step rechecks the immutable branch,
+revision, clean posture, and snapshot digest. Dirty transactions may exercise the same
 plan/apply/readback/handoff machinery, but cannot satisfy Candidate or Release gates, cannot count
-as the Candidate predecessor of a Release intent, and cannot be promoted. Their runtime images
-remain the scanned and attested images of the pushed base revision; uncommitted backend/frontend
-runtime changes are therefore outside dirty testing and require a normal pushed Candidate.
+as the Candidate predecessor of a Release intent, and cannot be promoted. The GitHub image builder
+can run only when exact `HEAD` is available on the selected branch's upstream; uncommitted
+backend/frontend runtime changes are outside those images and require a normal pushed Candidate to
+be qualification evidence.
 
 Subsequent private transaction directories segregate bounded records from Terraform assets and
 from imported/generated inputs. Platform bundles, Finance integration inputs, migration and target

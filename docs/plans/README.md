@@ -10,7 +10,7 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-12-02
+Status snapshot: 2026-12-03
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
@@ -25,7 +25,9 @@ Status snapshot: 2026-12-02
   PostgreSQL IAM role names and Cloud SQL returned an embedded failure despite a zero process exit.
   Cleanup still removed the temporary identity and Data API access. The current correction aligns
   role derivation, treats embedded provider status as failure, and adds exact-snapshot `dirty`
-  staging transactions for non-qualifying operator-flow testing without repeated commits. No
+  staging transactions for non-qualifying operator-flow testing without repeated commits. Dirty
+  now correctly denotes staging test authority rather than Git status: it accepts any branch with
+  clean or modified local source and does not require publication for preflight or intent. No
   target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
@@ -33,7 +35,8 @@ Status snapshot: 2026-12-02
   `apps-staging.comfforts.com/finance_assistant`.
 - **Immediate next step:** Review the current correction, then use an immutable staging-only
   `QUALIFICATION_KIND=dirty` transaction to exercise and, if necessary, refine the corrected
-  database-privilege and migration operator flow against the exact local source snapshot. A dirty
+  database-privilege and migration operator flow against an exact clean or modified local source
+  snapshot from the current branch. A dirty
   transaction is testing only: it cannot qualify a Candidate or Release, satisfy the Release
   predecessor, or include uncommitted runtime changes in published images. After the flow is
   proven, commit, push, pass protected checks, and create a new clean Candidate transaction for

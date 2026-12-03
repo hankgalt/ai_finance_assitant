@@ -214,11 +214,13 @@ clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` b
 contract gate. It does not print authenticated identities, billing details, access tokens, or raw
 provider output and never changes the active gcloud configuration.
 
-`QUALIFICATION_KIND=dirty` is the staging-only testing exception: base `HEAD` must still equal its
-upstream on a non-`main` branch, but local source changes are permitted and digest-bound. The dirty
-transaction can exercise infrastructure and handoff machinery but cannot qualify Candidate or
-Release source, count as a Release predecessor, or be promoted. Its runtime images remain those of
-the pushed base revision.
+`QUALIFICATION_KIND=dirty` is the staging-only testing exception: it accepts `main` or any other
+branch with a clean or modified worktree and digest-binds the exact local source snapshot. It does
+not require `HEAD` to equal its upstream for preflight or intent creation. The dirty transaction can
+exercise infrastructure and handoff machinery but cannot qualify Candidate or Release source,
+count as a Release predecessor, or be promoted. The remote source-image stage separately requires
+exact `HEAD` on the selected branch's upstream because GitHub cannot build local-only source;
+uncommitted runtime changes are not included in its images.
 
 Intent creation requires separate approval before provider inspection and before writing the exact
 derived transaction. It creates owner-private mode-0600 records in ignored

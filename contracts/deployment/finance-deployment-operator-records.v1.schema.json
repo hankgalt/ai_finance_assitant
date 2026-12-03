@@ -103,7 +103,7 @@
         "application_source_revision": { "$ref": "#/$defs/source_revision" },
         "source_branch": { "type": "string", "minLength": 1, "maxLength": 255 },
         "source_clean": { "type": "boolean" },
-        "source_pushed": { "const": true },
+        "source_pushed": { "type": "boolean" },
         "source_snapshot_digest": {
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
         },
@@ -128,13 +128,13 @@
             "required": ["source_snapshot_digest"],
             "properties": {
               "deployment_stage": { "const": "qualification" },
-              "source_clean": { "const": false },
               "source_snapshot_digest": { "$ref": "#/$defs/digest" }
             }
           },
           "else": {
             "properties": {
               "source_clean": { "const": true },
+              "source_pushed": { "const": true },
               "source_snapshot_digest": { "type": "null" }
             }
           }

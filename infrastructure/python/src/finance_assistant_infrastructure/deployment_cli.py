@@ -86,6 +86,7 @@ def _confirm_intent(intent: DeploymentIntent) -> bool:
     print(f"Source branch: {intent.source_branch}", file=sys.stderr)
     print(f"Source revision: {intent.application_source_revision}", file=sys.stderr)
     print(f"Source clean: {str(intent.source_clean).lower()}", file=sys.stderr)
+    print(f"Source pushed: {str(intent.source_pushed).lower()}", file=sys.stderr)
     if intent.source_snapshot_digest is not None:
         print(f"Local source snapshot: {intent.source_snapshot_digest}", file=sys.stderr)
     print(f"Attachment revision: {intent.attachment_revision}", file=sys.stderr)
@@ -96,7 +97,8 @@ def _confirm_intent(intent: DeploymentIntent) -> bool:
     if intent.qualification_kind == "dirty":
         print(
             "Testing authority: dirty staging only; this transaction cannot qualify a Candidate "
-            "or Release and its runtime images remain bound to the pushed base revision.",
+            "or Release. GitHub-built runtime images include only an exact upstream revision, "
+            "never local-only source.",
             file=sys.stderr,
         )
     print(

@@ -19,8 +19,9 @@ emails while Terraform created the corresponding PostgreSQL IAM roles without th
 `.gserviceaccount.com` suffix. Cloud SQL returned embedded database status code 3 even though
 `gcloud` exited zero; no grant was established, and mandatory cleanup still removed the temporary
 user and disabled the Data API. The current continuation corrects the role derivation and
-embedded-status handling and introduces exact-snapshot dirty staging transactions for iterative,
-non-qualifying operator-flow testing before another clean successor transaction. Slice 4 has not
+embedded-status handling and corrects exact-snapshot dirty staging transactions to accept clean or
+modified local source from any branch for iterative, non-qualifying operator-flow testing before
+another clean successor transaction. Slice 4 has not
 exited: no Cloud Run attachment, App Platform registration, active route, owner bootstrap, or
 Candidate evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
@@ -994,6 +995,34 @@ No dirty transaction, cloud mutation, SQL grant, migration, attachment deploymen
 or App Platform mutation was executed while implementing these controls. A dirty transaction may
 now be created explicitly for staging testing, but it does not change the clean pushed Candidate
 required by the Slice 4 exit gate.
+
+Dirty-test source eligibility correction on 2026-12-03:
+
+The initial dirty implementation incorrectly treated the transaction label as a Git-worktree
+condition. That made preflight require local changes, prohibited `main`, and required exact upstream
+publication even though the Finance requirement defines only a non-qualifying staging test
+authority. The corrected contract now accepts clean or modified source from `main`, another branch,
+or a local branch without an upstream. It always binds a deterministic local-source digest and
+records clean and publication posture as facts rather than eligibility gates. Every subsequent
+operator step still refuses branch, revision, clean-state, or content drift from that immutable
+snapshot. Candidate and Release retain their clean, published, and branch-specific requirements.
+
+GitHub image creation remains a separate operational boundary rather than a dirty eligibility
+rule: the trusted remote builder can build only an exact revision available on the selected
+branch's upstream, and never includes uncommitted worktree content. A dirty transaction without
+that remote revision may run local/pre-image checks but must either publish the exact revision for
+image creation or omit the remote image/deployment stages. Neither outcome creates qualification
+authority.
+
+| Check | Actual result |
+|---|---|
+| dirty eligibility and immutable-snapshot regressions | passed; clean and modified source on `main` and non-`main` branches is accepted, a local branch without an upstream is accepted, initial publication posture is retained as a fact, later source drift is refused, and Candidate/Release branch and publication rules remain unchanged |
+| knowledge wrapper intent-policy check | passed; both clean/unpublished and modified/published dirty intent shapes are accepted, a qualifying Candidate still requires clean published source, and `bash -n` plus the static Candidate-workflow suite passed |
+| `make app-platform-infrastructure-check` | passed; 154 infrastructure-package tests passed, all six M12 Terraform roots validated, both policy-plan assertions passed, and 86 scoped backend tests passed |
+| `make verify` | passed; backend formatting/lint/typing and 567 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 154 tests passed; Vite retained its non-failing third-party directive warning |
+
+No provider mutation, dirty transaction, image dispatch, Terraform apply, SQL operation, migration,
+attachment deployment, registration, or App Platform mutation occurred during this correction.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

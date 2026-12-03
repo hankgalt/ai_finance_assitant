@@ -39,11 +39,18 @@ def _project_environment() -> dict[str, str]:
 
 
 class FakeGitRunner:
-    """Return deterministic clean and exact-upstream repository state."""
+    """Return deterministic local repository and upstream state."""
 
-    def __init__(self, branch: str, *, dirty: bool = False) -> None:
+    def __init__(
+        self,
+        branch: str,
+        *,
+        dirty: bool = False,
+        upstream: str = REVISION,
+    ) -> None:
         self.branch = branch
         self.dirty = dirty
+        self.upstream = upstream
 
     def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
         """Return the requested synthetic Git fact without external access."""
@@ -55,7 +62,7 @@ class FakeGitRunner:
             ("status", "--porcelain", "--untracked-files=all"): (
                 " M infrastructure/python/operator.py" if self.dirty else ""
             ),
-            ("rev-parse", "@{upstream}"): REVISION,
+            ("rev-parse", "@{upstream}"): self.upstream,
             (
                 "diff",
                 "--binary",
@@ -202,22 +209,34 @@ def test_preflight_accepts_only_the_branch_for_qualification_kind(
     assert ("config", "get-value", "project") in gcloud.calls
 
 
+@pytest.mark.parametrize(
+    ("branch", "dirty", "upstream"),
+    (
+        ("feat/app-platform-attachments", True, REVISION),
+        ("main", False, "6" * 40),
+    ),
+)
 def test_preflight_accepts_dirty_staging_test_without_granting_qualification(
     tmp_path: Path,
+    branch: str,
+    dirty: bool,
+    upstream: str,
 ) -> None:
-    """Bind local changes for testing while retaining pushed base-source provenance."""
+    """Accept clean or modified source on any branch without qualification authority."""
 
     result = run_candidate_preflight(
         qualification_kind="dirty",
         project_environment=_project_environment(),
         repository_root=tmp_path,
-        git_runner=FakeGitRunner("feat/app-platform-attachments", dirty=True),
+        git_runner=FakeGitRunner(branch, dirty=dirty, upstream=upstream),
         github_runner=FakeGitHubRunner(),
         gcloud_runner=FakeGcloudRunner(),
     )
 
     assert result.qualification_kind == "dirty"
-    assert result.repository.clean is False
+    assert result.repository.branch == branch
+    assert result.repository.clean is not dirty
+    assert result.repository.pushed is (upstream == REVISION)
     assert result.repository.source_snapshot_digest is not None
 
 
@@ -226,7 +245,6 @@ def test_preflight_accepts_dirty_staging_test_without_granting_qualification(
     (
         ("candidate", "main", "non-main"),
         ("release", "feat/app-platform-attachments", "main branch"),
-        ("dirty", "main", "non-main"),
     ),
 )
 def test_preflight_refuses_the_wrong_qualification_branch(
@@ -235,7 +253,7 @@ def test_preflight_refuses_the_wrong_qualification_branch(
     branch: str,
     message: str,
 ) -> None:
-    """Fail before provider access when Candidate and Release branch posture is reversed."""
+    """Fail before provider access when qualifying source branch posture is reversed."""
 
     github = FakeGitHubRunner()
     with pytest.raises(CandidatePreflightError, match=message):
@@ -243,7 +261,7 @@ def test_preflight_refuses_the_wrong_qualification_branch(
             qualification_kind=qualification_kind,
             project_environment=_project_environment(),
             repository_root=tmp_path,
-            git_runner=FakeGitRunner(branch, dirty=qualification_kind == "dirty"),
+            git_runner=FakeGitRunner(branch),
             github_runner=github,
             gcloud_runner=FakeGcloudRunner(),
         )

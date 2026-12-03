@@ -84,10 +84,10 @@ def _validate_source_branch(
     repository: RepositoryState,
     qualification_kind: QualificationKind,
 ) -> None:
-    """Require Candidate/dirty testing off main and Release work on main."""
+    """Require only qualifying Candidate/Release work on their authoritative branches."""
 
-    if qualification_kind in {"candidate", "dirty"} and repository.branch == "main":
-        raise CandidatePreflightError("Candidate and dirty testing require a non-main branch")
+    if qualification_kind == "candidate" and repository.branch == "main":
+        raise CandidatePreflightError("Candidate qualification requires a non-main branch")
     if qualification_kind == "release" and repository.branch != "main":
         raise CandidatePreflightError("Release qualification requires the main branch")
 

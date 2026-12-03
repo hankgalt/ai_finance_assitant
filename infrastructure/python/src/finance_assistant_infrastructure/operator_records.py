@@ -145,7 +145,7 @@ class DeploymentIntent(_ClosedModel):
     application_source_revision: SourceRevision
     source_branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
     source_clean: bool = True
-    source_pushed: Literal[True] = True
+    source_pushed: bool
     source_snapshot_digest: Digest | None = None
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
@@ -167,17 +167,19 @@ class DeploymentIntent(_ClosedModel):
         expected_stage = _deployment_stage(self.qualification_kind)
         if self.deployment_stage != expected_stage:
             raise ValueError("deployment stage does not match qualification kind")
-        if self.qualification_kind in {"candidate", "dirty"} and self.source_branch == "main":
-            raise ValueError(
-                "Candidate and dirty test deployments require a non-main source branch"
-            )
+        if self.qualification_kind == "candidate" and self.source_branch == "main":
+            raise ValueError("Candidate deployment requires a non-main source branch")
         if self.qualification_kind == "release" and self.source_branch != "main":
             raise ValueError("Release deployment requires the main source branch")
         if self.qualification_kind == "dirty":
-            if self.source_clean or self.source_snapshot_digest is None:
+            if self.source_snapshot_digest is None:
                 raise ValueError("dirty test deployment requires an exact local source snapshot")
-        elif not self.source_clean or self.source_snapshot_digest is not None:
-            raise ValueError("Candidate and Release deployments require clean source")
+        elif (
+            not self.source_clean
+            or not self.source_pushed
+            or self.source_snapshot_digest is not None
+        ):
+            raise ValueError("Candidate and Release deployments require clean pushed source")
         if self.previous_attachment_revision is None:
             if self.attachment_revision != 1:
                 raise ValueError("first attachment revision must be one")
@@ -503,14 +505,14 @@ class RepositoryState(_ClosedModel):
     revision: SourceRevision
     branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
     clean: bool
-    pushed: Literal[True]
+    pushed: bool
     source_snapshot_digest: Digest | None = None
 
     @model_validator(mode="after")
     def validate_snapshot(self) -> RepositoryState:
-        """Bind dirty state to a digest and keep clean state digest-free."""
+        """Require modified state to be digest-bound while permitting clean test snapshots."""
 
-        if self.clean == (self.source_snapshot_digest is not None):
+        if not self.clean and self.source_snapshot_digest is None:
             raise ValueError("repository source snapshot posture is invalid")
         return self
 
@@ -570,17 +572,23 @@ def inspect_repository_state(
     allow_dirty: bool = False,
     allow_generated_knowledge: bool = False,
 ) -> RepositoryState:
-    """Bind a clean source or one exact dirty test snapshot to pushed base HEAD."""
+    """Bind qualifying source or one exact staging-only dirty test snapshot."""
 
     selected = runner or SubprocessGitRunner()
     revision = selected.run(["rev-parse", "HEAD"], cwd=repository_root)
     branch = selected.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository_root)
     status = selected.run(["status", "--porcelain", "--untracked-files=all"], cwd=repository_root)
-    upstream = selected.run(["rev-parse", "@{upstream}"], cwd=repository_root)
+    try:
+        upstream = selected.run(["rev-parse", "@{upstream}"], cwd=repository_root)
+    except OperatorRecordError:
+        if not allow_dirty:
+            raise
+        upstream = None
+    pushed = upstream == revision
     filtered_inspection = allow_dirty or allow_generated_knowledge
     if status and not filtered_inspection:
         raise OperatorRecordError("deployment source must have a clean working tree")
-    if upstream != revision:
+    if not allow_dirty and not pushed:
         raise OperatorRecordError("deployment source must be pushed at its exact revision")
     if not filtered_inspection:
         return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
@@ -629,15 +637,11 @@ def inspect_repository_state(
                 "repository changes outside generated knowledge evidence are not allowed"
             )
         return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
-    if not tracked_diff and not untracked:
-        raise OperatorRecordError(
-            "dirty testing requires local source changes outside generated knowledge evidence"
-        )
     return RepositoryState(
         revision=revision,
         branch=branch,
-        clean=False,
-        pushed=True,
+        clean=not tracked_diff and not untracked,
+        pushed=pushed,
         source_snapshot_digest=f"sha256:{digest.hexdigest()}",
     )
 
@@ -648,7 +652,7 @@ def verify_repository_source(
     *,
     repository_root: Path = REPO_ROOT,
 ) -> RepositoryState:
-    """Rebind the current repository to one immutable clean or dirty intent."""
+    """Rebind the current repository to one immutable qualifying or dirty intent."""
 
     state = inspect_repository_state(
         runner,
@@ -709,6 +713,7 @@ def build_deployment_intent(
             application_source_revision=repository_state.revision,
             source_branch=repository_state.branch,
             source_clean=repository_state.clean,
+            source_pushed=repository_state.pushed,
             source_snapshot_digest=repository_state.source_snapshot_digest,
             project_id=project_id,
             project_number=project_number,

@@ -83,15 +83,20 @@ class FakeGitHubRunner:
 
 
 def _write_intent(
-    root: Path, *, dirty: bool = False
+    root: Path,
+    *,
+    dirty: bool = False,
+    source_clean: bool = False,
+    pushed: bool = True,
+    branch: str = BRANCH,
 ) -> tuple[OperatorRecordStore, str, RepositoryState]:
     kind: QualificationKind = "dirty" if dirty else "candidate"
     profile = build_runtime_profile(qualification_kind=kind, runtime_overrides={})
     repository = RepositoryState(
         revision=REVISION,
-        branch=BRANCH,
-        clean=not dirty,
-        pushed=True,
+        branch=branch,
+        clean=source_clean if dirty else True,
+        pushed=pushed,
         source_snapshot_digest="sha256:" + "a" * 64 if dirty else None,
     )
     intent = build_deployment_intent(
@@ -138,7 +143,7 @@ def test_deployment_source_images_require_exact_repository_intent_binding(tmp_pa
         )
 
 
-def test_dirty_source_images_reuse_pushed_base_only_for_exact_local_snapshot(
+def test_dirty_source_images_use_upstream_head_only_for_exact_local_snapshot(
     tmp_path: Path,
 ) -> None:
     """Do not imply that a GitHub image contains uncommitted dirty-test changes."""
@@ -164,6 +169,41 @@ def test_dirty_source_images_reuse_pushed_base_only_for_exact_local_snapshot(
             repository_state=repository.model_copy(
                 update={"source_snapshot_digest": "sha256:" + "b" * 64}
             ),
+            policy=POLICY,
+        )
+
+
+def test_dirty_source_images_accept_clean_main_but_require_github_visible_revision(
+    tmp_path: Path,
+) -> None:
+    """Keep dirty eligibility broad while enforcing the image dispatch prerequisite locally."""
+
+    store, deployment_id, repository = _write_intent(
+        tmp_path / ".operator-records",
+        dirty=True,
+        source_clean=True,
+        branch="main",
+    )
+    context = resolve_source_image_context(
+        deployment_id=deployment_id,
+        records_root=store.root,
+        repository_state=repository,
+        policy=POLICY,
+    )
+    assert context.branch == "main"
+
+    unpushed_store, unpushed_id, unpushed = _write_intent(
+        tmp_path / ".unpushed-records",
+        dirty=True,
+        source_clean=True,
+        pushed=False,
+        branch="main",
+    )
+    with pytest.raises(SourceImageError, match="upstream"):
+        resolve_source_image_context(
+            deployment_id=unpushed_id,
+            records_root=unpushed_store.root,
+            repository_state=unpushed,
             policy=POLICY,
         )
 

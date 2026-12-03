@@ -135,6 +135,10 @@ def resolve_source_image_context(
         or state.source_snapshot_digest != intent.source_snapshot_digest
     ):
         raise SourceImageError("repository source does not match the immutable Deployment Intent")
+    if intent is not None and qualification_kind == "dirty" and not state.pushed:
+        raise SourceImageError(
+            "dirty source image creation requires the exact HEAD revision on its upstream"
+        )
 
     return SourceImageContext(
         repository=repository,
@@ -375,8 +379,8 @@ def _print_dispatch_preview(context: SourceImageContext) -> None:
         print(f"Deployment ID: {context.deployment_id}", file=sys.stderr)
     if context.qualification_kind == "dirty":
         print(
-            "Dirty staging testing reuses runtime images for the pushed base revision; local "
-            "changes are not included in these images and grant no qualification authority.",
+            "Dirty staging testing creates runtime images for the exact upstream HEAD revision; "
+            "uncommitted changes are not included and grant no qualification authority.",
             file=sys.stderr,
         )
     print(

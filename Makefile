@@ -310,7 +310,7 @@ app-platform-foundation-check:
 app-platform-deployment-intent:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli intent-create --qualification-kind "$(QUALIFICATION_KIND)" --target-environment "$(TARGET_ENVIRONMENT)"
 
-## Verify current clean or dirty repository source against one immutable deployment intent.
+## Verify current qualifying or dirty-test source against one immutable deployment intent.
 app-platform-source-check:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_check --deployment-id "$(DEPLOYMENT_ID)"

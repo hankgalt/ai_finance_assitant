@@ -39,6 +39,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "operation": "deployment-source-check",
                 "qualification_kind": intent.qualification_kind,
                 "source_clean": state.clean,
+                "source_pushed": state.pushed,
                 "source_revision": state.revision,
                 "source_snapshot_digest": state.source_snapshot_digest,
                 "status": "matched",

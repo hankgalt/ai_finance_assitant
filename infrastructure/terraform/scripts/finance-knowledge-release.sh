@@ -337,11 +337,12 @@ jq -e --arg deployment_id "$DEPLOYMENT_ID" '
   (.qualification_kind == "candidate" or .qualification_kind == "release" or
     .qualification_kind == "dirty") and
   (.deployment_stage == "qualification" or .deployment_stage == "staging") and
-  ((.qualification_kind == "dirty" and .source_clean == false and
+  ((.qualification_kind == "dirty" and (.source_clean | type == "boolean") and
+      (.source_pushed | type == "boolean") and
       (.source_snapshot_digest | test("^sha256:[0-9a-f]{64}$"))) or
     (.qualification_kind != "dirty" and .source_clean == true and
-      .source_snapshot_digest == null)) and
-  .source_pushed == true and .approved == true
+      .source_pushed == true and .source_snapshot_digest == null)) and
+  .approved == true
 ' "$INTENT" >/dev/null || { warn "deployment intent is invalid"; exit 1; }
 QUALIFICATION_KIND=$(jq -er '.qualification_kind' "$INTENT")
 DEPLOYMENT_STAGE=$(jq -er '.deployment_stage' "$INTENT")

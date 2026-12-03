@@ -52,10 +52,12 @@ class FakeGitRunner:
         *,
         dirty: bool = False,
         upstream: str = REVISION,
+        branch: str = "feat/app-platform-migration",
         tracked_diff: str = "diff --git a/changed.py b/changed.py\n+local change",
     ) -> None:
         self.dirty = dirty
         self.upstream = upstream
+        self.branch = branch
         self.tracked_diff = tracked_diff
         self.calls: list[tuple[str, ...]] = []
 
@@ -67,7 +69,7 @@ class FakeGitRunner:
         self.calls.append(command)
         responses = {
             ("rev-parse", "HEAD"): REVISION,
-            ("symbolic-ref", "--quiet", "--short", "HEAD"): ("feat/app-platform-migration"),
+            ("symbolic-ref", "--quiet", "--short", "HEAD"): self.branch,
             ("status", "--porcelain", "--untracked-files=all"): (
                 " M changed.py" if self.dirty else ""
             ),
@@ -134,10 +136,10 @@ def test_repository_state_requires_clean_exact_upstream_revision(tmp_path: Path)
         )
 
 
-def test_dirty_repository_state_binds_exact_local_source_without_qualification(
+def test_dirty_repository_state_binds_clean_or_modified_source_on_any_staging_branch(
     tmp_path: Path,
 ) -> None:
-    """Allow a pushed base revision only when its local test snapshot is digest-bound."""
+    """Treat dirty as testing authority rather than a required Git worktree condition."""
 
     state = inspect_repository_state(
         FakeGitRunner(dirty=True),
@@ -154,12 +156,30 @@ def test_dirty_repository_state_binds_exact_local_source_without_qualification(
         allow_dirty=True,
     )
     assert changed.source_snapshot_digest != state.source_snapshot_digest
-    with pytest.raises(OperatorRecordError, match="requires local source changes"):
-        inspect_repository_state(
-            FakeGitRunner(),
-            repository_root=tmp_path,
-            allow_dirty=True,
-        )
+    clean_main = inspect_repository_state(
+        FakeGitRunner(branch="main", upstream="6" * 40),
+        repository_root=tmp_path,
+        allow_dirty=True,
+    )
+    assert clean_main.branch == "main"
+    assert clean_main.clean is True
+    assert clean_main.pushed is False
+    assert clean_main.source_snapshot_digest is not None
+
+    class NoUpstreamRunner(FakeGitRunner):
+        def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
+            if tuple(arguments) == ("rev-parse", "@{upstream}"):
+                raise OperatorRecordError("repository state could not be inspected")
+            return super().run(arguments, cwd=cwd)
+
+    no_upstream = inspect_repository_state(
+        NoUpstreamRunner(branch="local-test"),
+        repository_root=tmp_path,
+        allow_dirty=True,
+    )
+    assert no_upstream.branch == "local-test"
+    assert no_upstream.clean is True
+    assert no_upstream.pushed is False
 
 
 def test_runtime_environment_accepts_only_non_secret_diagnostic_overrides(
@@ -273,17 +293,25 @@ def test_candidate_and_release_intents_derive_stage_and_enforce_branch() -> None
         )
 
 
-def test_dirty_intent_is_staging_only_nonqualifying_and_snapshot_bound() -> None:
-    """Keep a dirty test transaction distinct from Candidate and Release authority."""
+@pytest.mark.parametrize(
+    ("branch", "clean", "pushed"),
+    (("main", True, False), ("feat/app-platform-migration", False, True)),
+)
+def test_dirty_intent_is_staging_only_nonqualifying_and_snapshot_bound(
+    branch: str,
+    clean: bool,
+    pushed: bool,
+) -> None:
+    """Allow any exact local source posture without granting qualification authority."""
 
     profile = build_runtime_profile(qualification_kind="dirty", runtime_overrides={})
     intent = build_deployment_intent(
         qualification_kind="dirty",
         repository_state=RepositoryState(
             revision=REVISION,
-            branch="feat/app-platform-migration",
-            clean=False,
-            pushed=True,
+            branch=branch,
+            clean=clean,
+            pushed=pushed,
             source_snapshot_digest="sha256:" + "a" * 64,
         ),
         project_id="finance-app-staging",
@@ -297,7 +325,9 @@ def test_dirty_intent_is_staging_only_nonqualifying_and_snapshot_bound() -> None
     assert intent.target_environment == "staging"
     assert intent.qualification_kind == "dirty"
     assert intent.deployment_stage == "qualification"
-    assert intent.source_clean is False
+    assert intent.source_branch == branch
+    assert intent.source_clean is clean
+    assert intent.source_pushed is pushed
     assert intent.source_snapshot_digest == "sha256:" + "a" * 64
 
 

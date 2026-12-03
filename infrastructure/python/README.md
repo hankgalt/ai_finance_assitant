@@ -51,23 +51,26 @@ contract gate. Authenticated identities, billing details, tokens, and raw provid
 printed.
 
 For staging-only operator and Terraform debugging, use `QUALIFICATION_KIND=dirty` for both
-preflight and intent creation. Dirty testing requires a pushed non-`main` base `HEAD` plus local
-source changes and records their exact digest under `.operator-records/staging/dirty/`. Each later
-operator step rechecks that digest. It grants no Candidate or Release authority, cannot satisfy an
-M12 exit gate or Release predecessor, and cannot be promoted. Source-image operations reuse the
-scanned images for base `HEAD`; uncommitted backend/frontend runtime changes are not present in
-those images.
+preflight and intent creation. Dirty testing accepts `main` or any other branch with a clean or
+modified worktree and records the exact local-source digest under
+`.operator-records/staging/dirty/`. Each later operator step rechecks the immutable branch,
+revision, clean posture, and digest. It grants no Candidate or Release authority, cannot satisfy an
+M12 exit gate or Release predecessor, and cannot be promoted. Intent creation and preflight do not
+require `HEAD` to equal its upstream. The GitHub source-image operation necessarily does, because
+the trusted remote builder cannot read local commits or worktree changes; uncommitted
+backend/frontend runtime changes are not present in those images.
 
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it
-displays the derived pushed base source and clean/dirty posture, staging target, operation kind,
+displays the derived source, clean/dirty and pushed/unpushed posture, staging target, operation kind,
 workload label,
 project, attachment/predecessor revisions, credential-free posture, and complete attachment set.
 Only then does it atomically create owner-private records under
 `.operator-records/staging/candidate/<deployment-id>/`. Release intent uses
 `QUALIFICATION_KIND=release`, requires exact pushed `main` plus a prior local Candidate transaction,
-and writes under the separate `release` directory. Dirty intent writes under `dirty`, requires an
-exact local-source snapshot, and is testing-only. M12 rejects production intent.
+and writes under the separate `release` directory. Dirty intent writes under `dirty`, accepts any
+branch and clean or modified source, binds its exact local snapshot, and is testing-only. M12
+rejects production intent.
 
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,

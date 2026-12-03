@@ -53,15 +53,16 @@ The branch targeted by a pull request does not change this classification.
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
 Candidate.
 
-**Deployment Intent:** An immutable, operator-approved Finance record binding one exact pushed base
-revision and source posture, Finance project, target environment, operation kind, derived workload
-label, runtime profile, and monotonic attachment revision. Candidate and Release intents require
-clean source; a **Dirty Test Deployment** instead binds an exact local-source snapshot. Later plan,
-apply, readback, handoff, and qualification records refer to its digest; they never update it.
+**Deployment Intent:** An immutable, operator-approved Finance record binding one exact source
+snapshot and publication posture, Finance project, target environment, operation kind, derived
+workload label, runtime profile, and monotonic attachment revision. Candidate and Release intents
+require clean published source; a **Dirty Test Deployment** may bind clean or modified local source.
+Later plan, apply, readback, handoff, and qualification records refer to its digest; they never
+update it.
 
-**Dirty Test Deployment:** A staging-only operator transaction bound to a pushed base revision and
-an exact local-source snapshot. It may exercise deployment machinery but is neither Candidate nor
-Release Qualification and grants no acceptance authority.
+**Dirty Test Deployment:** A staging-only operator transaction bound to an exact local-source
+snapshot from any branch, whether clean or modified. It may exercise deployment machinery but is
+neither Candidate nor Release Qualification and grants no acceptance authority.
 _Avoid_: Dirty qualification, local Candidate
 
 **Operator Record:** One immutable private document in a Finance deployment transaction. Operator
