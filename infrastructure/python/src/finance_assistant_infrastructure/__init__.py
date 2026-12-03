@@ -7,6 +7,7 @@ from finance_assistant_infrastructure.detachment import (
     require_current_detachment,
     run_guarded_target_destruction,
 )
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcpProjectLifecycle,
     PlatformConnectPreview,
@@ -28,6 +29,7 @@ __all__ = [
     "ProjectLifecycleResult",
     "ProjectOperationError",
     "ProjectReadback",
+    "UnexpectedInfrastructureError",
     "require_current_detachment",
     "run_guarded_target_destruction",
 ]

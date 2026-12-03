@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from finance_assistant_infrastructure import gcp_project_cli
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     BOOTSTRAP_SERVICES,
     PROJECT_ENVIRONMENT_KEYS,
     CommandResult,
+    GcloudCommandRunner,
     GcpProjectLifecycle,
     PlatformConnectPreview,
     ProjectBootstrapPreview,
@@ -27,6 +31,7 @@ from finance_assistant_infrastructure.gcp_project_cli import (
     DEFAULT_PROJECT_ENVIRONMENT_FILE,
     _confirm,
 )
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 PROJECT_ID = "finance-assistant-staging"
 PROJECT_NUMBER = "123456789012"
@@ -382,17 +387,167 @@ def test_local_project_environment_rejects_ambiguous_input(
 
 
 def test_local_project_environment_read_failure_does_not_disclose_path(tmp_path: Path) -> None:
-    """Reject an unreadable local selection without exposing its path.
+    """Record an unexpected local read failure once without exposing its path.
 
     The temporary directory is deliberately passed where a file is required, exercising the local
-    read failure without provider access. ``ProjectConfigurationError`` must report only the
-    bounded read failure and must exclude the supplied path; no file or cloud state is mutated.
+    read failure without provider access. The canonical unexpected error and diagnostic record
+    must exclude the supplied path; no file or cloud state is mutated.
     """
+
+    output = io.StringIO()
+    diagnostics = OperatorDiagnostics(
+        "project-environment",
+        output=output,
+        diagnostic_id_factory=lambda: "c" * 32,
+        clock=lambda: datetime(2026, 12, 3, 12, 0, tzinfo=UTC),
+    )
+    with pytest.raises(UnexpectedInfrastructureError) as captured:
+        load_project_environment({}, tmp_path, diagnostics=diagnostics)
+
+    assert str(tmp_path) not in str(captured.value)
+    assert isinstance(captured.value.__cause__, OSError)
+    assert output.getvalue().count("event=unexpected-error") == 1
+    assert str(tmp_path) not in output.getvalue()
+
+
+def test_unmigrated_project_environment_caller_retains_bounded_read_failure(
+    tmp_path: Path,
+) -> None:
+    """Avoid changing unrelated entry points before they adopt canonical diagnostics."""
 
     with pytest.raises(ProjectConfigurationError, match="could not be read") as captured:
         load_project_environment({}, tmp_path)
 
     assert str(tmp_path) not in str(captured.value)
+
+
+def test_project_environment_invalid_utf8_remains_expected_input_failure(tmp_path: Path) -> None:
+    """Treat malformed configuration bytes as a refusal rather than a software error."""
+
+    environment_file = _local_project_environment_file(tmp_path)
+    environment_file.write_bytes(b"FA_GCP_PROJECT_ID=\xff")
+    output = io.StringIO()
+    diagnostics = OperatorDiagnostics("project-environment", output=output)
+
+    with pytest.raises(ProjectConfigurationError, match="valid UTF-8") as captured:
+        load_project_environment({}, environment_file, diagnostics=diagnostics)
+
+    assert str(environment_file) not in str(captured.value)
+    assert output.getvalue() == ""
+
+
+def test_project_environment_records_unforeseen_read_exception_at_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Do not defer an unforeseen filesystem-adapter exception to the CLI safety net."""
+
+    output = io.StringIO()
+    diagnostics = OperatorDiagnostics(
+        "project-environment",
+        output=output,
+        diagnostic_id_factory=lambda: "e" * 32,
+        clock=lambda: datetime(2026, 12, 3, 12, 0, tzinfo=UTC),
+    )
+
+    def fail_read(*args: object, **kwargs: object) -> str:
+        del args, kwargs
+        raise RuntimeError("private read failure")
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+
+    with pytest.raises(UnexpectedInfrastructureError) as captured:
+        load_project_environment({}, tmp_path / ".gcp.env", diagnostics=diagnostics)
+
+    assert isinstance(captured.value.__cause__, RuntimeError)
+    assert captured.value.diagnostic_id == "e" * 32
+    value = output.getvalue()
+    assert value.count("event=unexpected-error") == 1
+    assert "operation=read-file" in value
+    assert "private read failure" not in value
+
+
+@pytest.mark.parametrize("exception_type", (OSError, RuntimeError))
+def test_gcloud_runner_records_and_chains_every_process_exception(
+    monkeypatch: pytest.MonkeyPatch,
+    exception_type: type[Exception],
+) -> None:
+    """Classify known and unforeseen exceptions at the gcloud boundary exactly once."""
+
+    output = io.StringIO()
+    diagnostics = OperatorDiagnostics(
+        "gcloud-cli",
+        output=output,
+        diagnostic_id_factory=lambda: "d" * 32,
+        clock=lambda: datetime(2026, 12, 3, 12, 0, tzinfo=UTC),
+    )
+
+    def fail_process(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise exception_type("token=do-not-log")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        fail_process,
+    )
+
+    with pytest.raises(UnexpectedInfrastructureError) as captured:
+        GcloudCommandRunner(diagnostics=diagnostics).run(["projects", "describe", PROJECT_ID])
+
+    assert isinstance(captured.value.__cause__, exception_type)
+    assert captured.value.diagnostic_id == "d" * 32
+    value = output.getvalue()
+    assert value.count("event=unexpected-error") == 1
+    assert "operation=execute-command" in value
+    assert "token" not in value
+    assert "do-not-log" not in value
+
+
+def test_unmigrated_gcloud_runner_reraises_unforeseen_exception_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Do not translate an unforeseen exception into a legacy expected refusal."""
+
+    failure = RuntimeError("unforeseen failure")
+
+    def fail_process(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise failure
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        fail_process,
+    )
+
+    with pytest.raises(RuntimeError) as captured:
+        GcloudCommandRunner().run(["projects", "describe", PROJECT_ID])
+
+    assert captured.value is failure
+
+
+def test_migrated_gcloud_runner_preserves_interrupt_without_diagnostic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep control-flow signals outside the boundary's Exception catch-all."""
+
+    output = io.StringIO()
+    diagnostics = OperatorDiagnostics("gcloud-cli", output=output)
+    interrupt = KeyboardInterrupt()
+
+    def interrupt_process(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise interrupt
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        interrupt_process,
+    )
+
+    with pytest.raises(KeyboardInterrupt) as captured:
+        GcloudCommandRunner(diagnostics=diagnostics).run(["projects", "describe", PROJECT_ID])
+
+    assert captured.value is interrupt
+    assert output.getvalue() == ""
 
 
 def test_project_environment_file_defaults_to_repository_root() -> None:
@@ -1189,6 +1344,7 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
         "$(FA_DEBUG_OPERATOR_TARGETS):", maxsplit=1
     )[0]
     for target in (
+        "app-platform-candidate-preflight",
         "app-platform-layer-plan",
         "app-platform-layer-apply",
         "app-platform-layer-output",

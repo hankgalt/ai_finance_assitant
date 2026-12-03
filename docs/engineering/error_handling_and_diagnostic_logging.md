@@ -29,7 +29,8 @@ refusals from unexpected software or dependency failures.
    classify it, then raised as the package's canonical `UnexpectedError` equivalent using native
    exception chaining.
 4. The diagnostic record **MUST** be emitted exactly once. Higher layers **MUST NOT** log an
-   already-recorded `UnexpectedError` again.
+   already-recorded `UnexpectedError` again. A shared recording helper given the package's
+   canonical recorded error **MUST** return that same error unchanged and emit no additional record.
 5. Orchestration and domain methods **MUST NOT** catch broadly merely to log and re-raise. They may
    translate a known error or add safe context when they own a distinct boundary.
 6. A runtime package **MUST** expose one canonical unexpected-error type. Independently installable
@@ -37,6 +38,14 @@ refusals from unexpected software or dependency failures.
 7. The unexpected-error type **MUST** retain the original exception as its cause and expose only a
    diagnostic identifier, component, operation, and operator-safe message. It **MUST NOT** copy the
    raw exception message into its public text.
+8. A repository-owned external-call adapter **MUST** handle documented results and known exception
+   types first, then use a final `Exception`-equivalent handler around the direct external call to
+   classify every other software or dependency exception as unexpected at that boundary. It
+   **MUST NOT** rely on an entry-point safety net to record an exception it could classify itself.
+9. A boundary catch-all **MUST NOT** catch language interrupt, cancellation, intentional-exit, or
+   other `BaseException`-equivalent control-flow signals. An adapter that has not yet adopted the
+   canonical diagnostic interface **MUST** re-raise an otherwise unexpected exception unchanged
+   rather than misclassify it as an expected domain refusal.
 
 ## Diagnostic record
 
@@ -49,27 +58,35 @@ Every unexpected-error record **MUST** contain:
 - the configured debug posture.
 
 The record **MUST** be emitted at error severity. Normal mode **MUST** omit the raw exception
-message, stack, external payload, and provider output. Debug mode **MAY** include the chained stack
-and sanitized exception detail.
+message, stack, external payload, and provider output. When development debug mode is explicitly
+enabled, the first recording boundary **MUST** additionally print the original chained traceback,
+including the raw exception message, without sanitizing or rewriting it.
 
 ## Entry-point behavior
 
 1. The entry point **MUST** present expected domain errors as bounded operator or user refusals.
 2. The entry point **MUST** present an already-recorded `UnexpectedError` using its safe message and
    diagnostic identifier without logging it again.
-3. The entry point **MUST** retain a final unclassified-exception safety net. That safety net becomes
-   the first logging boundary, records the exception once, and returns a safe failure outcome.
+3. The entry point **MUST** retain a final unclassified-exception safety net. If an exception reaches
+   it without prior classification, the entry point becomes the terminal recording site, records
+   the exception once, and returns a safe failure outcome. This does not make the entry point an
+   external interaction boundary.
 4. Expected and unexpected failures **SHOULD** use distinct documented exit codes or result states.
 5. Language cancellation, interrupt, and intentional-exit signals **MUST** retain their native
    control flow unless the owning runtime explicitly requires otherwise.
 
 ## Security
 
-- Credentials, tokens, cookies, assertions, secret values, private financial data, protected
-  state, raw provider payloads, and unrestricted command output **MUST NOT** enter diagnostics.
-- Debug mode **MUST NOT** weaken redaction, authorization, data minimization, or output bounds.
-- External error text **MUST** be treated as untrusted data. Logging structured safe fields is the
-  default; reflecting raw text requires an explicit allow-list and test.
+- Outside development debug mode, credentials, tokens, cookies, assertions, secret values, private
+  financial data, protected state, raw provider payloads, and unrestricted command output **MUST
+  NOT** enter diagnostics.
+- Development debug output is intentionally unsanitized and may expose any value present in an
+  exception message or traceback. It **MUST NOT** be enabled in production, shared terminals,
+  retained CI output, or logs accessible beyond the active developer.
+- Debug mode **MUST NOT** weaken application authorization or mutate runtime/provider behavior.
+- External error text **MUST** be treated as untrusted data. Outside explicit development debug
+  mode, logging structured safe fields is the default and reflecting raw text requires an explicit
+  allow-list and test.
 - User-facing output **MUST** provide the diagnostic identifier needed to correlate with the
   internal record without exposing internal details.
 
@@ -85,10 +102,12 @@ retrofit; nonlocal gaps belong in separately authorized work.
 Applicable tests **MUST** prove:
 
 - expected failures remain bounded and are not recorded as unexpected;
+- an unforeseen `Exception`-equivalent raised by the direct external call is recorded by that
+  boundary rather than deferred to an orchestration or entry-point safety net;
 - an unexpected boundary exception produces one diagnostic record and one chained unexpected
   error;
 - normal output contains neither raw exception detail nor a stack;
-- debug output contains the useful chained stack while redaction remains effective;
+- debug output contains the original chained stack and raw exception messages;
 - higher layers do not duplicate the diagnostic record;
 - the entry-point safety net records an otherwise unclassified exception once; and
-- interrupt and cancellation behavior remains intact.
+- interrupt and cancellation behavior passes through the boundary catch-all unchanged.

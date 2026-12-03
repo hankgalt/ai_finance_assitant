@@ -4,9 +4,14 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Mapping
+import traceback
+import uuid
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, TextIO
+
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 
 SAFE_PROVIDER_ERROR_CODES = (
     "ALREADY_EXISTS",
@@ -23,6 +28,20 @@ SAFE_PROVIDER_ERROR_CODES = (
 )
 _COMPONENT_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _LABEL_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_DIAGNOSTIC_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+_ERROR_TYPE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,127}$")
+
+
+def _diagnostic_id() -> str:
+    """Return one opaque correlation identifier without external access."""
+
+    return uuid.uuid4().hex
+
+
+def _utc_now() -> datetime:
+    """Return the current aware UTC time for one diagnostic record."""
+
+    return datetime.now(UTC)
 
 
 class OperatorDiagnosticsError(ValueError):
@@ -49,6 +68,8 @@ class OperatorDiagnostics:
     component: str
     debug: bool = False
     output: TextIO | None = None
+    diagnostic_id_factory: Callable[[], str] = _diagnostic_id
+    clock: Callable[[], datetime] = _utc_now
 
     def __post_init__(self) -> None:
         if not _COMPONENT_PATTERN.fullmatch(self.component):
@@ -63,6 +84,13 @@ class OperatorDiagnostics:
         if not _LABEL_PATTERN.fullmatch(normalized):
             raise OperatorDiagnosticsError(f"diagnostic {description} is invalid")
         return normalized
+
+    @staticmethod
+    def _type_name(value: object) -> str:
+        """Return one bounded class name without reflecting mutable object text."""
+
+        name = type(value).__name__
+        return name if _ERROR_TYPE_PATTERN.fullmatch(name) else "Exception"
 
     def phase(self, name: str, message: str) -> None:
         """Always identify the current bounded phase with a static operator message."""
@@ -105,7 +133,7 @@ class OperatorDiagnostics:
         elif isinstance(document, list):
             shape = f"items={len(document)}"
         else:
-            shape = f"type={type(document).__name__}"
+            shape = f"type={self._type_name(document)}"
         self._write(f"[{self.component}-debug] operation={label} response={shape}")
 
     def attempt(self, phase: str, current: int, total: int, result: str) -> None:
@@ -130,5 +158,50 @@ class OperatorDiagnostics:
         phase_label = self._label(phase, "phase")
         self._write(
             f"[{self.component}-debug] failure phase={phase_label} "
-            f"error_type={type(error).__name__}"
+            f"error_type={self._type_name(error)}"
+        )
+
+    def unexpected(
+        self,
+        operation: str,
+        error: Exception,
+    ) -> UnexpectedInfrastructureError:
+        """Record one unexpected exception and return its safe chained wrapper.
+
+        The normal record contains only bounded metadata. Debug mode additionally prints Python's
+        original chained traceback, including the raw exception message. The caller must raise the
+        returned error with ``raise ... from error`` and higher layers must not record it again.
+        """
+
+        if isinstance(error, UnexpectedInfrastructureError):
+            return error
+        operation_label = self._label(operation, "operation")
+        diagnostic_id = self.diagnostic_id_factory()
+        if not isinstance(diagnostic_id, str) or not _DIAGNOSTIC_ID_PATTERN.fullmatch(
+            diagnostic_id
+        ):
+            raise OperatorDiagnosticsError("diagnostic identifier is invalid")
+        occurred_at = self.clock()
+        if (
+            not isinstance(occurred_at, datetime)
+            or occurred_at.tzinfo is None
+            or occurred_at.utcoffset() is None
+        ):
+            raise OperatorDiagnosticsError("diagnostic timestamp must be timezone-aware")
+        timestamp = occurred_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+        self._write(
+            f"[{self.component}] severity=error event=unexpected-error "
+            f"diagnostic_id={diagnostic_id} operation={operation_label} "
+            f"error_type={self._type_name(error)} occurred_at={timestamp} "
+            f"debug={str(self.debug).lower()}"
+        )
+        if self.debug:
+            traceback.print_exception(
+                error,
+                file=self.output if self.output is not None else sys.stderr,
+            )
+        return UnexpectedInfrastructureError(
+            diagnostic_id=diagnostic_id,
+            component=self.component,
+            operation=operation_label,
         )

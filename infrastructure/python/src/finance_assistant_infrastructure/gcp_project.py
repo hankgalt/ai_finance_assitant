@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, TypeAlias
 
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
+
 PROJECT_ID_PATTERN = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 PROJECT_NUMBER_PATTERN = re.compile(r"^[1-9][0-9]{5,18}$")
 PROJECT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._'!-]{2,28}[A-Za-z0-9]$")
@@ -75,6 +77,8 @@ class ProjectExistenceUnconfirmedError(ProjectOperationError):
 def load_project_environment(
     environment: Mapping[str, str],
     environment_file: Path,
+    *,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> dict[str, str]:
     """Load one optional allow-listed local environment and apply process overrides.
 
@@ -82,8 +86,12 @@ def load_project_environment(
     as empty. The file may also contain the global non-secret ``FA_DEBUG`` Make preference, but only
     ``PROJECT_ENVIRONMENT_KEYS`` are returned. A project key present in ``environment`` replaces
     the file value even when explicitly empty. Malformed, duplicate, unsupported, improperly
-    quoted, or unreadable input raises ``ProjectConfigurationError`` with the line number when
-    applicable but never the local path. The function performs no provider access or mutation.
+    quoted input raises ``ProjectConfigurationError`` with the line number when applicable but
+    never the local path. A caller adopting the package diagnostic standard supplies
+    ``diagnostics`` so an unexpected filesystem failure is recorded once and raised as the
+    canonical unexpected error; invalid UTF-8 remains an expected configuration refusal and
+    unmigrated callers retain the bounded configuration error.
+    The function performs no provider access or mutation.
     """
 
     file_values: dict[str, str] = {}
@@ -91,8 +99,16 @@ def load_project_environment(
         contents = environment_file.read_text(encoding="utf-8")
     except FileNotFoundError:
         contents = ""
+    except UnicodeError as error:
+        raise ProjectConfigurationError("project environment file must be valid UTF-8") from error
     except OSError as error:
-        raise ProjectConfigurationError("project environment file could not be read") from error
+        if diagnostics is None:
+            raise ProjectConfigurationError("project environment file could not be read") from error
+        raise diagnostics.unexpected("read-file", error) from error
+    except Exception as error:
+        if diagnostics is None:
+            raise
+        raise diagnostics.unexpected("read-file", error) from error
 
     for line_number, source_line in enumerate(contents.splitlines(), start=1):
         line = source_line.strip()
@@ -231,8 +247,8 @@ class CommandRunner(Protocol):
         """Execute one caller-allow-listed gcloud argument vector and return captured output.
 
         Implementations must avoid shell expansion and active-project mutation. A nonzero provider
-        status is returned inside ``CommandResult``; failure to start or finish the executable may
-        raise ``ProjectOperationError``. Callers remain responsible for redacting captured output.
+        status is returned inside ``CommandResult``. Callers remain responsible for classifying
+        adapter exceptions and redacting captured output.
         """
 
         ...
@@ -241,7 +257,12 @@ class CommandRunner(Protocol):
 class GcloudCommandRunner:
     """Run bounded gcloud commands without reading or changing its project default."""
 
-    def __init__(self, executable: str = "gcloud") -> None:
+    def __init__(
+        self,
+        executable: str = "gcloud",
+        *,
+        diagnostics: OperatorDiagnostics | None = None,
+    ) -> None:
         """Store the gcloud executable name without invoking it or reading configuration.
 
         Construction has no external side effect. The executable is used only by later bounded
@@ -249,14 +270,18 @@ class GcloudCommandRunner:
         """
 
         self._executable = executable
+        self._diagnostics = diagnostics
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
         """Execute one non-interactive gcloud command and capture its complete result.
 
         The supplied argument vector is invoked without a shell, with ``--quiet`` appended and a
         120-second deadline. Stdout, stderr, and the return code are returned without printing.
-        Missing executables and timeouts raise a generic ``ProjectOperationError``. The adapter does
-        not set or change the active gcloud project; mutation authority is constrained by callers.
+        When diagnostics are supplied, missing executables and timeouts are recorded once and
+        raised as the canonical unexpected infrastructure error. Callers not yet migrated retain
+        the prior bounded ``ProjectOperationError`` until their entry point adopts the standard.
+        The adapter does not set or change the active gcloud project; mutation authority is
+        constrained by callers.
         """
 
         try:
@@ -268,7 +293,13 @@ class GcloudCommandRunner:
                 timeout=120,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise ProjectOperationError("gcloud is unavailable or did not complete") from error
+            if self._diagnostics is None:
+                raise ProjectOperationError("gcloud is unavailable or did not complete") from error
+            raise self._diagnostics.unexpected("execute-command", error) from error
+        except Exception as error:
+            if self._diagnostics is None:
+                raise
+            raise self._diagnostics.unexpected("execute-command", error) from error
         return CommandResult(completed.returncode, completed.stdout, completed.stderr)
 
 

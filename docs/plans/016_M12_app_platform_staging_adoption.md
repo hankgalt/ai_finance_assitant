@@ -1024,6 +1024,40 @@ authority.
 No provider mutation, dirty transaction, image dispatch, Terraform apply, SQL operation, migration,
 attachment deployment, registration, or App Platform mutation occurred during this correction.
 
+Canonical infrastructure unexpected-error first adopter on 2026-12-03:
+
+- the independently installable infrastructure package now exposes
+  `UnexpectedInfrastructureError` with only an opaque diagnostic ID, component, operation, and
+  operator-safe text. Candidate preflight is the first complete entry-point adopter; unrelated
+  operator entry points retain their bounded legacy translation until their applicable boundaries
+  are next changed;
+- candidate preflight supplies the shared diagnostic recorder at its project-environment file,
+  Git, GitHub CLI, and gcloud process boundaries. Each adapter handles documented outcomes and
+  known exception types first, then catches any remaining `Exception` from the direct external call
+  so an unforeseen failure is recorded there—not by `main()`—and raised with native exception
+  chaining. Known provider return codes and invalid operator posture remain expected refusals;
+  interrupt and intentional-exit signals remain outside the catch-all;
+- normal diagnostics contain severity, diagnostic ID, component, operation, safe exception type,
+  timestamp, and debug posture, but no raw exception message, stack, provider output, payload,
+  absolute path, or local value. In an isolated development terminal, global `FA_DEBUG=1` and the
+  direct CLI `--debug` additionally print Python's original chained traceback and raw exception
+  message without sanitization. That posture may expose sensitive exception content and is
+  prohibited in production, shared terminals, retained CI output, and broadly accessible logs; and
+- the entry point returns 2 for expected refusals and 1 for unexpected failures, presents an
+  already-recorded error without logging it again, records an otherwise unclassified internal
+  exception once, and leaves interrupts on their native control-flow path.
+
+| Check | Actual result |
+|---|---|
+| focused boundary, diagnostic, entry-point, and regression suite | passed; 76 tests proved expected/unexpected classification, unforeseen-exception capture at the direct boundary, native cause retention, exactly-one records, safe normal output, original unsanitized debug chains, duplicate-log prevention, final safety-net behavior, interrupt propagation, and unchanged behavior for infrastructure callers not yet migrated |
+| infrastructure package quality gate | passed; formatting, lint, strict type checking, and all 177 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | the sandboxed first attempt passed the Python gate and then could not resolve `registry.terraform.io`; the network-enabled rerun passed 177 infrastructure-package tests, validated all six M12 Terraform roots, retained both plan-policy assertion sets, and passed 86 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/typing and 567 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 177 tests passed; Vite retained its non-failing third-party directive warning |
+
+No provider mutation, operator transaction, image dispatch, Terraform apply, SQL operation,
+migration, attachment deployment, registration, or App Platform mutation occurred during this
+maintenance change.
+
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
 and detachment, but its public operator Make/CLI command registry does not expose a

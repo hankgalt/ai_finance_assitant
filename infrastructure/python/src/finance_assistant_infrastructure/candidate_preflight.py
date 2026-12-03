@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
 
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     CommandResult,
     GcloudCommandRunner,
@@ -24,12 +25,18 @@ from finance_assistant_infrastructure.gcp_project import (
 from finance_assistant_infrastructure.gcp_project import (
     CommandRunner as GcpCommandRunner,
 )
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
 from finance_assistant_infrastructure.operator_records import (
     REPO_ROOT,
     GitRunner,
     OperatorRecordError,
     QualificationKind,
     RepositoryState,
+    SubprocessGitRunner,
     inspect_repository_state,
 )
 
@@ -50,6 +57,11 @@ class GitHubRunner(Protocol):
 class GhCommandRunner:
     """Run only the non-mutating GitHub CLI authentication status command."""
 
+    def __init__(self, diagnostics: OperatorDiagnostics | None = None) -> None:
+        """Select the shared unexpected-error recorder without external access."""
+
+        self._diagnostics = diagnostics or OperatorDiagnostics("github-cli")
+
     def run(self, arguments: Sequence[str]) -> CommandResult:
         """Capture one allow-listed GitHub CLI command without shell expansion."""
 
@@ -64,9 +76,9 @@ class GhCommandRunner:
                 timeout=30,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise CandidatePreflightError(
-                "GitHub CLI authentication check did not complete"
-            ) from error
+            raise self._diagnostics.unexpected("authentication-status", error) from error
+        except Exception as error:
+            raise self._diagnostics.unexpected("authentication-status", error) from error
         return CommandResult(completed.returncode, completed.stdout, completed.stderr)
 
 
@@ -198,7 +210,7 @@ def _success_document(result: CandidatePreflightResult) -> dict[str, object]:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Run the non-mutating preflight and print only its bounded success document."""
+    """Run preflight with one safe presentation boundary for expected and unexpected failures."""
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -211,25 +223,50 @@ def main(arguments: Sequence[str] | None = None) -> int:
         type=Path,
         default=DEFAULT_PROJECT_ENVIRONMENT_FILE,
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit sanitized diagnostic frames without exception messages or provider output",
+    )
     selected = parser.parse_args(arguments)
+    try:
+        debug = debug_enabled(selected.debug, os.environ)
+    except OperatorDiagnosticsError as error:
+        print(f"Finance App Platform preflight refused: {error}", file=sys.stderr)
+        return 2
+    entry_diagnostics = OperatorDiagnostics("candidate-preflight", debug=debug)
     try:
         project_environment = load_project_environment(
             os.environ,
             selected.project_environment_file,
+            diagnostics=OperatorDiagnostics("project-environment", debug=debug),
         )
         result = run_candidate_preflight(
             qualification_kind=cast(QualificationKind, selected.qualification_kind),
             project_environment=project_environment,
+            git_runner=SubprocessGitRunner(OperatorDiagnostics("git-cli", debug=debug)),
+            github_runner=GhCommandRunner(OperatorDiagnostics("github-cli", debug=debug)),
+            gcloud_runner=GcloudCommandRunner(
+                diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug)
+            ),
         )
+        print(json.dumps(_success_document(result), indent=2, sort_keys=True))
     except (
         CandidatePreflightError,
         OperatorRecordError,
+        OperatorDiagnosticsError,
         ProjectConfigurationError,
         ProjectOperationError,
     ) as error:
         print(f"Finance App Platform preflight refused: {error}", file=sys.stderr)
         return 2
-    print(json.dumps(_success_document(result), indent=2, sort_keys=True))
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance App Platform preflight failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        unexpected = entry_diagnostics.unexpected("entry-point", error)
+        print(f"Finance App Platform preflight failed: {unexpected}", file=sys.stderr)
+        return 1
     return 0
 
 

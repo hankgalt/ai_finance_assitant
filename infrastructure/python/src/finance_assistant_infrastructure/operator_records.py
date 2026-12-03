@@ -26,6 +26,7 @@ from pydantic import (
 )
 
 from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 Digest = Annotated[
     str,
@@ -527,6 +528,11 @@ class GitRunner(Protocol):
 class SubprocessGitRunner:
     """Read Git state without shell expansion or repository mutation."""
 
+    def __init__(self, diagnostics: OperatorDiagnostics | None = None) -> None:
+        """Select canonical diagnostics only for entry points that have adopted them."""
+
+        self._diagnostics = diagnostics
+
     def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
         """Run one allow-listed Git argument vector and return stripped stdout."""
 
@@ -559,7 +565,13 @@ class SubprocessGitRunner:
                 timeout=30,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
+            if self._diagnostics is not None:
+                raise self._diagnostics.unexpected("inspect-repository", error) from error
             raise OperatorRecordError("repository state could not be inspected") from error
+        except Exception as error:
+            if self._diagnostics is None:
+                raise
+            raise self._diagnostics.unexpected("inspect-repository", error) from error
         if completed.returncode != 0:
             raise OperatorRecordError("repository state could not be inspected")
         return completed.stdout.strip()

@@ -50,6 +50,22 @@ service-agent project-policy binding. It then runs the current M12 Terraform and
 contract gate. Authenticated identities, billing details, tokens, and raw provider output are not
 printed.
 
+Candidate preflight is the first complete adopter of the repository error-handling and diagnostic
+logging standard. Its project-file, Git, GitHub CLI, and gcloud adapters classify process/filesystem
+outcomes and known exception types first, then use an `Exception` catch-all around the direct
+external call so unforeseen software or dependency exceptions are classified at that boundary
+rather than deferred to `main()`. They emit one secret-safe error record with an opaque diagnostic
+ID and raise the package-wide
+`UnexpectedInfrastructureError` with native exception chaining. The entry point prints that safe
+ID without recording it again and returns exit code 1; expected operator refusals remain exit code
+2 and are not recorded as unexpected. Normal mode omits exception messages and stacks. In an
+isolated development terminal, `FA_DEBUG=1` or the direct CLI's `--debug` additionally prints
+Python's original chained traceback and raw exception messages without sanitization. Debug mode may
+therefore expose credentials, payloads, provider output, local values, and absolute paths; it must
+not be enabled in production, shared terminals, retained CI output, or broadly accessible logs.
+Interrupts retain native control flow. Other operator entry points will adopt the same interface
+only when their applicable boundaries are next changed.
+
 For staging-only operator and Terraform debugging, use `QUALIFICATION_KIND=dirty` for both
 preflight and intent creation. Dirty testing accepts `main` or any other branch with a clean or
 modified worktree and records the exact local-source digest under
@@ -209,9 +225,10 @@ error codes. Raw provider messages, logs, environments, DSNs, identities, SQL, a
 are neither persisted nor reflected. Failed attempts never create success evidence.
 
 The shared diagnostics interface is being adopted incrementally as execution flows are changed.
-Terraform/layer deployment, database privileges, and database migration currently consume
-`FA_DEBUG`; newly touched operator flows must use the same interface rather than define a
-component-specific debug environment variable.
+Candidate preflight now owns the first canonical unexpected-error presentation path. Terraform/layer
+deployment, database privileges, and database migration currently consume `FA_DEBUG`; newly touched
+operator flows must use the same interface rather than define a component-specific debug environment
+variable or copy the preflight entry-point policy.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
