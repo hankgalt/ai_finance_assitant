@@ -205,26 +205,10 @@ TOTAL_STAGES=10
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 ENV_FILE="$REPO_ROOT/.env/.gcp.env"
-QDRANT_CONSOLE_URL="https://cloud.qdrant.io/"
-RUNTIME_SECRET_ID="finance-staging-qdrant-runtime-api-key"
-RELEASE_SECRET_ID="finance-staging-qdrant-release-api-key"
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/aifa-app-platform-candidate.XXXXXX")
-RELEASE_CLEANUP_REQUIRED=false
-RELEASE_KEY_REVOKED=false
-RELEASE_SECRET_DESTROYED=false
-RUNTIME_SECRET_VERSION_CREATED=false
-RUNTIME_SECRET_BOUND=false
 
 candidate_cleanup() {
   rm -rf "$TEMP_DIR"
-  if [[ "$RELEASE_CLEANUP_REQUIRED" == true ]] && {
-    [[ "$RELEASE_KEY_REVOKED" != true ]] || [[ "$RELEASE_SECRET_DESTROYED" != true ]]
-  }; then
-    warn "temporary Qdrant release access may still require revocation or Secret Manager cleanup"
-  fi
-  if [[ "$RUNTIME_SECRET_VERSION_CREATED" == true && "$RUNTIME_SECRET_BOUND" != true ]]; then
-    warn "the new Qdrant runtime Secret Manager version exists but is not bound by attachment resolution"
-  fi
 }
 trap candidate_cleanup EXIT
 
@@ -360,63 +344,9 @@ run_layer foundation
 say "Finance state, delivery, exact images, identities, and managed-state foundation are applied."
 
 stage "Release fresh knowledge and migrate the empty database"
-open_url "$QDRANT_CONSOLE_URL"
-step "Create a fresh Qdrant Cloud cluster and open its Cluster Details page."
-step "Cluster Details → API Keys: create one cluster-wide read-only runtime key."
-step "Create a separate cluster-wide manage/write release key with a short expiration."
-ask QDRANT_ENDPOINT "Paste the credential-free HTTPS cluster endpoint:"
-ask QDRANT_CLUSTER_ID "Paste the Qdrant cluster ID:"
-ask QDRANT_VERSION "Paste the server version shown by the cluster:"
-ask_secret QDRANT_RUNTIME_KEY "Paste the read-only runtime key (hidden; never persisted):"
-ask_secret QDRANT_RELEASE_KEY "Paste the temporary manage/write key (hidden; never persisted):"
-RELEASE_CLEANUP_REQUIRED=true
-RUNTIME_KEY_FILE="$TEMP_DIR/qdrant-runtime-key"
-RELEASE_KEY_FILE="$TEMP_DIR/qdrant-release-key"
-(umask 077 && printf '%s' "$QDRANT_RUNTIME_KEY" > "$RUNTIME_KEY_FILE")
-(umask 077 && printf '%s' "$QDRANT_RELEASE_KEY" > "$RELEASE_KEY_FILE")
-unset QDRANT_RUNTIME_KEY QDRANT_RELEASE_KEY
-RUNTIME_VERSION_NAME=$(gcloud secrets versions add "$RUNTIME_SECRET_ID" \
-  --project="$PROJECT_ID" --data-file="$RUNTIME_KEY_FILE" --format='value(name)')
-RUNTIME_SECRET_VERSION_CREATED=true
-RELEASE_VERSION_NAME=$(gcloud secrets versions add "$RELEASE_SECRET_ID" \
-  --project="$PROJECT_ID" --data-file="$RELEASE_KEY_FILE" --format='value(name)')
-RUNTIME_VERSION="${RUNTIME_VERSION_NAME##*/}"
-RELEASE_VERSION="${RELEASE_VERSION_NAME##*/}"
-[[ "$RUNTIME_VERSION" =~ ^[1-9][0-9]*$ && "$RELEASE_VERSION" =~ ^[1-9][0-9]*$ ]] || {
-  warn "Secret Manager did not return positive numeric versions"
-  exit 1
-}
-KNOWLEDGE_CONTRACT="$TRANSACTION/knowledge/release-contract.v1.json"
-KNOWLEDGE_EVIDENCE="$TRANSACTION/knowledge/release-evidence.v1.json"
-cd "$REPO_ROOT/backend"
-uv run python -m ai_finance_assistant.knowledge.candidate_contract \
-  --endpoint "$QDRANT_ENDPOINT" --cluster-id "$QDRANT_CLUSTER_ID" \
-  --qdrant-version "$QDRANT_VERSION" \
-  --output "$KNOWLEDGE_CONTRACT"
-make -C "$REPO_ROOT" qdrant-up knowledge-finance knowledge-tax knowledge-validate
-confirm "Transfer, evaluate, activate, rollback-test, and restore the shared knowledge aliases?" || exit 1
-uv run python -m ai_finance_assistant.knowledge.release \
-  --repo-root "$REPO_ROOT" --contract "$KNOWLEDGE_CONTRACT" execute \
-  --release-api-key-file "$RELEASE_KEY_FILE" --runtime-api-key-file "$RUNTIME_KEY_FILE" \
-  --runtime-profile "$TRANSACTION/records/runtime-profile.v1.json" \
-  --evidence-path "$KNOWLEDGE_EVIDENCE"
-step "Qdrant Cloud → Cluster Details → API Keys: revoke the temporary manage/write key."
-pause "Press Enter after Qdrant shows the release key revoked."
-uv run python -m ai_finance_assistant.knowledge.release \
-  --repo-root "$REPO_ROOT" --contract "$KNOWLEDGE_CONTRACT" finalize-revocation \
-  --release-api-key-file "$RELEASE_KEY_FILE" --evidence-path "$KNOWLEDGE_EVIDENCE"
-RELEASE_KEY_REVOKED=true
-confirm "Destroy release-key Secret Manager version $RELEASE_VERSION?" || exit 1
-gcloud secrets versions destroy "$RELEASE_VERSION" --secret="$RELEASE_SECRET_ID" \
-  --project="$PROJECT_ID" --quiet
-uv run python -m ai_finance_assistant.knowledge.release \
-  record-secret-destroyed --evidence-path "$KNOWLEDGE_EVIDENCE"
-RELEASE_SECRET_DESTROYED=true
-rm -f "$RELEASE_KEY_FILE" "$RUNTIME_KEY_FILE"
+make -C "$REPO_ROOT" finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"
 make -C "$REPO_ROOT" app-platform-migrate DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-attachment-resolution \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" QDRANT_SECRET_VERSION="$RUNTIME_VERSION"
-RUNTIME_SECRET_BOUND=true
+make -C "$REPO_ROOT" app-platform-attachment-resolution DEPLOYMENT_ID="$DEPLOYMENT_ID"
 say "Fresh knowledge and schema-v6 migration are qualified and record-bound."
 
 stage "Plan and apply the complete attachment set"

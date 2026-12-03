@@ -26,9 +26,12 @@ from finance_assistant_infrastructure.operator_records import (
     INTEGRATION_INPUT_RELATIVE_PATH,
     KNOWLEDGE_CONTRACT_RELATIVE_PATH,
     KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+    KNOWLEDGE_OPERATION_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
     AttachmentResolution,
+    DeploymentIntent,
     ImagePublicationRecord,
+    KnowledgeReleaseOperationRecord,
     OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
@@ -59,13 +62,19 @@ def _foundation_value(directory: Path) -> Mapping[str, Any]:
 
 def _knowledge_binding(
     directory: Path,
-    intent_revision: str,
-) -> tuple[dict[str, Any], str]:
+    intent: DeploymentIntent,
+) -> tuple[dict[str, Any], str, str]:
     contract_path = directory / KNOWLEDGE_CONTRACT_RELATIVE_PATH
     contract = read_private_json(contract_path, "knowledge-release contract")
     evidence = read_private_json(
         directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
         "knowledge-release evidence",
+    )
+    operation = KnowledgeReleaseOperationRecord.model_validate(
+        read_private_json(
+            directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
+            "knowledge-release operation record",
+        )
     )
     credentials = contract.get("credentials")
     target = contract.get("target")
@@ -88,8 +97,17 @@ def _knowledge_binding(
     provider_boundary = evidence.get("provider_boundary")
     approved_boundary = evidence.get("approved_provider_boundary")
     checks = {
+        "operation deployment": operation.deployment_id == intent.deployment_id,
+        "operation qualification": operation.qualification_kind == intent.qualification_kind
+        and operation.deployment_stage == intent.deployment_stage,
+        "operation source": operation.application_source_revision
+        == intent.application_source_revision,
+        "operation project": operation.project_id == intent.project_id,
+        "operation contract": operation.knowledge_contract_sha256 == f"sha256:{contract_digest}",
+        "operation runtime secret": operation.runtime_secret.id == RUNTIME_SECRET_ID,
+        "operation release secret": operation.release_secret.id == RELEASE_SECRET_ID,
         "status": evidence.get("status") == "qualified",
-        "source revision": evidence.get("revision") == intent_revision,
+        "source revision": evidence.get("revision") == intent.application_source_revision,
         "contract digest": evidence.get("contract_sha256") == contract_digest,
         "target": isinstance(endpoint, str)
         and endpoint.startswith("https://")
@@ -110,20 +128,17 @@ def _knowledge_binding(
     failures = sorted(name for name, valid in checks.items() if not valid)
     if failures:
         raise ResolutionError(f"knowledge-release evidence disagrees: {', '.join(failures)}")
-    return evidence, cast(str, endpoint).rstrip("/")
+    return evidence, cast(str, endpoint).rstrip("/"), operation.runtime_secret.version
 
 
 def build_resolution(
     *,
     store: OperatorRecordStore,
     directory: Path,
-    qdrant_secret_version: str,
     resolved_at: datetime | None = None,
 ) -> AttachmentResolution:
     """Build one attachment resolution from exact immutable local records."""
 
-    if not qdrant_secret_version.isdigit() or int(qdrant_secret_version) < 1:
-        raise ResolutionError("Qdrant runtime secret version must be positive numeric")
     intent = store.load_intent(directory)
     profile = store.load_runtime_profile(directory)
     integration = read_private_json(
@@ -152,7 +167,7 @@ def build_resolution(
         or platform_input.generation != platform_record.generation
     ):
         raise ResolutionError("Platform integration does not match the deployment intent")
-    knowledge, qdrant_url = _knowledge_binding(directory, intent.application_source_revision)
+    knowledge, qdrant_url, qdrant_secret_version = _knowledge_binding(directory, intent)
     migration_document = read_private_json(
         directory / MIGRATION_READBACK_RELATIVE_PATH, "Finance migration readback"
     )
@@ -227,30 +242,30 @@ def _success_document(resolution: AttachmentResolution) -> dict[str, object]:
 def main(arguments: Sequence[str] | None = None) -> int:
     """Validate and persist one exact attachment resolution with bounded terminal output.
 
-    ``arguments`` selects an immutable deployment, positive runtime-key version, and optional
-    private records root. The command reads the transaction, asks gcloud only whether that exact
-    Secret Manager version is enabled, derives the closed resolution, and writes it once. Invalid
-    input, missing or disabled provider state, inconsistent records, or persistence failure prints
-    a generic refusal and returns two; success prints only deployment and operation status and
-    returns zero. It never reads or prints a secret payload, applies Terraform, or changes cloud or
-    App Platform state.
+    ``arguments`` selects an immutable deployment and optional private records root. The command
+    derives the positive runtime-key version from the transaction-bound knowledge operation record,
+    asks gcloud only whether that exact Secret Manager version is enabled, derives the closed
+    resolution, and writes it once. Invalid input, missing or disabled provider state,
+    inconsistent records, or persistence failure prints a generic refusal and returns two; success
+    prints only deployment and operation status and returns zero. It never reads or prints a secret
+    payload, applies Terraform, or changes cloud or App Platform state.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
-    parser.add_argument("--qdrant-secret-version", required=True)
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
     selected = parser.parse_args(arguments)
     try:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
+        resolution = build_resolution(store=store, directory=directory)
         result = GcloudCommandRunner().run(
             [
                 "secrets",
                 "versions",
                 "describe",
-                selected.qdrant_secret_version,
+                resolution.qdrant_secret_version,
                 f"--secret={RUNTIME_SECRET_ID}",
                 f"--project={intent.project_id}",
                 "--format=value(state)",
@@ -258,11 +273,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
         if result.returncode != 0 or result.stdout.strip() != "ENABLED":
             raise ResolutionError("Qdrant runtime secret version is not enabled")
-        resolution = build_resolution(
-            store=store,
-            directory=directory,
-            qdrant_secret_version=selected.qdrant_secret_version,
-        )
         store.write_attachment_resolution(directory, resolution)
     except (OperatorRecordError, ProjectOperationError, ResolutionError, ValueError) as error:
         print(f"Finance attachment resolution refused: {error}", file=sys.stderr)

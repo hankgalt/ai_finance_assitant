@@ -686,10 +686,16 @@ The current continuation extends that checkpoint without claiming a live Candida
   accepted/qualified posture for Release work, and binds the exact observed posture into the
   projection and Platform-integration record;
 - the knowledge stage generates a transaction-private fresh-destination contract from the existing
-  qualified collection artifacts, accepts key payloads only through hidden input and
-  execution-scoped mode-0600 files, stores only positive Secret Manager versions, proves runtime
+  qualified collection artifacts; `make finance-knowledge-release DEPLOYMENT_ID=<id>` derives the
+  immutable Candidate/Release posture and makes the staged and end-to-end paths use one resumable
+  flow. The operator creates each key in Qdrant and enters its payload directly into the separate
+  GCP Secret Manager resource. The wizard displays and requires approval for the static names
+  `finance-staging-qdrant-runtime-api-key` and `finance-staging-qdrant-release-api-key`; the
+  operator does not supply a name. Finance binds only positive numeric versions and those
+  non-secret identifiers and accesses payloads through process substitution during qualification.
+  The task runs the existing local Finance/Tax build and validation targets, proves runtime
   read-only access and alias rollback/restoration, and requires Qdrant revocation plus destruction
-  of the temporary release version before attachment resolution; and
+  of the temporary release version before migration and attachment resolution; and
 - the qualification variable file is explicitly mode 0600; Secret Manager resource IDs and numeric
   versions remain non-secret Terraform selectors, while the attachment-resolution terminal result
   omits both selectors and key payloads; and

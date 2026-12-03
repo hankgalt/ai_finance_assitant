@@ -57,6 +57,7 @@ PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json
 MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
 KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
+KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 
@@ -242,6 +243,41 @@ class ImagePublicationRecord(_ClosedModel):
         failures = sorted(name for name, valid in comparisons.items() if not valid)
         if failures:
             raise ValueError(f"image publication disagrees: {', '.join(failures)}")
+        return self
+
+
+class SecretVersionBinding(_ClosedModel):
+    """Non-secret Secret Manager resource and positive numeric version binding."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class KnowledgeReleaseOperationRecord(_ClosedModel):
+    """Transaction binding for a resumable Finance knowledge release."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-knowledge-release-operation"] = (
+        "finance-knowledge-release-operation"
+    )
+    deployment_id: DeploymentId
+    qualification_kind: Literal["candidate", "release"]
+    deployment_stage: Literal["qualification", "staging"]
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    knowledge_contract_sha256: Digest
+    runtime_secret: SecretVersionBinding
+    release_secret: SecretVersionBinding
+    created_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_stage(self) -> KnowledgeReleaseOperationRecord:
+        """Require the deployment stage implied by the immutable qualification kind."""
+
+        expected = "qualification" if self.qualification_kind == "candidate" else "staging"
+        if self.deployment_stage != expected:
+            raise ValueError("knowledge release stage does not match qualification kind")
         return self
 
 

@@ -714,6 +714,22 @@ operator wizard sequences those interfaces and retains owner-private inputs, pla
 readbacks, handoff documents, and qualification evidence under the target environment and
 qualification kind. It never persists Qdrant or provider credential payloads.
 
+Knowledge release has one resumable staged/end-to-end operator interface:
+`make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate or Release posture,
+deployment stage, source revision, project, runtime profile, and completed foundation from the
+immutable transaction. The operator creates the read-only runtime key and short-lived manage/write
+release key in Qdrant, then pastes each payload directly into its separate GCP Secret Manager
+resource; the wizard displays and requires approval for the static names
+`finance-staging-qdrant-runtime-api-key` and `finance-staging-qdrant-release-api-key` rather than
+asking the operator to provide names. Finance never asks for either payload in the terminal. The
+transaction binds only exact positive numeric versions and those non-secret identifiers.
+Qualification accesses those versions only through process substitution, runs the existing local
+Finance/Tax build and validation interfaces, transfers and evaluates the collections, proves alias
+rollback/restoration and runtime write denial, then requires Qdrant release-key revocation and
+Secret Manager version destruction. A rerun resumes from the bound versions and evidence status or
+returns `unchanged` after exact live readback. Database migration remains a separate, subsequently
+approved operator action. The Candidate wizard delegates to this same interface.
+
 Handoff construction has one operator interface for staged and end-to-end operation:
 `make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact
 intent, bundle, recorded bundle digest, and complete attachment readback; compiles the expected

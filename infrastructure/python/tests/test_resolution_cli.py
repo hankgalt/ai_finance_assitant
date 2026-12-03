@@ -8,21 +8,30 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
     IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     KNOWLEDGE_CONTRACT_RELATIVE_PATH,
     KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+    KNOWLEDGE_OPERATION_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
     ImagePublicationRecord,
+    KnowledgeReleaseOperationRecord,
     OperatorRecordStore,
     PlatformIntegrationRecord,
     RepositoryState,
+    SecretVersionBinding,
     build_deployment_intent,
     build_runtime_profile,
 )
-from finance_assistant_infrastructure.resolution_cli import _success_document, build_resolution
+from finance_assistant_infrastructure.resolution_cli import (
+    ResolutionError,
+    _success_document,
+    build_resolution,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = (
@@ -148,6 +157,27 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
     }
     contract_path = directory / KNOWLEDGE_CONTRACT_RELATIVE_PATH
     _write(contract_path, contract)
+    operation = KnowledgeReleaseOperationRecord(
+        deployment_id=intent.deployment_id,
+        qualification_kind=intent.qualification_kind,
+        deployment_stage=intent.deployment_stage,
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        knowledge_contract_sha256=f"sha256:{hashlib.sha256(contract_path.read_bytes()).hexdigest()}",
+        runtime_secret=SecretVersionBinding(
+            id="finance-staging-qdrant-runtime-api-key",
+            version="3",
+        ),
+        release_secret=SecretVersionBinding(
+            id="finance-staging-qdrant-release-api-key",
+            version="7",
+        ),
+        created_at=datetime(2026, 12, 1, 21, 1, 30, tzinfo=UTC),
+    )
+    _write(
+        directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
+        operation.model_dump(mode="json"),
+    )
     evidence = {
         "status": "qualified",
         "revision": REVISION,
@@ -167,7 +197,6 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
     resolution = build_resolution(
         store=store,
         directory=directory,
-        qdrant_secret_version="3",
         resolved_at=datetime(2026, 12, 1, 21, 3, tzinfo=UTC),
     )
     store.write_attachment_resolution(directory, resolution)
@@ -181,3 +210,12 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
         "operation": "attachment-resolution",
         "status": "created",
     }
+
+    _write(
+        directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
+        operation.model_copy(update={"application_source_revision": "6" * 40}).model_dump(
+            mode="json"
+        ),
+    )
+    with pytest.raises(ResolutionError, match="operation source"):
+        build_resolution(store=store, directory=directory)

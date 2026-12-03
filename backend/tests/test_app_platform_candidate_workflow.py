@@ -8,6 +8,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/app-platform-candidate.sh"
+KNOWLEDGE_WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/finance-knowledge-release.sh"
 REFERENCE_WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/release-shared-knowledge.sh"
 
 
@@ -25,6 +26,25 @@ def test_candidate_wizard_uses_the_unchanged_shared_library_and_ten_stages() -> 
     assert os.access(WIZARD, os.X_OK)
     syntax = subprocess.run(
         ["bash", "-n", str(WIZARD)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert syntax.returncode == 0, syntax.stderr
+
+
+def test_finance_knowledge_wizard_uses_the_shared_library_and_eight_stages() -> None:
+    """Keep the standalone credential-sensitive journey on the reviewed wizard interface."""
+
+    wizard = KNOWLEDGE_WIZARD.read_text(encoding="utf-8")
+    reference = REFERENCE_WIZARD.read_text(encoding="utf-8")
+
+    assert _library(wizard) == _library(reference)
+    assert "TOTAL_STAGES=8" in wizard
+    assert wizard.count('\nstage "') == 8
+    assert os.access(KNOWLEDGE_WIZARD, os.X_OK)
+    syntax = subprocess.run(
+        ["bash", "-n", str(KNOWLEDGE_WIZARD)],
         check=False,
         capture_output=True,
         text=True,
@@ -57,6 +77,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "app-platform-layer-plan",
         "app-platform-layer-apply",
         "app-platform-images-publish",
+        "finance-knowledge-release",
         "app-platform-migrate",
         "app-platform-attachment-resolution",
         "app-platform-attachments-readback",
@@ -124,14 +145,62 @@ def test_candidate_wizard_uses_shared_intent_bound_image_tasks() -> None:
     assert "$(MAKE) platform-connect-check" in publish_target
 
 
-def test_candidate_wizard_never_persists_or_logs_qdrant_key_payloads() -> None:
-    stages = WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
+def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:
+    """Keep staged and end-to-end knowledge release on one resumable operator interface."""
 
-    assert "ask_secret QDRANT_RUNTIME_KEY" in stages
-    assert "ask_secret QDRANT_RELEASE_KEY" in stages
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("finance-knowledge-release:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    assert 'finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
+    assert "finance-knowledge-release.sh" in target
+    assert "$(MAKE) platform-connect-check" in target
+    assert "ai_finance_assistant.knowledge.release" not in wizard
+    assert "gcloud secrets versions access" not in wizard
+    assert "ask_secret" not in wizard.split("# STAGES:", maxsplit=1)[1]
+
+
+def test_finance_knowledge_wizard_never_accepts_or_persists_key_payloads() -> None:
+    """Require direct Secret Manager entry and process-only access for both Qdrant keys."""
+
+    stages = KNOWLEDGE_WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
+
+    assert "ask_secret" not in stages
+    assert "--data-file" not in stages
     assert "write_env QDRANT" not in stages
     assert "set_secret" not in stages
-    assert "unset QDRANT_RUNTIME_KEY QDRANT_RELEASE_KEY" in stages
+    assert "paste the key directly into Secret Manager" in stages
+    assert "gcloud secrets versions access" in stages
+    assert "--release-api-key-file <(" in stages
+    assert "--runtime-api-key-file <(" in stages
+    assert 'document_kind: "finance-knowledge-release-operation"' in stages
+    assert "secret_payloads_recorded: false" in stages
+    assert 'make -C "$REPO_ROOT" qdrant-up' in stages
+    assert 'make -C "$REPO_ROOT" knowledge-finance' in stages
+    assert 'make -C "$REPO_ROOT" knowledge-tax' in stages
+    assert 'make -C "$REPO_ROOT" knowledge-validate' in stages
+    assert "qualified_release_key_revocation_pending" in stages
+    assert "qualified_release_secret_cleanup_pending" in stages
+    assert "record-secret-destroyed" in stages
+    assert 'RUNTIME_SECRET_ID="finance-staging-qdrant-runtime-api-key"' in stages
+    assert 'RELEASE_SECRET_ID="finance-staging-qdrant-release-api-key"' in stages
+    assert 'say "Runtime Qdrant API key name: $RUNTIME_SECRET_ID"' in stages
+    assert 'say "Release Qdrant API key name: $RELEASE_SECRET_ID"' in stages
+    assert "Create $key_description named $secret_id" in stages
+    assert "ask QDRANT_RUNTIME_KEY_NAME" not in stages
+    assert "ask QDRANT_RELEASE_KEY_NAME" not in stages
+    assert (
+        'select_or_create_version "$RELEASE_SECRET_ID" "release-key" \\\n'
+        '    "a short-lived cluster-wide manage/write release key with an explicit expiration" '
+        "false"
+    ) in stages
+
+
+def test_candidate_wizard_retains_the_external_rollback_stop() -> None:
+    stages = WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
+
     assert (
         "App Platform main currently publishes register/detach but no operator Make/CLI" in stages
     )

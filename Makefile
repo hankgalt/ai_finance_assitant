@@ -28,7 +28,7 @@ DEPLOYMENT_ID ?=
 	source-images-create app-platform-source-images-create app-platform-images-publish \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-image-publish app-platform-migrate \
-	app-platform-attachment-resolution \
+	finance-knowledge-release app-platform-attachment-resolution \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create app-platform-attachments-readback \
 	app-platform-handoff-create \
@@ -357,12 +357,17 @@ app-platform-migrate:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
 
+## Release and qualify transaction-bound Finance/Tax knowledge without terminal secret entry.
+finance-knowledge-release:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
+	./infrastructure/terraform/scripts/finance-knowledge-release.sh --deployment-id "$(DEPLOYMENT_ID)"
+
 ## Resolve exact foundation, knowledge, image, and migration values for attachments.
 app-platform-attachment-resolution:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	@test -n "$(QDRANT_SECRET_VERSION)" || (echo "QDRANT_SECRET_VERSION is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.resolution_cli --deployment-id "$(DEPLOYMENT_ID)" --qdrant-secret-version "$(QDRANT_SECRET_VERSION)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.resolution_cli --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
 app-platform-attachments-check:

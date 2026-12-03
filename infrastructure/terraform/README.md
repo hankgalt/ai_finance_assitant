@@ -291,10 +291,19 @@ requires explicit approval before provider access and mutation.
 The ignored transaction retains bundle/projection inputs, saved and rendered plans, plan/apply/
 output records, Qdrant contract and least-data evidence, migration readback, attachment resolution,
 target readback, handoff family, and qualification output under
-`.operator-records/staging/candidate/<deployment-id>/`. Qdrant key payloads exist only in hidden
-terminal variables and mode-0600 execution-scoped temporary files; the runtime key becomes one
-positive Secret Manager version, while the temporary release key must be revoked in Qdrant and its
-Secret Manager version destroyed before attachments can be resolved.
+`.operator-records/staging/candidate/<deployment-id>/`. Run
+`make finance-knowledge-release DEPLOYMENT_ID=<id>` after foundation output. It derives the
+transaction posture, runs `qdrant-up`, `knowledge-finance`, `knowledge-tax`, and
+`knowledge-validate`, and resumes from its contract, numeric-version binding, and evidence status.
+The operator creates each Qdrant key and pastes it directly into the corresponding GCP Secret
+Manager page. The wizard displays the static names `finance-staging-qdrant-runtime-api-key` and
+`finance-staging-qdrant-release-api-key` and requires approval before opening the consoles; it does
+not ask the operator to provide either name. No key payload is entered in the terminal or persisted
+in a document. Qualification accesses the selected versions through process substitution only. The
+runtime key remains one positive enabled Secret Manager version, while the temporary release key
+must be revoked in Qdrant and its Secret Manager version destroyed before database migration and
+attachment resolution.
+`app-platform-candidate` delegates to this same Make interface.
 
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator

@@ -8,6 +8,7 @@
     { "$ref": "#/$defs/runtime_profile" },
     { "$ref": "#/$defs/attachment_resolution" },
     { "$ref": "#/$defs/image_publication" },
+    { "$ref": "#/$defs/knowledge_release_operation" },
     { "$ref": "#/$defs/platform_integration" },
     { "$ref": "#/$defs/validated_plan" },
     { "$ref": "#/$defs/terraform_apply" },
@@ -29,6 +30,15 @@
     "image": {
       "type": "string",
       "pattern": "^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"
+    },
+    "secret_version_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
     },
     "runtime_overrides": {
       "type": "object",
@@ -218,6 +228,41 @@
         "cloud_sql_proxy_image": { "$ref": "#/$defs/image" },
         "status": { "const": "succeeded" },
         "published_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "knowledge_release_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "qualification_kind",
+        "deployment_stage",
+        "application_source_revision",
+        "project_id",
+        "knowledge_contract_sha256",
+        "runtime_secret",
+        "release_secret",
+        "created_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-knowledge-release-operation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "qualification_kind": { "enum": ["candidate", "release"] },
+        "deployment_stage": { "enum": ["qualification", "staging"] },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "knowledge_contract_sha256": { "$ref": "#/$defs/digest" },
+        "runtime_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "release_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "created_at": { "type": "string", "format": "date-time" },
         "secret_payloads_recorded": { "const": false }
       }
     },

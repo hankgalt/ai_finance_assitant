@@ -58,16 +58,17 @@ and writes under the separate `release` directory. M12 rejects production intent
 
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
-`attachments/`, `handoff/`, and `qualification/`
+`knowledge/`, `attachments/`, `handoff/`, and `qualification/`
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
-generated attachment-resolution, validated-plan, exact apply-result, and bounded Terraform-output
-shapes. Binary saved plans and rendered plan JSON are Terraform assets referenced by digest, not
-record documents. Secret Manager resource IDs and positive numeric versions are non-secret
-selectors required by the attachment record and Terraform `secret_key_ref`; key payloads never
-enter these documents. The attachment-resolution terminal result omits even those selectors, and
-credential-free qualification writes its temporary variable file explicitly at mode 0600.
+knowledge-release operation binding, generated attachment-resolution, validated-plan, exact
+apply-result, and bounded Terraform-output shapes. Binary saved plans and rendered plan JSON are
+Terraform assets referenced by digest, not record documents. Secret Manager resource IDs and
+positive numeric versions are non-secret selectors required by the knowledge-release and
+attachment records and Terraform `secret_key_ref`; key payloads never enter these documents. The
+attachment-resolution terminal result omits even those selectors, and credential-free
+qualification writes its temporary variable file explicitly at mode 0600.
 
 `make app-platform-bundle-import` accepts only the deployment ID, external Platform Integration
 Bundle path, and independently supplied bundle digest. Its operator wrapper application-validates
