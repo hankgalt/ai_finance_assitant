@@ -15,6 +15,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
@@ -46,6 +47,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create app-platform-attachments-readback \
 	app-platform-handoff-create \
+	deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
@@ -441,6 +443,21 @@ app-platform-attachments-readback:
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
+
+## Reconcile all Finance-owned assets and exact readbacks required before Platform handoff.
+deploy-prepare-finance:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
+	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
+	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-migrate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-attachment-resolution DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="attachments"
+	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	@echo "Finance deployment $(DEPLOYMENT_ID) is ready for Application Handoff Request creation."
 
 ## Create or verify one immutable complete-set Application Handoff Request after target readback.
 app-platform-handoff-create:

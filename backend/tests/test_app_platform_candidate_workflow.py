@@ -19,13 +19,13 @@ def _library(document: str) -> str:
     return document.split("# STAGES:", maxsplit=1)[0]
 
 
-def test_candidate_wizard_uses_the_unchanged_shared_library_and_ten_stages() -> None:
+def test_candidate_wizard_uses_the_unchanged_shared_library_and_eight_stages() -> None:
     wizard = WIZARD.read_text(encoding="utf-8")
     reference = REFERENCE_WIZARD.read_text(encoding="utf-8")
 
     assert _library(wizard) == _library(reference)
-    assert "TOTAL_STAGES=10" in wizard
-    assert wizard.count('\nstage "') == 10
+    assert "TOTAL_STAGES=8" in wizard
+    assert wizard.count('\nstage "') == 8
     assert os.access(WIZARD, os.X_OK)
     syntax = subprocess.run(
         ["bash", "-n", str(WIZARD)],
@@ -62,10 +62,8 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         'stage "Connect the project and receive the Platform bundle"',
         'stage "Create the immutable Candidate transaction"',
         'stage "Create the exact Candidate source images"',
-        'stage "Apply bootstrap, delivery, and foundation"',
-        'stage "Release fresh knowledge and migrate the empty database"',
-        'stage "Plan and apply the complete attachment set"',
-        'stage "Read back targets and compile the Finance handoff"',
+        'stage "Prepare Finance application assets for handoff"',
+        'stage "Compile the Finance handoff"',
         'stage "Compile and register the complete Platform generation"',
         'stage "Bootstrap, qualify, and enforce the rollback gate"',
     ]
@@ -77,13 +75,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "platform-outputs",
         "app-platform-deployment-intent",
         "app-platform-source-images-create",
-        "app-platform-layer-deploy",
-        "app-platform-images-publish",
-        "finance-knowledge-release",
-        "app-platform-database-privileges",
-        "app-platform-migrate",
-        "app-platform-attachment-resolution",
-        "app-platform-attachments-readback",
+        "deploy-prepare-finance",
         "app-platform-handoff-create",
         "application-handoff-check",
         "application-handoff",
@@ -99,6 +91,37 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
     assert "INTEGRATION_INPUT=" not in wizard
     assert "PROJECTION=" not in wizard
     assert "operator_cli compile-handoff" not in wizard
+
+
+def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
+    """Expose one ordered resumable Finance preparation surface used by the Candidate wizard."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
+    ordered = [
+        'TERRAFORM_LAYER="bootstrap"',
+        'TERRAFORM_LAYER="delivery"',
+        "app-platform-images-publish",
+        'TERRAFORM_LAYER="foundation"',
+        "finance-knowledge-release",
+        "app-platform-database-privileges",
+        "app-platform-migrate",
+        "app-platform-attachment-resolution",
+        'TERRAFORM_LAYER="attachments"',
+        "app-platform-attachments-readback",
+    ]
+
+    positions = [target.index(value) for value in ordered]
+    assert positions == sorted(positions)
+    assert target.count('DEPLOYMENT_ID="$(DEPLOYMENT_ID)"') == 10
+    assert "app-platform-handoff-create" not in target
+    assert "app-platform-candidate" not in target
+    assert "platform-register" not in target
+    assert wizard.count('deploy-prepare-finance DEPLOYMENT_ID="$DEPLOYMENT_ID"') == 1
+    assert "app-platform-layer-deploy" not in wizard
+    assert "finance-knowledge-release" not in wizard
+    assert "app-platform-attachments-readback" not in wizard
 
 
 def test_standalone_handoff_make_task_uses_the_candidate_common_flow() -> None:
@@ -140,9 +163,12 @@ def test_candidate_wizard_uses_shared_intent_bound_image_tasks() -> None:
     publish_target = makefile.split("app-platform-images-publish:\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
     )[0]
+    prepare_target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
     assert 'app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
-    assert 'app-platform-images-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
+    assert 'app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"' in prepare_target
     assert "finance_assistant_infrastructure.source_images" in source_target
     assert "finance_assistant_infrastructure.image_publication" in publish_target
     assert "$(MAKE) platform-connect-check" in publish_target
@@ -151,21 +177,25 @@ def test_candidate_wizard_uses_shared_intent_bound_image_tasks() -> None:
 def test_candidate_wizard_uses_the_resumable_layer_deployment_interface() -> None:
     """Keep all four Terraform layers on the same staged and end-to-end interface."""
 
-    wizard = WIZARD.read_text(encoding="utf-8")
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("app-platform-layer-deploy:\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
     )[0]
+    prepare_target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
-    assert wizard.count("app-platform-layer-deploy \\\n") == 4
-    assert "TERRAFORM_LAYER=bootstrap" in wizard
-    assert "TERRAFORM_LAYER=delivery" in wizard
-    assert "TERRAFORM_LAYER=foundation" in wizard
-    assert "TERRAFORM_LAYER=attachments" in wizard
-    assert "run_layer()" not in wizard
+    assert prepare_target.count("app-platform-layer-deploy") == 4
+    assert 'TERRAFORM_LAYER="bootstrap"' in prepare_target
+    assert 'TERRAFORM_LAYER="delivery"' in prepare_target
+    assert 'TERRAFORM_LAYER="foundation"' in prepare_target
+    assert 'TERRAFORM_LAYER="attachments"' in prepare_target
+    assert "run_layer()" not in prepare_target
     assert "finance_assistant_infrastructure.layer_deployment" in target
     assert "$(MAKE) platform-connect-check" in target
-    assert wizard.index("app-platform-images-publish") < wizard.index("TERRAFORM_LAYER=foundation")
+    assert prepare_target.index("app-platform-images-publish") < prepare_target.index(
+        'TERRAFORM_LAYER="foundation"'
+    )
 
 
 def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:
@@ -176,8 +206,11 @@ def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:
     target = makefile.split("finance-knowledge-release:\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
     )[0]
+    prepare_target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
-    assert 'finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"' in wizard
+    assert 'finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"' in prepare_target
     assert "finance-knowledge-release.sh" in target
     assert "$(MAKE) platform-connect-check" in target
     assert "ai_finance_assistant.knowledge.release" not in wizard
@@ -188,7 +221,6 @@ def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:
 def test_candidate_wizard_bootstraps_database_privileges_before_migration() -> None:
     """Keep temporary Data API elevation separate, explicit, and ordered before migration."""
 
-    wizard = WIZARD.read_text(encoding="utf-8")
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     privileges_target = makefile.split("app-platform-database-privileges:\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
@@ -196,10 +228,13 @@ def test_candidate_wizard_bootstraps_database_privileges_before_migration() -> N
     migration_target = makefile.split("app-platform-migrate:\n", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
     )[0]
+    prepare_target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
-    knowledge = wizard.index('finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"')
-    privileges = wizard.index('app-platform-database-privileges DEPLOYMENT_ID="$DEPLOYMENT_ID"')
-    migration = wizard.index('app-platform-migrate DEPLOYMENT_ID="$DEPLOYMENT_ID"')
+    knowledge = prepare_target.index("finance-knowledge-release")
+    privileges = prepare_target.index("app-platform-database-privileges")
+    migration = prepare_target.index("app-platform-migrate")
     assert knowledge < privileges < migration
     assert "app-platform-database-privileges.sh" in privileges_target
     assert "$(MAKE) platform-connect-check" in privileges_target

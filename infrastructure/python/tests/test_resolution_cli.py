@@ -50,7 +50,11 @@ def _write(path: Path, value: object) -> None:
     path.chmod(0o600)
 
 
-def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path: Path) -> None:
+def test_resolution_is_derived_only_from_qualified_transaction_records(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
     """Bind foundation, image, knowledge, migration, and secret-version readbacks."""
 
     profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
@@ -214,6 +218,33 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
         "operation": "attachment-resolution",
         "status": "created",
     }
+
+    def enabled_secret_version(
+        *args: object,
+        **kwargs: object,
+    ) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(
+            args=["gcloud"],
+            returncode=0,
+            stdout="ENABLED\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        enabled_secret_version,
+    )
+    exit_code = resolution_cli.main(
+        [
+            "--deployment-id",
+            intent.deployment_id,
+            "--records-root",
+            str(store.root),
+        ]
+    )
+    assert exit_code == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "unchanged"
 
     _write(
         directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,

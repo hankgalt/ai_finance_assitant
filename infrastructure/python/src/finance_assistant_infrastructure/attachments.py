@@ -343,7 +343,7 @@ def consume_migration_readback(
     """Validate one closed migration readback and its independently transferred digest."""
 
     readback = FinanceMigrationReadback.model_validate(document)
-    if document_digest(readback) != expected_digest:
+    if document_digest(document) != expected_digest:
         raise AttachmentConfigurationError("migration readback digest mismatch")
     return readback
 

@@ -181,6 +181,24 @@ revalidation prompt, rereads both source attestations and all three Artifact Reg
 returns `unchanged` without a copy or record write only when current state exactly matches. Missing
 or conflicting recorded targets fail closed; replay never repairs or replaces them.
 
+After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
+operator may prepare every Finance-owned asset required for handoff through one shared surface:
+
+```bash
+make deploy-prepare-finance DEPLOYMENT_ID=<id>
+```
+
+The target invokes the existing interactive, resumable operations in their required order:
+bootstrap, delivery, Artifact Registry authentication and digest-preserving image publication,
+foundation, knowledge release, database privileges, schema migration, attachment resolution, the
+complete `api`/`web` attachment layer, and all-or-none target readback. It stops before Application
+Handoff Request creation and never calls App Platform registration or Candidate qualification.
+Every existing approval remains authoritative. An exact rerun revalidates completed provider and
+record evidence and returns `unchanged`; a missing stage resumes, while partial, stale, or
+conflicting evidence fails closed. The complete Candidate wizard delegates this entire preparation
+phase to the same Make target rather than maintaining a second sequence. All individual Make tasks
+remain available for stepwise operation and troubleshooting.
+
 After foundation and knowledge qualification, run the database stages separately and in order:
 
 ```bash
@@ -227,22 +245,24 @@ are neither persisted nor reflected. Failed attempts never create success eviden
 
 The shared diagnostics interface is being adopted incrementally as execution flows are changed.
 Candidate preflight owns the first canonical unexpected-error presentation path; project
-bootstrap/readback and attachment resolution now use the same error and provider-boundary
-interface. For those gcloud paths, normal mode keeps provider failures bounded, while explicit
-development `FA_DEBUG=1` prints the original failed stderr (or stdout when stderr is empty) between
-unsanitized debug markers before returning the same domain refusal. Successful provider output is
-never reflected through that interface. Terraform/layer deployment, database privileges, and
-database migration currently consume `FA_DEBUG` through their existing redacted diagnostics;
-newly touched operator flows must use the shared interface rather than define a component-specific
-debug environment variable or copy the preflight entry-point policy.
+bootstrap/readback, attachment resolution, and complete-set Cloud Run target readback now use the
+same error and provider-boundary interface. For those gcloud paths, normal mode keeps provider
+failures bounded, while explicit development `FA_DEBUG=1` prints the original failed stderr (or
+stdout when stderr is empty) between unsanitized debug markers before returning the same domain
+refusal. Successful provider output is never reflected through that interface. Terraform/layer
+deployment, database privileges, and database migration currently consume `FA_DEBUG` through their
+existing redacted diagnostics; newly touched operator flows must use the shared interface rather
+than define a component-specific debug environment variable or copy the preflight entry-point
+policy.
 
 Before attachment Terraform input is compiled, run
 `make app-platform-attachment-resolution DEPLOYMENT_ID=<id>`. The resolver model-validates the
 persisted migration readback and binds the digest of that exact stored JSON mapping. It does not
 rehash Pydantic's normalized serialization, so equivalent timestamp rendering (for example
 `+00:00` versus `Z`) cannot produce a false immutable-record disagreement. The command then checks
-only the transaction-bound Qdrant runtime-secret version state and writes the resolution once;
-existing resolution records are never overwritten.
+only the transaction-bound Qdrant runtime-secret version state and writes the resolution once. An
+exact existing resolution is rederived with its original observation time and returns `unchanged`;
+a conflicting record is never overwritten.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
@@ -251,8 +271,10 @@ read-only `platform-connect-check` passes. Deterministic document validation its
 provider mutation.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
 IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
-pass together. It refuses overwrite and reflects no provider values to the terminal. Neither
-command applies Terraform or contacts App Platform.
+pass together. On an exact rerun it rereads both targets, preserves the original observation time,
+and returns `unchanged` only when the complete normalized provider posture still matches. It never
+overwrites drift and reflects no provider values to the terminal. Neither command applies
+Terraform or contacts App Platform.
 
 After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
 Candidate, Release, or dirty-test transaction and every handoff input without additional paths or

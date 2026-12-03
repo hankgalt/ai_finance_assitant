@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import subprocess
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -11,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from finance_assistant_infrastructure import attachment_cli
 from finance_assistant_infrastructure.attachment_cli import _write_readback
 from finance_assistant_infrastructure.attachment_plan import (
     AttachmentPlanError,
@@ -27,6 +30,7 @@ from finance_assistant_infrastructure.cloud_run_readback import (
     CloudRunReadbackError,
     GcloudCloudRunProvider,
     ProviderTargetDocuments,
+    SubprocessCommandRunner,
     compile_attachment_readback,
 )
 from finance_assistant_infrastructure.environment import (
@@ -38,6 +42,7 @@ from finance_assistant_infrastructure.integration_input import (
     document_digest,
 )
 from finance_assistant_infrastructure.layer_inputs import ensure_layer_variables
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import (
     INTEGRATION_INPUT_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
@@ -232,6 +237,7 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
 def test_runtime_configuration_comes_from_immutable_operator_records(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Only project identity remains environmental; workload values come from records."""
 
@@ -253,6 +259,16 @@ def test_runtime_configuration_comes_from_immutable_operator_records(
     )
     integration_document = cast(dict[str, Any], input_document["infrastructure_integration_input"])
     migration_document = cast(dict[str, Any], input_document["migration_readback"])
+    migration_document["observed_at"] = datetime(
+        2026,
+        12,
+        1,
+        20,
+        0,
+        0,
+        123456,
+        tzinfo=UTC,
+    ).isoformat()
     records_root = tmp_path / ".operator-records"
     store = OperatorRecordStore(records_root)
     runtime_profile = build_runtime_profile(
@@ -357,17 +373,62 @@ def test_runtime_configuration_comes_from_immutable_operator_records(
     with pytest.raises(FinanceEnvironmentError, match="unsupported key"):
         load_finance_environment({}, finance_file)
 
+    monkeypatch.undo()
+    provider_document = _object(PROVIDER_READBACK)
+
+    def provider_read(
+        command: Sequence[str],
+        **kwargs: object,
+    ) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        attachment_id = "api" if "finance-backend" in command else "web"
+        document_kind = "service" if "describe" in command else "iam_policy"
+        target = cast(dict[str, Any], provider_document[attachment_id])
+        return subprocess.CompletedProcess(
+            args=list(command),
+            returncode=0,
+            stdout=json.dumps(target[document_kind]),
+            stderr="",
+        )
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.cloud_run_readback.subprocess.run",
+        provider_read,
+    )
+    arguments = [
+        "readback",
+        "--project-environment-file",
+        str(project_file),
+        "--records-root",
+        str(records_root),
+        "--deployment-id",
+        intent.deployment_id,
+    ]
+    assert attachment_cli.main(arguments) == 0
+    created = json.loads(capsys.readouterr().out)
+    readback_path = deployment_directory / "attachments/readback.v1.json"
+    first_readback = readback_path.read_bytes()
+
+    assert attachment_cli.main(arguments) == 0
+    unchanged = json.loads(capsys.readouterr().out)
+    assert created["outcome"] == "created"
+    assert unchanged["outcome"] == "unchanged"
+    assert readback_path.read_bytes() == first_readback
+
 
 def test_readback_output_is_new_absolute_and_owner_readable(tmp_path: Path) -> None:
-    """Retain normalized output privately without overwriting an earlier observation."""
+    """Create or exactly reuse normalized output without replacing an earlier observation."""
 
     output = tmp_path / "attachment-readback.json"
 
-    _write_readback(output, '{"status":"passed"}')
+    created = _write_readback(output, '{"status":"passed"}')
+    unchanged = _write_readback(output, '{"status":"passed"}')
 
+    assert created == "created"
+    assert unchanged == "unchanged"
     assert output.read_text(encoding="utf-8") == '{"status":"passed"}\n'
     assert output.stat().st_mode & 0o777 == 0o600
-    with pytest.raises(ValueError, match="could not be created"):
+    with pytest.raises(ValueError, match="disagrees"):
         _write_readback(output, '{"status":"replacement"}')
     with pytest.raises(ValueError, match="must be absolute"):
         _write_readback(Path("relative.json"), '{"status":"passed"}')
@@ -457,6 +518,43 @@ def test_provider_readback_emits_complete_canonical_pair_only() -> None:
     wrong_route["targets"][0]["forwarding_mode"] = "preserve"
     with pytest.raises(ValueError, match="routes do not match"):
         FinanceAttachmentReadback.model_validate(wrong_route)
+
+
+def test_cloud_run_provider_failure_is_raw_only_in_development_debug(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep normal readback bounded while exposing the original failed channel in debug."""
+
+    def failed_process(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(
+            args=["gcloud"],
+            returncode=1,
+            stdout="",
+            stderr="PERMISSION_DENIED: target readback is unavailable",
+        )
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.cloud_run_readback.subprocess.run",
+        failed_process,
+    )
+    normal_output = io.StringIO()
+    with pytest.raises(CloudRunReadbackError, match="failed"):
+        SubprocessCommandRunner(
+            diagnostics=OperatorDiagnostics("cloud-run-cli", output=normal_output)
+        ).run(["run", "services", "describe", "finance-backend"])
+    assert normal_output.getvalue() == ""
+
+    debug_output = io.StringIO()
+    with pytest.raises(CloudRunReadbackError, match="failed"):
+        SubprocessCommandRunner(
+            diagnostics=OperatorDiagnostics(
+                "cloud-run-cli",
+                debug=True,
+                output=debug_output,
+            )
+        ).run(["run", "services", "describe", "finance-backend"])
+    assert "PERMISSION_DENIED: target readback is unavailable" in debug_output.getvalue()
 
 
 @pytest.mark.parametrize(

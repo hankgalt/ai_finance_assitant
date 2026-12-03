@@ -200,7 +200,7 @@ finish() {
 
 run_wizard() {
 
-TOTAL_STAGES=10
+TOTAL_STAGES=8
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
@@ -324,30 +324,11 @@ stage "Create the exact Candidate source images"
 make -C "$REPO_ROOT" app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
 say "GitHub built, scanned, published, and attested both exact source revision tags."
 
-stage "Apply bootstrap, delivery, and foundation"
-make -C "$REPO_ROOT" app-platform-layer-deploy \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=bootstrap
-make -C "$REPO_ROOT" app-platform-layer-deploy \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=delivery
-make -C "$REPO_ROOT" app-platform-images-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-layer-deploy \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=foundation
-say "Finance state, delivery, exact images, identities, and managed-state foundation are applied."
+stage "Prepare Finance application assets for handoff"
+make -C "$REPO_ROOT" deploy-prepare-finance DEPLOYMENT_ID="$DEPLOYMENT_ID"
+say "Finance reconciled the exact images, foundation, knowledge, migration, complete attachment set, and both target readbacks."
 
-stage "Release fresh knowledge and migrate the empty database"
-make -C "$REPO_ROOT" finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-database-privileges DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-migrate DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-attachment-resolution DEPLOYMENT_ID="$DEPLOYMENT_ID"
-say "Fresh knowledge, verified base grants, cleanup, and schema-v6 migration are record-bound."
-
-stage "Plan and apply the complete attachment set"
-make -C "$REPO_ROOT" app-platform-layer-deploy \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=attachments
-say "Both targets were applied together from the exact reviewed seven-resource plan."
-
-stage "Read back targets and compile the Finance handoff"
-make -C "$REPO_ROOT" app-platform-attachments-readback DEPLOYMENT_ID="$DEPLOYMENT_ID"
+stage "Compile the Finance handoff"
 HANDOFF_REQUEST="$TRANSACTION/handoff/application-handoff-request.v1.json"
 make -C "$REPO_ROOT" app-platform-handoff-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
 say "Finance emitted one complete api/web handoff request from exact provider readback."

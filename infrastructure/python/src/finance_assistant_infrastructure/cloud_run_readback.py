@@ -19,6 +19,7 @@ from finance_assistant_infrastructure.attachments import (
 from finance_assistant_infrastructure.integration_input import (
     FinanceInfrastructureIntegrationInput,
 )
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 
 class CloudRunReadbackError(RuntimeError):
@@ -38,6 +39,7 @@ class SubprocessCommandRunner:
 
     executable: str = "gcloud"
     timeout_seconds: int = 60
+    diagnostics: OperatorDiagnostics | None = None
 
     def run(self, arguments: Sequence[str]) -> str:
         """Execute one non-interactive gcloud command without reflecting provider output."""
@@ -51,8 +53,21 @@ class SubprocessCommandRunner:
                 timeout=self.timeout_seconds,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
+            if self.diagnostics is not None:
+                raise self.diagnostics.unexpected("execute-command", error) from error
             raise CloudRunReadbackError("Cloud Run readback did not complete") from error
+        except Exception as error:
+            if self.diagnostics is None:
+                raise
+            raise self.diagnostics.unexpected("execute-command", error) from error
         if completed.returncode != 0:
+            if self.diagnostics is not None:
+                self.diagnostics.provider_failure(
+                    "execute-command",
+                    returncode=completed.returncode,
+                    stdout=completed.stdout,
+                    stderr=completed.stderr,
+                )
             raise CloudRunReadbackError("Cloud Run readback failed")
         return completed.stdout
 

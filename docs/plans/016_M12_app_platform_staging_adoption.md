@@ -682,10 +682,21 @@ The current continuation extends that checkpoint without claiming a live Candida
   partial evidence, preserves separate plan and exact-plan-apply approvals, requires bootstrap
   before delivery, and requires both delivery output and the exact image-publication record before
   foundation. The attachments layer additionally requires completed foundation and the exact
-  complete-set attachment resolution. The Candidate wizard uses this same interface four times
-  rather than privately sequencing the primitives. All individual layer tasks and specialized
-  attachment-input tasks use that same idempotent implementation: exact evidence returns
-  `unchanged`, only an absent stage is created, and partial or mismatched evidence fails closed;
+  complete-set attachment resolution. The shared Finance preparation flow uses this same interface
+  four times rather than privately sequencing the primitives. All individual layer tasks and
+  specialized attachment-input tasks use that same idempotent implementation: exact evidence
+  returns `unchanged`, only an absent stage is created, and partial or mismatched evidence fails
+  closed;
+- `make deploy-prepare-finance DEPLOYMENT_ID=<id>` is the single interactive, resumable Finance
+  asset-deployment surface after intent, Platform bundle import, and exact source-image creation.
+  It orders bootstrap, delivery, Artifact Registry authentication/image publication, foundation,
+  knowledge release, temporary database privilege initialization/cleanup, schema migration,
+  attachment resolution, complete-set attachment apply, and all-or-none target readback. It stops
+  at Platform handoff readiness: it does not create the handoff, contact App Platform registration,
+  bootstrap the owner, or claim Candidate qualification. Exact resolution and target-readback
+  records are revalidated and return `unchanged`; drift is never overwritten. Every existing
+  individual layer, image, knowledge, privilege, migration, resolution, attachment, readback, and
+  handoff Make task remains independently available;
 - bootstrap planning now records either first-project `local_create` or managed-state
   `remote_reuse` after exact bucket/object/state inspection. First creation checkpoints the applied
   saved-plan/local-state lineage and serial before GCS migration, validates the provider's expected
@@ -708,11 +719,11 @@ The current continuation extends that checkpoint without claiming a live Candida
   connection. It does not directly inspect the Google-managed agent through the customer-project
   IAM service-account API. Later live transaction commands consume the same strict validation
   while credential-free compatibility gates remain provider-independent;
-- `make app-platform-candidate` now owns the repeatable ten-stage transaction: exact-source
+- `make app-platform-candidate` now owns the repeatable eight-stage transaction: exact-source
   preflight, Platform connection/bundle, immutable intent, intent-bound exact-revision source-image
-  workflow,
-  three foundation layers, fresh Qdrant release and schema migration, attachment plan/apply,
-  readback/handoff, complete registration, and owner bootstrap/product qualification;
+  workflow, one delegation to the shared Finance preparation surface, handoff creation, complete
+  registration, and owner bootstrap/product qualification. It contains no duplicate layer,
+  image-publication, knowledge, migration, resolution, attachment, or target-readback sequence;
 - the wizard consumes the `platform-outputs` path and independent digest as one machine result,
   checks the received bytes against that digest, and retains the App Platform handoff,
   registration, and active-generation results instead of accepting operator-restated values;
@@ -1087,6 +1098,43 @@ No provider mutation, operator-record write, image dispatch, Terraform apply, SQ
 migration, attachment deployment, registration, or App Platform mutation occurred during this
 correction. The failed transaction remains immutable. A fresh dirty snapshot or committed
 successor Deployment Intent must bind this correction before attachment resolution is retried.
+
+Finance handoff-readiness orchestration on 2026-12-03:
+
+- `make deploy-prepare-finance DEPLOYMENT_ID=<id>` now composes the retained individual operator
+  tasks in the only accepted order: bootstrap, delivery, exact-image publication, foundation,
+  knowledge release, database privileges, migration, attachment resolution, atomic attachment
+  apply, and complete target readback. Each subflow retains its own approval and immutable-record
+  checks, so an exact rerun revalidates completed state, resumes an absent stage, and refuses
+  partial or conflicting evidence;
+- the target stops after both Finance-owned runtime targets have passed fresh all-or-none readback.
+  It does not create an Application Handoff Request, call App Platform registration, bootstrap an
+  owner, or claim Candidate qualification. Every individual layer, image, knowledge, privilege,
+  migration, resolution, attachment, readback, and handoff Make target remains available;
+- the eight-stage Candidate wizard delegates the complete Finance-owned preparation phase to that
+  target exactly once, then separately creates the handoff and continues through Platform and
+  product gates. It has no second layer/image/knowledge/migration/attachment sequence;
+- existing attachment resolution and target readback records are now resumable without weakening
+  immutability. A rerun rereads the transaction-bound Qdrant secret or both Cloud Run targets,
+  preserves the original observation time, and returns `unchanged` only when the exact record still
+  agrees. Provider drift or a conflicting record fails closed rather than being replaced; and
+- complete-set Cloud Run readback adopts the shared diagnostic boundary. Normal mode keeps failed
+  provider output bounded, while explicit development `FA_DEBUG=1` can reveal the original failed
+  provider channel without reflecting successful output.
+
+| Check | Actual result |
+|---|---|
+| focused Candidate workflow gate | passed; formatting, lint, strict type checking, and 13 tests proved the shared target's exact order, retention of granular tasks, single Candidate delegation, and absence of duplicated direct stages |
+| infrastructure package quality gate | passed; formatting, lint, strict type checking, and all 184 infrastructure-package tests passed, including exact resolution/readback replay and safe normal versus raw development provider diagnostics |
+| `make app-platform-infrastructure-check` | the sandboxed first attempt passed the Python gate and then could not resolve `registry.terraform.io`; the network-enabled rerun passed 184 infrastructure-package tests, validated all six M12 Terraform roots, retained both credential-free plan assertion sets, and passed 86 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 184 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+These checks used synthetic transaction/provider seams and credential-free Terraform validation.
+They did not create or change an operator transaction, publish an image, apply Terraform, release
+knowledge, alter database privileges, run a migration, deploy or read live targets, create a
+handoff, contact App Platform, or claim Slice 4 qualification. The prior transaction remains bound
+to its exact source; a fresh dirty snapshot or committed successor must bind this orchestration
+before a live retry.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

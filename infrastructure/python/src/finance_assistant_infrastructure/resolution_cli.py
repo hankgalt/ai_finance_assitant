@@ -10,7 +10,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
@@ -35,6 +35,7 @@ from finance_assistant_infrastructure.operator_records import (
     KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
     KNOWLEDGE_OPERATION_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
+    RESOLUTION_RELATIVE_PATH,
     AttachmentResolution,
     DeploymentIntent,
     ImagePublicationRecord,
@@ -42,6 +43,7 @@ from finance_assistant_infrastructure.operator_records import (
     OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
+    read_attachment_resolution,
     read_private_json,
 )
 
@@ -230,7 +232,10 @@ def build_resolution(
     )
 
 
-def _success_document(resolution: AttachmentResolution) -> dict[str, object]:
+def _success_document(
+    resolution: AttachmentResolution,
+    status: Literal["created", "unchanged"] = "created",
+) -> dict[str, object]:
     """Return the least-data terminal result without reflecting Secret Manager selectors.
 
     ``resolution`` is the already persisted immutable record. The returned mapping identifies the
@@ -242,7 +247,7 @@ def _success_document(resolution: AttachmentResolution) -> dict[str, object]:
     return {
         "deployment_id": resolution.deployment_id,
         "operation": "attachment-resolution",
-        "status": "created",
+        "status": status,
     }
 
 
@@ -279,7 +284,23 @@ def main(arguments: Sequence[str] | None = None) -> int:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
-        resolution = build_resolution(store=store, directory=directory)
+        resolution_path = directory / RESOLUTION_RELATIVE_PATH
+        existing_resolution = (
+            read_attachment_resolution(directory)
+            if resolution_path.exists() or resolution_path.is_symlink()
+            else None
+        )
+        resolution = build_resolution(
+            store=store,
+            directory=directory,
+            resolved_at=(
+                existing_resolution.resolved_at if existing_resolution is not None else None
+            ),
+        )
+        if existing_resolution is not None and resolution != existing_resolution:
+            raise ResolutionError(
+                "existing attachment resolution disagrees with current transaction records"
+            )
         result = GcloudCommandRunner(
             diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug)
         ).run(
@@ -295,7 +316,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
         if result.returncode != 0 or result.stdout.strip() != "ENABLED":
             raise ResolutionError("Qdrant runtime secret version is not enabled")
-        store.write_attachment_resolution(directory, resolution)
+        status: Literal["created", "unchanged"] = "unchanged"
+        if existing_resolution is None:
+            store.write_attachment_resolution(directory, resolution)
+            status = "created"
     except (
         OperatorDiagnosticsError,
         OperatorRecordError,
@@ -314,7 +338,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 1
     print(
         json.dumps(
-            _success_document(resolution),
+            _success_document(resolution, status),
             indent=2,
             sort_keys=True,
         )
