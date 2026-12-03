@@ -37,6 +37,7 @@ from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
     document_digest,
 )
+from finance_assistant_infrastructure.layer_inputs import ensure_layer_variables
 from finance_assistant_infrastructure.operator_records import (
     INTEGRATION_INPUT_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
@@ -314,6 +315,28 @@ def test_runtime_configuration_comes_from_immutable_operator_records(tmp_path: P
     assert loaded.backend_service_account_email == configuration.backend_service_account_email
     assert loaded.instance_connection_name == configuration.instance_connection_name
     assert loaded.backend_runtime_overrides == {"AIFA_LOG_LEVEL": "INFO"}
+
+    created = ensure_layer_variables(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer="attachments",
+        project_environment={
+            "FA_GCP_PROJECT_ID": configuration.project_id,
+            "FA_GCP_PROJECT_NUMBER": configuration.project_number,
+        },
+    )
+    reused = ensure_layer_variables(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer="attachments",
+        project_environment={
+            "FA_GCP_PROJECT_ID": configuration.project_id,
+            "FA_GCP_PROJECT_NUMBER": configuration.project_number,
+        },
+    )
+    assert created.status == "created"
+    assert reused.status == "unchanged"
+    assert reused.path == created.path
 
     finance_file = tmp_path / ".finance.env"
     finance_file.write_text("FA_GCP_PROJECT_ID=wrong-project\n", encoding="utf-8")

@@ -667,7 +667,19 @@ The current continuation extends that checkpoint without claiming a live Candida
   foundation. The attachments layer additionally requires completed foundation and the exact
   complete-set attachment resolution. The Candidate wizard uses this same interface four times
   rather than privately sequencing the primitives. All individual layer tasks and specialized
-  attachment-input tasks remain available; and
+  attachment-input tasks use that same idempotent implementation: exact evidence returns
+  `unchanged`, only an absent stage is created, and partial or mismatched evidence fails closed;
+- bootstrap planning now records either first-project `local_create` or managed-state
+  `remote_reuse` after exact bucket/object/state inspection. First creation checkpoints the applied
+  saved-plan/local-state lineage and serial before GCS migration, validates the provider's expected
+  serial advance, and can resume that narrow interruption without applying twice. Successor
+  transactions plan directly against the exact existing `bootstrap` prefix, while a bucket-only or
+  foreign/malformed state posture is rejected;
+- delivery, foundation, and attachments plan against their remote state and accept only creates,
+  no-ops, and resource-specific safe in-place updates. Deletes, replacements, unsafe updates, and
+  resource-family drift fail policy review. Terraform failures include bounded redacted provider
+  detail, and opt-in `FA_TERRAFORM_DEBUG=1` adds redacted command/root/timing context without
+  process environments or Terraform stdout; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
   and platform environment variable on each target; Finance plan policy and all-or-none readback

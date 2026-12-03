@@ -5,9 +5,14 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from finance_assistant_infrastructure.attachments import (
+    build_attachment_variables,
+    load_attachment_configuration,
+)
 from finance_assistant_infrastructure.gcp_project import (
     BILLING_ACCOUNT_PATTERN,
     load_project_environment,
@@ -29,7 +34,15 @@ from finance_assistant_infrastructure.operator_records import (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PROJECT_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".gcp.env"
 IMAGE_POLICY_PATH = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
-LayerWithInputs = Literal["bootstrap", "delivery", "foundation"]
+LayerWithInputs = Literal["bootstrap", "delivery", "foundation", "attachments"]
+
+
+@dataclass(frozen=True, slots=True)
+class LayerInputResult:
+    """Created-or-reused result for one exact private Terraform variable file."""
+
+    path: Path
+    status: Literal["created", "unchanged"]
 
 
 def _model(path: Path, model: type[Any], description: str) -> Any:
@@ -101,6 +114,25 @@ def build_layer_variables(
     """Return one complete Terraform variable object without provider access or mutation."""
 
     intent = store.load_intent(deployment_directory)
+    if layer == "attachments":
+        configuration = load_attachment_configuration(
+            environment=project_environment,
+            records_root=store.root,
+            deployment_directory=deployment_directory,
+        )
+        integration_document = read_private_json(
+            configuration.integration_input_path,
+            "Finance infrastructure integration input",
+        )
+        migration_document = read_private_json(
+            configuration.migration_readback_path,
+            "Finance migration readback",
+        )
+        return build_attachment_variables(
+            configuration,
+            integration_document,
+            migration_document,
+        )
     platform_record, integration = _integration(deployment_directory)
     if (
         platform_record.deployment_id != intent.deployment_id
@@ -194,14 +226,14 @@ def build_layer_variables(
     }
 
 
-def write_layer_variables(
+def ensure_layer_variables(
     *,
     store: OperatorRecordStore,
     deployment_directory: Path,
     layer: LayerWithInputs,
     project_environment: Mapping[str, str],
-) -> Path:
-    """Create one private immutable Terraform variable file for the selected transaction layer."""
+) -> LayerInputResult:
+    """Create or reuse one exact private Terraform variable file for a transaction layer."""
 
     variables = build_layer_variables(
         store=store,
@@ -210,6 +242,11 @@ def write_layer_variables(
         project_environment=project_environment,
     )
     path = deployment_directory / "terraform" / layer / "variables.tfvars.json"
+    if path.exists() or path.is_symlink():
+        existing = read_private_json(path, "Terraform variables")
+        if existing != variables:
+            raise OperatorRecordError("Terraform variables disagree with current exact inputs")
+        return LayerInputResult(path=path, status="unchanged")
     rendered = json.dumps(variables, indent=2, sort_keys=True, allow_nan=False) + "\n"
     try:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -217,7 +254,24 @@ def write_layer_variables(
             output.write(rendered)
     except OSError as error:
         raise OperatorRecordError("Terraform variables could not be created") from error
-    return path
+    return LayerInputResult(path=path, status="created")
+
+
+def write_layer_variables(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    layer: LayerWithInputs,
+    project_environment: Mapping[str, str],
+) -> Path:
+    """Compatibility interface returning the created-or-reused exact variable-file path."""
+
+    return ensure_layer_variables(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
+        project_environment=project_environment,
+    ).path
 
 
 def load_layer_project_environment(

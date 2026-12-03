@@ -22,7 +22,10 @@ from finance_assistant_infrastructure.operator_records import (
     build_runtime_profile,
 )
 from finance_assistant_infrastructure.platform_inputs import persist_platform_projection
-from finance_assistant_infrastructure.terraform_operator import EXPECTED_RESOURCE_TYPE_COUNTS
+from finance_assistant_infrastructure.terraform_operator import (
+    EXPECTED_RESOURCE_TYPE_COUNTS,
+    BootstrapStatePosture,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = (
@@ -94,7 +97,38 @@ class FakeTerraformRunner:
             )
         if command[:2] == ("terraform", "apply"):
             assert self.local_state_path is not None
-            self.local_state_path.write_text('{"version":4,"serial":1}\n', encoding="utf-8")
+            self.local_state_path.write_text(
+                json.dumps(
+                    {
+                        "version": 4,
+                        "serial": 1,
+                        "lineage": "11111111-1111-1111-1111-111111111111",
+                        "outputs": {
+                            "staging_state_bucket": {
+                                "value": "finance-app-staging-aifa-tf-staging",
+                                "type": "string",
+                            }
+                        },
+                        "resources": [
+                            {
+                                "mode": "managed",
+                                "type": "google_storage_bucket",
+                                "name": "staging",
+                                "instances": [
+                                    {
+                                        "attributes": {
+                                            "name": "finance-app-staging-aifa-tf-staging",
+                                            "project": "finance-app-staging",
+                                        }
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             self.local_state_path.chmod(0o600)
             return ""
         if command[:3] == ("terraform", "output", "-json"):
@@ -108,6 +142,33 @@ class FakeTerraformRunner:
                 }
             )
         return ""
+
+
+class FakeBootstrapStateInspector:
+    """Return first-bootstrap postures without provider access."""
+
+    def __init__(self) -> None:
+        self.postures = [
+            BootstrapStatePosture(
+                status="absent",
+                bucket_name="finance-app-staging-aifa-tf-staging",
+            ),
+            BootstrapStatePosture(
+                status="bucket_only",
+                bucket_name="finance-app-staging-aifa-tf-staging",
+            ),
+            BootstrapStatePosture(
+                status="managed",
+                bucket_name="finance-app-staging-aifa-tf-staging",
+                lineage="11111111-1111-1111-1111-111111111111",
+                serial=2,
+            ),
+        ]
+
+    def inspect(self, project_id: str, project_number: str) -> BootstrapStatePosture:
+        assert project_id == "finance-app-staging"
+        assert project_number == "123456789012"
+        return self.postures.pop(0)
 
 
 def _transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path]:
@@ -157,6 +218,7 @@ def test_layer_deployment_creates_all_stages_then_skips_the_exact_result(
 
     store, directory = _transaction(tmp_path)
     runner = FakeTerraformRunner()
+    inspector = FakeBootstrapStateInspector()
 
     created = deploy_layer(
         store=store,
@@ -166,6 +228,7 @@ def test_layer_deployment_creates_all_stages_then_skips_the_exact_result(
         approve_plan=lambda: True,
         approve_apply=lambda _: True,
         runner=runner,
+        bootstrap_inspector=inspector,
     )
 
     assert created.status == "created"
@@ -191,6 +254,7 @@ def test_layer_deployment_creates_all_stages_then_skips_the_exact_result(
         approve_plan=lambda: pytest.fail("completed plan must be skipped"),
         approve_apply=lambda _: pytest.fail("completed apply must be skipped"),
         runner=runner,
+        bootstrap_inspector=inspector,
     )
 
     assert unchanged.status == "unchanged"

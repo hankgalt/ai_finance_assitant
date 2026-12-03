@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Literal, cast
 
 import pytest
 
+from finance_assistant_infrastructure.gcp_project import CommandResult
 from finance_assistant_infrastructure.operator_records import (
     DeploymentIntent,
     OperatorRecordStore,
@@ -20,6 +22,10 @@ from finance_assistant_infrastructure.operator_records import (
 )
 from finance_assistant_infrastructure.terraform_operator import (
     EXPECTED_RESOURCE_TYPE_COUNTS,
+    SAFE_UPDATE_RESOURCE_TYPES,
+    BootstrapStatePosture,
+    GcloudBootstrapStateInspector,
+    SubprocessCommandRunner,
     TerraformOperatorError,
     apply_layer_plan,
     create_layer_plan,
@@ -78,8 +84,14 @@ def _plan(
 class FakeTerraformRunner:
     """Create bounded local artifacts and deterministic Terraform JSON responses."""
 
-    def __init__(self, plan: Mapping[str, object]) -> None:
+    def __init__(
+        self,
+        plan: Mapping[str, object],
+        *,
+        output_layer: Literal["bootstrap", "delivery", "foundation", "attachments"] = "bootstrap",
+    ) -> None:
         self.plan = plan
+        self.output_layer = output_layer
         self.calls: list[tuple[str, ...]] = []
         self.call_contexts: list[tuple[tuple[str, ...], Path, str]] = []
         self.local_state_path: Path | None = None
@@ -118,7 +130,38 @@ class FakeTerraformRunner:
             return ""
         if command[:2] == ("terraform", "apply"):
             if self.local_state_path is not None:
-                self.local_state_path.write_text('{"version":4,"serial":1}\n', encoding="utf-8")
+                self.local_state_path.write_text(
+                    json.dumps(
+                        {
+                            "version": 4,
+                            "serial": 1,
+                            "lineage": "11111111-1111-1111-1111-111111111111",
+                            "outputs": {
+                                "staging_state_bucket": {
+                                    "value": "finance-app-staging-aifa-tf-staging",
+                                    "type": "string",
+                                }
+                            },
+                            "resources": [
+                                {
+                                    "mode": "managed",
+                                    "type": "google_storage_bucket",
+                                    "name": "staging",
+                                    "instances": [
+                                        {
+                                            "attributes": {
+                                                "name": ("finance-app-staging-aifa-tf-staging"),
+                                                "project": "finance-app-staging",
+                                            }
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
                 self.local_state_path.chmod(0o600)
             return ""
         if command[:3] == ("terraform", "show", "-json"):
@@ -131,6 +174,16 @@ class FakeTerraformRunner:
                 }
             )
         if command[:3] == ("terraform", "output", "-json"):
+            if self.output_layer != "bootstrap":
+                return json.dumps(
+                    {
+                        self.output_layer: {
+                            "sensitive": False,
+                            "type": ["object", {}],
+                            "value": {},
+                        }
+                    }
+                )
             return json.dumps(
                 {
                     "staging_state_bucket": {
@@ -143,15 +196,51 @@ class FakeTerraformRunner:
         return ""
 
 
+class FakeBootstrapStateInspector:
+    """Return a deterministic sequence of read-only bootstrap-state observations."""
+
+    def __init__(self, *postures: BootstrapStatePosture) -> None:
+        self.postures = list(postures)
+        self.calls: list[tuple[str, str]] = []
+
+    def inspect(self, project_id: str, project_number: str) -> BootstrapStatePosture:
+        self.calls.append((project_id, project_number))
+        if not self.postures:
+            raise AssertionError("unexpected bootstrap-state inspection")
+        return self.postures.pop(0)
+
+
+class FakeGcloudRunner:
+    """Return ordered bounded gcloud results to the production state inspector."""
+
+    def __init__(self, *results: CommandResult) -> None:
+        self.results = list(results)
+        self.calls: list[tuple[str, ...]] = []
+
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        self.calls.append(tuple(arguments))
+        return self.results.pop(0)
+
+
 def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
     """Reject destructive actions, unexpected resources, and stale-project material."""
 
     document = _plan("attachments")
     assert review_layer_plan(document, "attachments") == {
-        "google_cloud_run_v2_service": 2,
-        "google_cloud_run_v2_service_iam_member": 4,
-        "terraform_data": 1,
+        "create": 7,
+        "delete": 0,
+        "no-op": 0,
+        "update": 0,
     }
+
+    safe_update = _plan("attachments")
+    safe_update["resource_changes"][0]["change"]["actions"] = ["update"]  # type: ignore[index]
+    assert review_layer_plan(safe_update, "attachments")["update"] == 1
+
+    unsafe_update = _plan("attachments")
+    unsafe_update["resource_changes"][2]["change"]["actions"] = ["update"]  # type: ignore[index]
+    with pytest.raises(TerraformOperatorError, match="unsafe in-place update"):
+        review_layer_plan(unsafe_update, "attachments")
 
     destructive = _plan("attachments")
     destructive["resource_changes"][0]["change"]["actions"] = ["delete", "create"]  # type: ignore[index]
@@ -174,6 +263,86 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
             "attachments",
             expected_project_id="finance-app-staging",
         )
+
+
+def test_gcloud_bootstrap_state_inspector_distinguishes_absent_partial_and_managed() -> None:
+    """Select remote reuse only after the exact one-bucket state is independently read back."""
+
+    bucket = "finance-app-staging-aifa-tf-staging"
+    absent_runner = FakeGcloudRunner(CommandResult(1, "", "NOT_FOUND"))
+    assert GcloudBootstrapStateInspector(absent_runner).inspect(
+        "finance-app-staging", "123456789012"
+    ) == BootstrapStatePosture(status="absent", bucket_name=bucket)
+
+    partial_runner = FakeGcloudRunner(
+        CommandResult(0, json.dumps({"name": bucket}), ""),
+        CommandResult(1, "", "NOT_FOUND"),
+    )
+    assert GcloudBootstrapStateInspector(partial_runner).inspect(
+        "finance-app-staging", "123456789012"
+    ) == BootstrapStatePosture(status="bucket_only", bucket_name=bucket)
+
+    state = {
+        "version": 4,
+        "serial": 9,
+        "lineage": "22222222-2222-2222-2222-222222222222",
+        "outputs": {"staging_state_bucket": {"value": bucket, "type": "string"}},
+        "resources": [
+            {
+                "mode": "managed",
+                "type": "google_storage_bucket",
+                "name": "staging",
+                "instances": [{"attributes": {"name": bucket, "project": "finance-app-staging"}}],
+            }
+        ],
+    }
+    managed_runner = FakeGcloudRunner(
+        CommandResult(0, json.dumps({"name": bucket}), ""),
+        CommandResult(0, json.dumps({"name": "bootstrap/default.tfstate"}), ""),
+        CommandResult(0, json.dumps(state), ""),
+    )
+    assert GcloudBootstrapStateInspector(managed_runner).inspect(
+        "finance-app-staging", "123456789012"
+    ) == BootstrapStatePosture(
+        status="managed",
+        bucket_name=bucket,
+        lineage="22222222-2222-2222-2222-222222222222",
+        serial=9,
+    )
+
+
+def test_each_layer_allows_only_its_explicit_in_place_successor_updates() -> None:
+    """Permit reconciliation while retaining a fail-closed replacement and IAM posture."""
+
+    for layer, allowed_types in SAFE_UPDATE_RESOURCE_TYPES.items():
+        for allowed_type in allowed_types:
+            safe = _plan(layer)
+            change = next(
+                item
+                for item in cast(list[dict[str, object]], safe["resource_changes"])
+                if item["type"] == allowed_type
+            )
+            cast(dict[str, object], change["change"])["actions"] = ["update"]
+            assert review_layer_plan(safe, layer)["update"] == 1
+
+        unsafe_type = next(
+            (
+                resource_type
+                for resource_type in EXPECTED_RESOURCE_TYPE_COUNTS[layer]
+                if resource_type not in allowed_types
+            ),
+            None,
+        )
+        if unsafe_type is not None:
+            unsafe = _plan(layer)
+            change = next(
+                item
+                for item in cast(list[dict[str, object]], unsafe["resource_changes"])
+                if item["type"] == unsafe_type
+            )
+            cast(dict[str, object], change["change"])["actions"] = ["update"]
+            with pytest.raises(TerraformOperatorError, match="unsafe in-place update"):
+                review_layer_plan(unsafe, layer)
 
 
 def test_output_policy_requires_one_non_sensitive_layer_interface() -> None:
@@ -206,18 +375,36 @@ def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) ->
     )
     variables.chmod(0o600)
     runner = FakeTerraformRunner(_plan("bootstrap"))
+    inspector = FakeBootstrapStateInspector(
+        BootstrapStatePosture(
+            status="absent",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+        ),
+        BootstrapStatePosture(
+            status="bucket_only",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+        ),
+        BootstrapStatePosture(
+            status="managed",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+            lineage="11111111-1111-1111-1111-111111111111",
+            serial=2,
+        ),
+    )
 
     plan_record = create_layer_plan(
         store=store,
         deployment_directory=directory,
         layer="bootstrap",
         runner=runner,
+        bootstrap_inspector=inspector,
     )
     apply_record = apply_layer_plan(
         store=store,
         deployment_directory=directory,
         layer="bootstrap",
         runner=runner,
+        bootstrap_inspector=inspector,
     )
     output_record = record_layer_output(
         store=store,
@@ -230,6 +417,37 @@ def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) ->
     assert apply_record.saved_plan_digest == plan_record.saved_plan_digest
     assert output_record.plan_kind == "bootstrap"
     assert (directory / "records/bootstrap-output.v1.json").is_file()
+    calls_after_create = tuple(runner.calls)
+    assert (
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="bootstrap",
+            runner=runner,
+            bootstrap_inspector=inspector,
+        )
+        == plan_record
+    )
+    assert (
+        apply_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="bootstrap",
+            runner=runner,
+            bootstrap_inspector=inspector,
+        )
+        == apply_record
+    )
+    assert (
+        record_layer_output(
+            store=store,
+            deployment_directory=directory,
+            layer="bootstrap",
+            runner=runner,
+        )
+        == output_record
+    )
+    assert tuple(runner.calls) == calls_after_create
     apply_commands = [command for command in runner.calls if command[:2] == ("terraform", "apply")]
     assert len(apply_commands) == 1
     assert all("plan" not in command for command in apply_commands)
@@ -262,12 +480,13 @@ def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) ->
     assert remote_init_context[2].endswith("/.terraform-remote-data")
 
     (directory / "terraform/bootstrap/plan.tfplan").write_bytes(b"tampered")
-    with pytest.raises(TerraformOperatorError, match="no longer matches"):
+    with pytest.raises(TerraformOperatorError, match="saved plan"):
         apply_layer_plan(
             store=store,
             deployment_directory=directory,
             layer="bootstrap",
             runner=runner,
+            bootstrap_inspector=inspector,
         )
 
 
@@ -284,11 +503,18 @@ def test_bootstrap_apply_refuses_transaction_configuration_drift(tmp_path: Path)
     )
     variables.chmod(0o600)
     runner = FakeTerraformRunner(_plan("bootstrap"))
+    inspector = FakeBootstrapStateInspector(
+        BootstrapStatePosture(
+            status="absent",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+        )
+    )
     create_layer_plan(
         store=store,
         deployment_directory=directory,
         layer="bootstrap",
         runner=runner,
+        bootstrap_inspector=inspector,
     )
     injected = directory / "terraform/bootstrap/configuration/app-platform-bootstrap/unreviewed.tf"
     injected.write_text('resource "terraform_data" "unreviewed" {}\n', encoding="utf-8")
@@ -299,4 +525,182 @@ def test_bootstrap_apply_refuses_transaction_configuration_drift(tmp_path: Path)
             deployment_directory=directory,
             layer="bootstrap",
             runner=runner,
+            bootstrap_inspector=inspector,
         )
+
+
+def test_existing_bootstrap_state_uses_remote_backend_without_migration(tmp_path: Path) -> None:
+    """Plan and apply successor transactions directly against validated remote state."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform/bootstrap/variables.tfvars.json"
+    variables.write_text(
+        json.dumps({"project_id": intent.project_id, "region": "us-west1"}) + "\n",
+        encoding="utf-8",
+    )
+    variables.chmod(0o600)
+    plan = _plan("bootstrap")
+    plan["resource_changes"][0]["change"]["actions"] = ["no-op"]  # type: ignore[index]
+    runner = FakeTerraformRunner(plan)
+    inspector = FakeBootstrapStateInspector(
+        BootstrapStatePosture(
+            status="managed",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+            lineage="22222222-2222-2222-2222-222222222222",
+            serial=9,
+        )
+    )
+
+    create_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="bootstrap",
+        runner=runner,
+        bootstrap_inspector=inspector,
+    )
+    apply_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="bootstrap",
+        runner=runner,
+        bootstrap_inspector=inspector,
+    )
+
+    init = next(command for command in runner.calls if command[:2] == ("terraform", "init"))
+    assert "-backend-config=bucket=finance-app-staging-aifa-tf-staging" in init
+    assert "-backend-config=prefix=bootstrap" in init
+    assert not any(command[:3] == ("terraform", "state", "push") for command in runner.calls)
+    configuration = directory / "terraform/bootstrap/configuration/app-platform-bootstrap"
+    assert (configuration / "backend.tf").read_text(encoding="utf-8") == (
+        'terraform {\n  backend "gcs" {}\n}\n'
+    )
+
+
+@pytest.mark.parametrize("layer", ["delivery", "foundation", "attachments"])
+def test_remote_layer_plan_apply_and_output_are_exactly_idempotent(
+    tmp_path: Path,
+    layer: Literal["delivery", "foundation", "attachments"],
+) -> None:
+    """Reuse exact completed stages for every remote-state layer without provider reruns."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform" / layer / "variables.tfvars.json"
+    variables.write_text(json.dumps({"project_id": intent.project_id}) + "\n", encoding="utf-8")
+    variables.chmod(0o600)
+    runner = FakeTerraformRunner(_plan(layer), output_layer=layer)
+
+    plan = create_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer=layer,
+        runner=runner,
+    )
+    applied = apply_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer=layer,
+        runner=runner,
+    )
+    output = record_layer_output(
+        store=store,
+        deployment_directory=directory,
+        layer=layer,
+        runner=runner,
+    )
+    calls = tuple(runner.calls)
+
+    assert (
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer=layer,
+            runner=runner,
+        )
+        == plan
+    )
+    assert (
+        apply_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer=layer,
+            runner=runner,
+        )
+        == applied
+    )
+    assert (
+        record_layer_output(
+            store=store,
+            deployment_directory=directory,
+            layer=layer,
+            runner=runner,
+        )
+        == output
+    )
+    assert tuple(runner.calls) == calls
+
+
+def test_bootstrap_plan_refuses_bucket_without_managed_remote_state(tmp_path: Path) -> None:
+    """Do not adopt an existing bucket when its exact Terraform ownership is absent."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform/bootstrap/variables.tfvars.json"
+    variables.write_text(
+        json.dumps({"project_id": intent.project_id, "region": "us-west1"}) + "\n",
+        encoding="utf-8",
+    )
+    variables.chmod(0o600)
+    inspector = FakeBootstrapStateInspector(
+        BootstrapStatePosture(
+            status="bucket_only",
+            bucket_name="finance-app-staging-aifa-tf-staging",
+        )
+    )
+
+    with pytest.raises(TerraformOperatorError, match="without managed bootstrap state"):
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="bootstrap",
+            runner=FakeTerraformRunner(_plan("bootstrap")),
+            bootstrap_inspector=inspector,
+        )
+
+
+def test_terraform_failure_reports_redacted_detail_and_debug_context(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Keep provider diagnostics useful without reflecting credential-like values."""
+
+    runner = SubprocessCommandRunner(executable=sys.executable, debug=True)
+    with pytest.raises(TerraformOperatorError) as failure:
+        runner.run(
+            [
+                "terraform",
+                "-c",
+                (
+                    "import sys; "
+                    "sys.stdout.write('provider-' + 'payload-must-not-be-logged'); "
+                    "sys.stderr.write('Error: bucket already exists\\napi_key=do-not-log\\n'); "
+                    "raise SystemExit(7)"
+                ),
+            ],
+            cwd=tmp_path,
+            environment={},
+            timeout_seconds=30,
+        )
+
+    assert "exit 7" in str(failure.value)
+    assert "bucket already exists" in str(failure.value)
+    assert "do-not-log" not in str(failure.value)
+    assert "provider-payload-must-not-be-logged" not in str(failure.value)
+    assert "<REDACTED>" in str(failure.value)
+    debug = capsys.readouterr().err
+    assert "[terraform-debug]" in debug
+    assert "do-not-log" not in debug
+    assert "provider-payload-must-not-be-logged" not in debug

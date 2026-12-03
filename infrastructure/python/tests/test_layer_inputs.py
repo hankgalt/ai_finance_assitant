@@ -11,6 +11,7 @@ import pytest
 
 from finance_assistant_infrastructure.layer_inputs import (
     build_layer_variables,
+    ensure_layer_variables,
     write_layer_variables,
 )
 from finance_assistant_infrastructure.operator_records import (
@@ -181,15 +182,35 @@ def test_foundation_inputs_bind_delivery_images_budget_and_platform_network(tmp_
     assert variables["cloud_sql_proxy_image"] == images.cloud_sql_proxy_image
     assert cast(dict[str, object], variables["platform_network"])["egress_mode"] == "all-traffic"
 
-    path = write_layer_variables(
+    created = ensure_layer_variables(
         store=store,
         deployment_directory=directory,
         layer="foundation",
         project_environment=_project_environment(),
     )
-    assert path.stat().st_mode & 0o777 == 0o600
-    with pytest.raises(OperatorRecordError, match="could not be created"):
+    assert created.path.stat().st_mode & 0o777 == 0o600
+    assert created.status == "created"
+    reused = ensure_layer_variables(
+        store=store,
+        deployment_directory=directory,
+        layer="foundation",
+        project_environment=_project_environment(),
+    )
+    assert reused.path == created.path
+    assert reused.status == "unchanged"
+    assert (
         write_layer_variables(
+            store=store,
+            deployment_directory=directory,
+            layer="foundation",
+            project_environment=_project_environment(),
+        )
+        == created.path
+    )
+
+    created.path.write_text('{"project_id":"other-project"}\n', encoding="utf-8")
+    with pytest.raises(OperatorRecordError, match="disagree"):
+        ensure_layer_variables(
             store=store,
             deployment_directory=directory,
             layer="foundation",

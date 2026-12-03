@@ -813,9 +813,12 @@ the canonical projection into the fixed transaction path, and removes the tempor
 success or failure.
 
 The live Finance transaction is layered `bootstrap` → `delivery` → `foundation` → `attachments`.
-`bootstrap` creates the protected state bucket locally and then pushes its state into that bucket's
-own `bootstrap` prefix. `delivery` enables the reviewed APIs and creates the immutable Artifact
-Registry plus keyless delivery identity before any image publication. The intent-bound source-image
+`bootstrap` first reads the exact bucket and `bootstrap/default.tfstate`. A first deployment records
+the absent posture, creates the protected state bucket through transaction-local state, checkpoints
+the applied plan/state identity, pushes it into that bucket's own prefix, and requires exact
+readback. A successor transaction with valid managed state records remote reuse and plans directly
+against it; a bucket without the exact managed state fails closed. `delivery` enables the reviewed
+APIs and creates the immutable Artifact Registry plus keyless delivery identity before any image publication. The intent-bound source-image
 operation derives the exact clean pushed branch and revision from Git, requires them to match the
 Deployment Intent, and reuses, resumes, or explicitly dispatches the existing GitHub workflow. The
 workflow applies the same High/Critical scan and provenance attestation as automatic `main`
@@ -829,8 +832,10 @@ and every target tag, returns `unchanged` without copy or record rewrite only fo
 and refuses rather than repairs a missing or conflicting recorded target. Only then may
 `foundation` create Finance state, identities, secrets, jobs, and private connectivity. Every layer
 uses its own remote-state prefix, private derived variable file,
-reviewed saved plan, exact-plan apply, and non-sensitive output binding. No Terraform `-target`,
-ambient image variable, mutable tag, or replan-at-apply is an accepted shortcut.
+reviewed saved plan, exact-plan apply, and non-sensitive output binding. Plan policy permits only
+creates, no-ops, and layer-specific allow-listed in-place updates; it rejects deletes,
+replacements, unsafe updates, and resource-family drift. No Terraform `-target`, ambient image
+variable, mutable tag, or replan-at-apply is an accepted shortcut.
 
 All four layers expose one resumable operator interface:
 `make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. It recomputes the exact
@@ -842,7 +847,11 @@ validated bootstrap output. Foundation additionally requires the source-bound im
 publication and validated delivery output before creating input. Attachments require completed
 foundation, migration and knowledge resolution, and the complete two-target input contract. The
 Candidate wizard calls this same interface once for each layer. The individual input, plan, apply,
-and output tasks—and the specialized attachment input tasks—remain available as expert interfaces.
+and output tasks—and the specialized attachment input tasks—use the same idempotent stage
+implementation: create only when absent, return unchanged after exact validation, and fail closed
+on partial or mismatched evidence. Normal failures retain a bounded redacted provider diagnostic;
+development debug mode additionally reports redacted command/root/timing context without process
+environments, Terraform stdout, credentials, or unbounded provider output.
 
 Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
 canonical readback placement, build/foundation/knowledge/migration producers, and separately

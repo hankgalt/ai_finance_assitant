@@ -60,6 +60,10 @@ KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
+BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
+BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
+    "terraform/bootstrap/local-apply-checkpoint.v1.json"
+)
 
 SAFE_RUNTIME_OVERRIDE_KEYS = frozenset(
     {
@@ -299,6 +303,61 @@ class PlatformIntegrationRecord(_ClosedModel):
     integration_bundle_file_digest: Digest
     infrastructure_input_digest: Digest
     imported_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class TerraformBootstrapBackendSelection(_ClosedModel):
+    """Immutable choice between first-project local bootstrap and managed remote reuse."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-bootstrap-backend-selection"] = (
+        "finance-terraform-bootstrap-backend-selection"
+    )
+    deployment_id: DeploymentId
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    backend_mode: Literal["local_create", "remote_reuse"]
+    state_bucket: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]$")
+    state_prefix: Literal["bootstrap"] = "bootstrap"
+    observed_remote_lineage: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    )
+    observed_remote_serial: StrictInt | None = Field(default=None, ge=0)
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_backend_posture(self) -> TerraformBootstrapBackendSelection:
+        """Keep local creation state-free and remote reuse bound to observed state identity."""
+
+        has_remote_identity = (
+            self.observed_remote_lineage is not None and self.observed_remote_serial is not None
+        )
+        if self.backend_mode == "remote_reuse" and not has_remote_identity:
+            raise ValueError("remote bootstrap reuse requires observed state identity")
+        if self.backend_mode == "local_create" and (
+            self.observed_remote_lineage is not None or self.observed_remote_serial is not None
+        ):
+            raise ValueError("local bootstrap creation cannot bind existing remote state")
+        return self
+
+
+class TerraformBootstrapLocalApplyCheckpoint(_ClosedModel):
+    """Resume a first bootstrap after local apply but before remote-state migration completes."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-bootstrap-local-apply-checkpoint"] = (
+        "finance-terraform-bootstrap-local-apply-checkpoint"
+    )
+    deployment_id: DeploymentId
+    saved_plan_digest: Digest
+    local_state_digest: Digest
+    state_lineage: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    state_serial: StrictInt = Field(ge=0)
+    status: Literal["local_apply_succeeded"] = "local_apply_succeeded"
+    applied_at: AwareDatetime
     secret_payloads_recorded: Literal[False] = False
 
 
@@ -616,6 +675,114 @@ class OperatorRecordStore:
         path = directory / "records" / f"{record.plan_kind}-validated-plan.v1.json"
         _write_private_json(path, record.model_dump(mode="json"))
         return path
+
+    def write_bootstrap_backend_selection(
+        self,
+        deployment_directory: Path,
+        selection: TerraformBootstrapBackendSelection,
+    ) -> Path:
+        """Append the exact bootstrap backend choice for one deployment transaction."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        expected_bucket = f"{intent.project_id}-aifa-tf-staging"
+        bindings = {
+            "deployment": selection.deployment_id == intent.deployment_id,
+            "project": selection.project_id == intent.project_id,
+            "project number": selection.project_number == intent.project_number,
+            "state bucket": selection.state_bucket == expected_bucket,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"bootstrap backend selection disagrees: {', '.join(failures)}"
+            )
+        path = directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH
+        _write_private_json(path, selection.model_dump(mode="json"))
+        return path
+
+    def load_bootstrap_backend_selection(
+        self,
+        deployment_directory: Path,
+    ) -> TerraformBootstrapBackendSelection:
+        """Load and revalidate one transaction-bound bootstrap backend choice."""
+
+        directory = self._require_directory(deployment_directory)
+        selection = _read_model(
+            directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
+            TerraformBootstrapBackendSelection,
+            "bootstrap backend selection",
+        )
+        intent = self.load_intent(directory)
+        expected_bucket = f"{intent.project_id}-aifa-tf-staging"
+        if (
+            selection.deployment_id != intent.deployment_id
+            or selection.project_id != intent.project_id
+            or selection.project_number != intent.project_number
+            or selection.state_bucket != expected_bucket
+        ):
+            raise OperatorRecordError("bootstrap backend selection disagrees with intent")
+        return selection
+
+    def write_bootstrap_local_apply_checkpoint(
+        self,
+        deployment_directory: Path,
+        checkpoint: TerraformBootstrapLocalApplyCheckpoint,
+    ) -> Path:
+        """Append a resumable checkpoint after exact local bootstrap apply succeeds."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        selection = self.load_bootstrap_backend_selection(directory)
+        plan = _read_model(
+            directory / "records/bootstrap-validated-plan.v1.json",
+            ValidatedTerraformPlanRecord,
+            "validated bootstrap plan record",
+        )
+        state_path = directory / "terraform/bootstrap/terraform.tfstate"
+        bindings = {
+            "deployment": checkpoint.deployment_id == intent.deployment_id,
+            "backend mode": selection.backend_mode == "local_create",
+            "saved plan": checkpoint.saved_plan_digest == plan.saved_plan_digest,
+            "local state": checkpoint.local_state_digest
+            == file_digest(state_path, "bootstrap local Terraform state"),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"bootstrap local apply checkpoint disagrees: {', '.join(failures)}"
+            )
+        path = directory / BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH
+        _write_private_json(path, checkpoint.model_dump(mode="json"))
+        return path
+
+    def load_bootstrap_local_apply_checkpoint(
+        self,
+        deployment_directory: Path,
+    ) -> TerraformBootstrapLocalApplyCheckpoint:
+        """Load and bind a local-apply checkpoint to its exact plan and state file."""
+
+        directory = self._require_directory(deployment_directory)
+        checkpoint = _read_model(
+            directory / BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH,
+            TerraformBootstrapLocalApplyCheckpoint,
+            "bootstrap local apply checkpoint",
+        )
+        intent = self.load_intent(directory)
+        plan = _read_model(
+            directory / "records/bootstrap-validated-plan.v1.json",
+            ValidatedTerraformPlanRecord,
+            "validated bootstrap plan record",
+        )
+        state_path = directory / "terraform/bootstrap/terraform.tfstate"
+        if (
+            checkpoint.deployment_id != intent.deployment_id
+            or checkpoint.saved_plan_digest != plan.saved_plan_digest
+            or checkpoint.local_state_digest
+            != file_digest(state_path, "bootstrap local Terraform state")
+        ):
+            raise OperatorRecordError("bootstrap local apply checkpoint disagrees")
+        return checkpoint
 
     def write_image_publication(
         self,

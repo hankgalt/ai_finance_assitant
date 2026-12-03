@@ -23,10 +23,12 @@ from finance_assistant_infrastructure.cloud_run_readback import (
     GcloudCloudRunProvider,
     compile_attachment_readback,
 )
+from finance_assistant_infrastructure.gcp_project import load_project_environment
 from finance_assistant_infrastructure.integration_input import (
     FinanceInfrastructureIntegrationInput,
     consume_infrastructure_integration_input,
 )
+from finance_assistant_infrastructure.layer_inputs import ensure_layer_variables
 from finance_assistant_infrastructure.operator_records import (
     ATTACHMENT_READBACK_RELATIVE_PATH,
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -120,15 +122,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
     try:
         store = OperatorRecordStore(selected.records_root)
         deployment_directory = store.find_deployment(selected.deployment_id)
-        configuration, integration, variables = _validated_inputs(
-            project_environment_file=selected.project_environment_file,
-            records_root=selected.records_root,
-            deployment_directory=deployment_directory,
-        )
         if selected.operation == "input-create":
-            _write_readback(
-                deployment_directory / "terraform/attachments/variables.tfvars.json",
-                json.dumps(variables, indent=2, sort_keys=True),
+            input_result = ensure_layer_variables(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer="attachments",
+                project_environment=load_project_environment(
+                    os.environ,
+                    selected.project_environment_file,
+                ),
             )
             print(
                 json.dumps(
@@ -136,7 +138,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                         "application_id": "finance-assistant",
                         "complete": True,
                         "operation": "attachment-input-create",
-                        "status": "created",
+                        "status": input_result.status,
                         "target_ids": ["api", "web"],
                     },
                     indent=2,
@@ -144,6 +146,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 )
             )
             return 0
+        configuration, integration, _variables = _validated_inputs(
+            project_environment_file=selected.project_environment_file,
+            records_root=selected.records_root,
+            deployment_directory=deployment_directory,
+        )
         if selected.operation == "check":
             print(
                 json.dumps(

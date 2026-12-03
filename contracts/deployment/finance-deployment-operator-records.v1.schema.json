@@ -10,6 +10,8 @@
     { "$ref": "#/$defs/image_publication" },
     { "$ref": "#/$defs/knowledge_release_operation" },
     { "$ref": "#/$defs/platform_integration" },
+    { "$ref": "#/$defs/bootstrap_backend_selection" },
+    { "$ref": "#/$defs/bootstrap_local_apply_checkpoint" },
     { "$ref": "#/$defs/validated_plan" },
     { "$ref": "#/$defs/terraform_apply" },
     { "$ref": "#/$defs/terraform_output" }
@@ -306,6 +308,103 @@
         "integration_bundle_file_digest": { "$ref": "#/$defs/digest" },
         "infrastructure_input_digest": { "$ref": "#/$defs/digest" },
         "imported_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "bootstrap_backend_selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "project_id",
+        "project_number",
+        "backend_mode",
+        "state_bucket",
+        "state_prefix",
+        "observed_remote_lineage",
+        "observed_remote_serial",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-bootstrap-backend-selection" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "backend_mode": { "enum": ["local_create", "remote_reuse"] },
+        "state_bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]$"
+        },
+        "state_prefix": { "const": "bootstrap" },
+        "observed_remote_lineage": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          ]
+        },
+        "observed_remote_serial": {
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }]
+        },
+        "secret_payloads_recorded": { "const": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "backend_mode": { "const": "local_create" } } },
+          "then": {
+            "properties": {
+              "observed_remote_lineage": { "type": "null" },
+              "observed_remote_serial": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "backend_mode": { "const": "remote_reuse" } } },
+          "then": {
+            "properties": {
+              "observed_remote_lineage": { "type": "string" },
+              "observed_remote_serial": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      ]
+    },
+    "bootstrap_local_apply_checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "saved_plan_digest",
+        "local_state_digest",
+        "state_lineage",
+        "state_serial",
+        "status",
+        "applied_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-bootstrap-local-apply-checkpoint" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "saved_plan_digest": { "$ref": "#/$defs/digest" },
+        "local_state_digest": { "$ref": "#/$defs/digest" },
+        "state_lineage": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "state_serial": { "type": "integer", "minimum": 0 },
+        "status": { "const": "local_apply_succeeded" },
+        "applied_at": { "type": "string", "format": "date-time" },
         "secret_payloads_recorded": { "const": false }
       }
     },

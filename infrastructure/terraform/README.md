@@ -249,16 +249,19 @@ without replanning. Slice 4 owns the live credential-free Candidate deployment a
 Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
 profile and then proves credential-free restoration.
 
-Bootstrap preserves that plan/apply separation even though its destination state bucket does not
-exist yet. Planning materializes an exact transaction-local copy of the reviewed bootstrap
-configuration with a local backend and a protected transaction-local state path. Applying consumes
-that same saved plan in the same configuration; only after the bucket exists does a separate GCS
-backend context push the protected local state to the remote `bootstrap` prefix and use that remote
-context for output readback. Any changed, added, or symbolic-linked configuration file fails before
-apply. `app-platform-layer-plan` and `app-platform-layer-apply` remain available as distinct expert
-interfaces. The normal `app-platform-layer-deploy` interface preserves their separate approvals
-while sequencing input, exact plan, apply without replanning, and output readback in one resumable
-operator invocation; the backend transition remains an internal implementation detail.
+Bootstrap preserves that plan/apply separation while making the state bucket reusable across
+immutable deployment transactions. Before planning, Finance reads the exact bucket and
+`bootstrap/default.tfstate`. If both are absent, the transaction records `local_create`,
+materializes the reviewed configuration with a local backend, applies once to a protected local
+state path, checkpoints the exact plan/state lineage and serial, pushes that state through a
+separate GCS backend context, and requires exact remote readback. If valid managed state is already
+present, the transaction records `remote_reuse`, materializes a GCS-backed configuration, and plans
+directly against the existing bucket. A bucket without its exact managed state, changed state
+identity, unexpected state resource family, or changed/added/symbolic-linked configuration fails
+closed. The checkpoint resumes an interruption after local apply without applying the plan twice.
+`app-platform-layer-plan` and `app-platform-layer-apply` remain distinct expert interfaces. The
+normal `app-platform-layer-deploy` interface preserves their separate approvals while sequencing
+input, exact plan, apply without replanning, and output readback in one resumable invocation.
 
 After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
 only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits
@@ -300,13 +303,24 @@ make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=foundation
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 ```
 
-Each layer invocation validates and skips exact completed stages. Delivery cannot start without
-bootstrap output, and foundation cannot start without delivery output and the exact immutable image
-publication. A mismatched input, digest, plan policy, source revision, or partial stage fails closed
-instead of being overwritten. Attachments additionally require complete foundation output and the
-exact resolved knowledge, migration, image, identity, database, and Platform inputs for both
-targets. The individual layer input/plan/apply/output tasks and specialized attachment-input tasks
-remain available for expert staged operation.
+Each layer invocation validates and skips exact completed stages. The individual
+input/plan/apply/output tasks use the same logic: an exact stage reports `unchanged`, an absent stage
+is created, and a partial or mismatched stage fails closed instead of being overwritten. Delivery
+cannot start without bootstrap output, and foundation cannot start without delivery output and the
+exact immutable image publication. Attachments additionally require complete foundation output and
+the exact resolved knowledge, migration, image, identity, database, and Platform inputs for both
+targets. Plans reconcile remote state with creates, no-ops, and layer-specific allow-listed
+in-place updates; any delete, replacement, unsafe update, or resource-family drift is rejected
+before apply.
+
+On a Terraform failure, normal mode reports the failed operation, exit code, and a bounded redacted
+provider diagnostic. Development operators can add redacted command/root/timing context without
+printing environments or Terraform stdout:
+
+```bash
+FA_TERRAFORM_DEBUG=1 make app-platform-layer-deploy \
+  DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
+```
 
 The ignored transaction retains bundle/projection inputs, saved and rendered plans, plan/apply/
 output records, Qdrant contract and least-data evidence, migration readback, attachment resolution,

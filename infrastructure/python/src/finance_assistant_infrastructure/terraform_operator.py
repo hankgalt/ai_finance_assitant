@@ -5,16 +5,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from finance_assistant_infrastructure.gcp_project import (
+    CommandRunner as GcloudRunner,
+)
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
@@ -24,12 +30,17 @@ from finance_assistant_infrastructure.gcp_project import (
     load_project_environment,
 )
 from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.layer_inputs import build_layer_variables
 from finance_assistant_infrastructure.operator_records import (
+    BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
+    BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH,
     DEFAULT_OPERATOR_RECORDS_ROOT,
     REPO_ROOT,
     OperatorRecordError,
     OperatorRecordStore,
     TerraformApplyRecord,
+    TerraformBootstrapBackendSelection,
+    TerraformBootstrapLocalApplyCheckpoint,
     TerraformOutputRecord,
     ValidatedTerraformPlanRecord,
     file_digest,
@@ -88,6 +99,36 @@ EXPECTED_OUTPUT_KEYS: dict[TerraformLayer, frozenset[str]] = {
     "foundation": frozenset({"foundation"}),
     "attachments": frozenset({"attachments"}),
 }
+SAFE_UPDATE_RESOURCE_TYPES: dict[TerraformLayer, frozenset[str]] = {
+    "bootstrap": frozenset({"google_storage_bucket"}),
+    "delivery": frozenset(
+        {
+            "google_artifact_registry_repository",
+            "google_iam_workload_identity_pool_provider",
+        }
+    ),
+    "foundation": frozenset(
+        {
+            "google_billing_budget",
+            "google_cloud_run_v2_job",
+            "google_dns_record_set",
+        }
+    ),
+    "attachments": frozenset(
+        {
+            "google_cloud_run_v2_service",
+            "terraform_data",
+        }
+    ),
+}
+_ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_SECRET_ASSIGNMENT_PATTERN = re.compile(
+    r"(?i)\b(api[_-]?key|access[_-]?token|authorization|bearer|credential|password|secret)"
+    r"(\s*[=:]\s*)([^\s,;]+)"
+)
+_URL_CREDENTIAL_PATTERN = re.compile(r"(https?://)[^/@\s]+@", re.IGNORECASE)
+_MAX_DIAGNOSTIC_LINES = 16
+_MAX_DIAGNOSTIC_CHARACTERS = 2400
 
 
 class TerraformOperatorError(RuntimeError):
@@ -108,8 +149,66 @@ class CommandRunner(Protocol):
         """Return stdout or raise a bounded operator refusal."""
 
 
+@dataclass(frozen=True, slots=True)
+class BootstrapStatePosture:
+    """Read-only provider posture for the exact Finance bootstrap state location."""
+
+    status: Literal["absent", "bucket_only", "managed"]
+    bucket_name: str
+    lineage: str | None = None
+    serial: int | None = None
+
+    def __post_init__(self) -> None:
+        has_identity = self.lineage is not None and self.serial is not None
+        if self.status == "managed" and not has_identity:
+            raise ValueError("managed bootstrap state requires lineage and serial")
+        if self.status != "managed" and (self.lineage is not None or self.serial is not None):
+            raise ValueError("non-managed bootstrap state cannot carry state identity")
+
+
+class BootstrapStateInspector(Protocol):
+    """Read the exact external bootstrap state posture without mutation."""
+
+    def inspect(self, project_id: str, project_number: str) -> BootstrapStatePosture:
+        """Return absent, bucket-only, or exact managed-state posture."""
+
+
+def _safe_diagnostic_excerpt(value: str) -> str:
+    """Return bounded credential- and path-redacted provider diagnostic text."""
+
+    normalized = _ANSI_ESCAPE_PATTERN.sub("", value).replace(str(REPO_ROOT), "<WORKSPACE>")
+    normalized = normalized.replace(str(Path.home()), "<HOME>")
+    # Terraform/provider diagnostics and debug command arguments can contain escaped
+    # line separators. Normalize those separators before matching assignments so a
+    # secret-looking key cannot evade redaction by immediately following ``\\n``.
+    normalized = normalized.replace("\\r", "\r").replace("\\n", "\n").replace("\\t", "\t")
+    normalized = _URL_CREDENTIAL_PATTERN.sub(r"\1<REDACTED>@", normalized)
+    normalized = _SECRET_ASSIGNMENT_PATTERN.sub(r"\1\2<REDACTED>", normalized)
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    excerpt = " | ".join(lines[-_MAX_DIAGNOSTIC_LINES:])
+    if len(excerpt) > _MAX_DIAGNOSTIC_CHARACTERS:
+        excerpt = excerpt[-_MAX_DIAGNOSTIC_CHARACTERS:]
+        excerpt = f"…{excerpt}"
+    return excerpt or "no provider diagnostic was returned"
+
+
+def _terraform_command_label(arguments: Sequence[str]) -> str:
+    """Return a small non-sensitive operation label for one Terraform argument vector."""
+
+    tokens = tuple(arguments)
+    if len(tokens) >= 3 and tokens[1:3] == ("state", "push"):
+        return "state push"
+    if len(tokens) >= 2:
+        return tokens[1]
+    return "command"
+
+
+@dataclass(frozen=True, slots=True)
 class SubprocessCommandRunner:
-    """Execute Terraform without reflecting provider output, credentials, or local paths."""
+    """Execute Terraform with bounded redacted failures and optional development diagnostics."""
+
+    executable: str = "terraform"
+    debug: bool = False
 
     def run(
         self,
@@ -119,9 +218,20 @@ class SubprocessCommandRunner:
         environment: Mapping[str, str],
         timeout_seconds: int,
     ) -> str:
+        label = _terraform_command_label(arguments)
+        command = [self.executable, *list(arguments)[1:]]
+        if self.debug:
+            command_display = _safe_diagnostic_excerpt(" ".join(arguments))
+            print(
+                f"[terraform-debug] start operation={label} command={command_display} "
+                f"cwd=<WORKSPACE>/"
+                f"{cwd.relative_to(REPO_ROOT) if cwd.is_relative_to(REPO_ROOT) else '<EXTERNAL>'}",
+                file=sys.stderr,
+            )
+        started = time.monotonic()
         try:
             completed = subprocess.run(
-                list(arguments),
+                command,
                 cwd=cwd,
                 env=dict(environment),
                 check=False,
@@ -129,11 +239,150 @@ class SubprocessCommandRunner:
                 text=True,
                 timeout=timeout_seconds,
             )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise TerraformOperatorError("Terraform operation did not complete") from error
+        except OSError as error:
+            raise TerraformOperatorError(f"Terraform {label} could not start") from error
+        except subprocess.TimeoutExpired as error:
+            raise TerraformOperatorError(
+                f"Terraform {label} timed out after {timeout_seconds} seconds"
+            ) from error
+        elapsed = time.monotonic() - started
+        safe_stderr = _safe_diagnostic_excerpt(completed.stderr)
+        if self.debug:
+            print(
+                f"[terraform-debug] finish operation={label} exit={completed.returncode} "
+                f"elapsed_seconds={elapsed:.3f} stdout_chars={len(completed.stdout)} "
+                f"stderr={safe_stderr}",
+                file=sys.stderr,
+            )
         if completed.returncode != 0:
-            raise TerraformOperatorError("Terraform operation failed")
+            detail = _safe_diagnostic_excerpt(completed.stderr)
+            raise TerraformOperatorError(
+                f"Terraform {label} failed with exit {completed.returncode}: {detail}"
+            )
         return completed.stdout
+
+
+def _provider_not_found(stderr: str) -> bool:
+    normalized = stderr.upper()
+    return any(
+        marker in normalized
+        for marker in ("NOT_FOUND", "NOT FOUND", "DOES NOT EXIST", "NO URLS MATCHED")
+    )
+
+
+def _state_identity(
+    document: Mapping[str, Any],
+    *,
+    project_id: str,
+    bucket_name: str,
+    description: str,
+) -> tuple[str, int]:
+    """Validate the exact one-bucket bootstrap state and return its lineage and serial."""
+
+    lineage = document.get("lineage")
+    serial = document.get("serial")
+    outputs = document.get("outputs")
+    resources = document.get("resources")
+    if (
+        not isinstance(lineage, str)
+        or re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            lineage,
+        )
+        is None
+        or not isinstance(serial, int)
+        or serial < 0
+        or not isinstance(outputs, Mapping)
+        or not isinstance(resources, list)
+    ):
+        raise TerraformOperatorError(f"{description} identity is invalid")
+    bucket_output = outputs.get("staging_state_bucket")
+    if not isinstance(bucket_output, Mapping) or bucket_output.get("value") != bucket_name:
+        raise TerraformOperatorError(f"{description} output does not match the Finance bucket")
+    managed = [
+        resource
+        for resource in resources
+        if isinstance(resource, Mapping) and resource.get("mode", "managed") == "managed"
+    ]
+    if len(managed) != 1:
+        raise TerraformOperatorError(f"{description} resource family is invalid")
+    resource = managed[0]
+    instances = resource.get("instances")
+    if (
+        resource.get("type") != "google_storage_bucket"
+        or resource.get("name") != "staging"
+        or not isinstance(instances, list)
+        or len(instances) != 1
+        or not isinstance(instances[0], Mapping)
+    ):
+        raise TerraformOperatorError(f"{description} resource is invalid")
+    attributes = instances[0].get("attributes")
+    if (
+        not isinstance(attributes, Mapping)
+        or attributes.get("name") != bucket_name
+        or attributes.get("project") != project_id
+    ):
+        raise TerraformOperatorError(f"{description} is not owned by the selected Finance project")
+    return lineage, serial
+
+
+class GcloudBootstrapStateInspector:
+    """Read and validate the exact GCS bootstrap state through the authenticated gcloud CLI."""
+
+    def __init__(self, runner: GcloudRunner) -> None:
+        self._runner = runner
+
+    def inspect(self, project_id: str, project_number: str) -> BootstrapStatePosture:
+        del project_number
+        bucket_name = f"{project_id}-aifa-tf-staging"
+        bucket_url = f"gs://{bucket_name}"
+        bucket = self._runner.run(["storage", "buckets", "describe", bucket_url, "--format=json"])
+        if bucket.returncode != 0:
+            if _provider_not_found(bucket.stderr):
+                return BootstrapStatePosture(status="absent", bucket_name=bucket_name)
+            raise TerraformOperatorError(
+                "bootstrap state bucket readback failed: " + _safe_diagnostic_excerpt(bucket.stderr)
+            )
+        try:
+            bucket_document = json.loads(bucket.stdout)
+        except json.JSONDecodeError as error:
+            raise TerraformOperatorError("bootstrap state bucket readback is invalid") from error
+        if not isinstance(bucket_document, Mapping) or bucket_document.get("name") != bucket_name:
+            raise TerraformOperatorError("bootstrap state bucket identity is invalid")
+        state_url = f"{bucket_url}/bootstrap/default.tfstate"
+        state_metadata = self._runner.run(
+            ["storage", "objects", "describe", state_url, "--format=json"]
+        )
+        if state_metadata.returncode != 0:
+            if _provider_not_found(state_metadata.stderr):
+                return BootstrapStatePosture(status="bucket_only", bucket_name=bucket_name)
+            raise TerraformOperatorError(
+                "bootstrap state object readback failed: "
+                + _safe_diagnostic_excerpt(state_metadata.stderr)
+            )
+        state = self._runner.run(["storage", "cat", state_url])
+        if state.returncode != 0:
+            raise TerraformOperatorError(
+                "bootstrap state content readback failed: " + _safe_diagnostic_excerpt(state.stderr)
+            )
+        try:
+            state_document = json.loads(state.stdout)
+        except json.JSONDecodeError as error:
+            raise TerraformOperatorError("bootstrap remote Terraform state is invalid") from error
+        if not isinstance(state_document, Mapping):
+            raise TerraformOperatorError("bootstrap remote Terraform state is invalid")
+        lineage, serial = _state_identity(
+            state_document,
+            project_id=project_id,
+            bucket_name=bucket_name,
+            description="bootstrap remote Terraform state",
+        )
+        return BootstrapStatePosture(
+            status="managed",
+            bucket_name=bucket_name,
+            lineage=lineage,
+            serial=serial,
+        )
 
 
 def review_layer_plan(
@@ -142,12 +391,13 @@ def review_layer_plan(
     *,
     expected_project_id: str | None = None,
 ) -> dict[str, int]:
-    """Require the exact create/no-op resource family for one Slice 4 Terraform layer."""
+    """Require the exact resource family and only bounded create/no-op/safe-update actions."""
 
     changes = plan.get("resource_changes")
     if not isinstance(changes, list) or not changes:
         raise TerraformOperatorError("Terraform plan contains no reviewable resources")
-    counts: Counter[str] = Counter()
+    type_counts: Counter[str] = Counter()
+    action_counts: Counter[str] = Counter({"create": 0, "delete": 0, "no-op": 0, "update": 0})
     for raw_change in changes:
         if not isinstance(raw_change, Mapping) or raw_change.get("mode", "managed") != "managed":
             raise TerraformOperatorError("Terraform plan contains an unsupported resource")
@@ -156,12 +406,13 @@ def review_layer_plan(
         if not isinstance(resource_type, str) or not isinstance(change, Mapping):
             raise TerraformOperatorError("Terraform plan contains a malformed resource")
         actions = change.get("actions")
-        if (
-            not isinstance(actions, list)
-            or not actions
-            or any(action not in {"create", "no-op"} for action in actions)
-        ):
+        if not isinstance(actions, list) or len(actions) != 1:
             raise TerraformOperatorError("Terraform plan contains a mutating successor action")
+        action = actions[0]
+        if action not in {"create", "no-op", "update"}:
+            raise TerraformOperatorError("Terraform plan contains a mutating successor action")
+        if action == "update" and resource_type not in SAFE_UPDATE_RESOURCE_TYPES[layer]:
+            raise TerraformOperatorError("Terraform plan contains an unsafe in-place update")
         after = change.get("after")
         if not isinstance(after, Mapping):
             raise TerraformOperatorError("Terraform plan contains malformed planned values")
@@ -172,9 +423,10 @@ def review_layer_plan(
             and resource_project != expected_project_id
         ):
             raise TerraformOperatorError("Terraform plan contains a non-Finance resource project")
-        counts[resource_type] += 1
+        type_counts[resource_type] += 1
+        action_counts[action] += 1
     expected = EXPECTED_RESOURCE_TYPE_COUNTS[layer]
-    if dict(counts) != expected:
+    if dict(type_counts) != expected:
         raise TerraformOperatorError("Terraform plan resource family does not match the layer")
     rendered = json.dumps(plan, sort_keys=True).lower()
     prohibited = (
@@ -186,7 +438,7 @@ def review_layer_plan(
     )
     if any(marker in rendered for marker in prohibited):
         raise TerraformOperatorError("Terraform plan contains prohibited deployment material")
-    return dict(sorted(counts.items()))
+    return dict(sorted(action_counts.items()))
 
 
 def validate_output_document(document: Mapping[str, Any], layer: TerraformLayer) -> None:
@@ -226,8 +478,10 @@ def _terraform_environment(
     return environment
 
 
-def _bootstrap_configuration_files() -> dict[Path, bytes]:
-    """Return the exact source files for one transaction-local bootstrap configuration."""
+def _bootstrap_configuration_files(
+    selection: TerraformBootstrapBackendSelection,
+) -> dict[Path, bytes]:
+    """Return exact source files for the transaction-selected bootstrap backend posture."""
 
     source_root = ROOTS["bootstrap"]
     files = {
@@ -237,7 +491,10 @@ def _bootstrap_configuration_files() -> dict[Path, bytes]:
         and (path.suffix == ".tf" or path.name == ".terraform.lock.hcl")
         and path.name != "backend.tf"
     }
-    files[Path("app-platform-bootstrap/backend.tf")] = b'terraform {\n  backend "local" {}\n}\n'
+    backend = "local" if selection.backend_mode == "local_create" else "gcs"
+    files[Path("app-platform-bootstrap/backend.tf")] = (
+        f'terraform {{\n  backend "{backend}" {{}}\n}}\n'.encode()
+    )
     module_root = REPO_ROOT / "infrastructure/terraform/modules/terraform_state"
     for path in module_root.rglob("*"):
         if path.is_file():
@@ -247,12 +504,17 @@ def _bootstrap_configuration_files() -> dict[Path, bytes]:
     return files
 
 
-def _prepare_bootstrap_configuration(layer_directory: Path) -> Path:
-    """Materialize or verify the immutable local-backend bootstrap working configuration."""
+def _prepare_bootstrap_configuration(
+    layer_directory: Path,
+    selection: TerraformBootstrapBackendSelection,
+    *,
+    require_existing: bool = False,
+) -> Path:
+    """Materialize or verify the immutable selected-backend bootstrap configuration."""
 
     configuration_root = layer_directory / "configuration"
     bootstrap_root = configuration_root / "app-platform-bootstrap"
-    expected = _bootstrap_configuration_files()
+    expected = _bootstrap_configuration_files(selection)
     if configuration_root.exists():
         try:
             entries = tuple(configuration_root.rglob("*"))
@@ -284,6 +546,8 @@ def _prepare_bootstrap_configuration(layer_directory: Path) -> Path:
                 ) from error
         return bootstrap_root
 
+    if require_existing:
+        raise TerraformOperatorError("bootstrap working configuration is unavailable")
     layer_directory.mkdir(parents=True, exist_ok=True)
     temporary_root = Path(tempfile.mkdtemp(prefix=".bootstrap-configuration-", dir=layer_directory))
     try:
@@ -300,8 +564,23 @@ def _prepare_bootstrap_configuration(layer_directory: Path) -> Path:
     return bootstrap_root
 
 
-def _init_arguments(layer: TerraformLayer, project_id: str, layer_directory: Path) -> list[str]:
-    if layer == "bootstrap":
+def _init_arguments(
+    layer: TerraformLayer,
+    project_id: str,
+    layer_directory: Path,
+    bootstrap_selection: TerraformBootstrapBackendSelection | None = None,
+) -> list[str]:
+    if layer == "bootstrap" and bootstrap_selection is not None:
+        if bootstrap_selection.backend_mode == "remote_reuse":
+            return [
+                "terraform",
+                "init",
+                "-reconfigure",
+                "-input=false",
+                "-no-color",
+                f"-backend-config=bucket={bootstrap_selection.state_bucket}",
+                f"-backend-config=prefix={bootstrap_selection.state_prefix}",
+            ]
         return [
             "terraform",
             "init",
@@ -321,20 +600,89 @@ def _init_arguments(layer: TerraformLayer, project_id: str, layer_directory: Pat
     ]
 
 
+def _ensure_bootstrap_backend_selection(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    inspector: BootstrapStateInspector,
+) -> TerraformBootstrapBackendSelection:
+    """Persist or reuse a provider-read exact bootstrap backend decision before planning."""
+
+    intent = store.load_intent(deployment_directory)
+    posture = inspector.inspect(intent.project_id, intent.project_number)
+    expected_bucket = f"{intent.project_id}-aifa-tf-staging"
+    if posture.bucket_name != expected_bucket:
+        raise TerraformOperatorError("bootstrap state readback returned an unexpected bucket")
+    if posture.status == "bucket_only":
+        raise TerraformOperatorError(
+            "bootstrap state bucket exists without managed bootstrap state"
+        )
+    selection = TerraformBootstrapBackendSelection(
+        deployment_id=intent.deployment_id,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        backend_mode=("remote_reuse" if posture.status == "managed" else "local_create"),
+        state_bucket=expected_bucket,
+        observed_remote_lineage=posture.lineage,
+        observed_remote_serial=posture.serial,
+    )
+    path = deployment_directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH
+    if path.exists() or path.is_symlink():
+        existing = store.load_bootstrap_backend_selection(deployment_directory)
+        if existing != selection:
+            raise TerraformOperatorError("bootstrap state posture changed after backend selection")
+        return existing
+    store.write_bootstrap_backend_selection(deployment_directory, selection)
+    return selection
+
+
+def _validated_local_bootstrap_state(
+    *,
+    deployment_directory: Path,
+    project_id: str,
+    bucket_name: str,
+) -> tuple[str, int]:
+    path = deployment_directory / "terraform/bootstrap/terraform.tfstate"
+    document = read_private_json(path, "bootstrap local Terraform state")
+    return _state_identity(
+        document,
+        project_id=project_id,
+        bucket_name=bucket_name,
+        description="bootstrap local Terraform state",
+    )
+
+
 def _migrate_bootstrap_state(
     *,
     runner: CommandRunner,
+    inspector: BootstrapStateInspector,
     layer_directory: Path,
-    project_id: str,
+    selection: TerraformBootstrapBackendSelection,
+    checkpoint: TerraformBootstrapLocalApplyCheckpoint,
 ) -> None:
-    """Push the newly created state-bucket state into its own remote backend exactly once."""
+    """Resume or complete first-bootstrap state migration with exact provider readback."""
 
     local_state = layer_directory / "terraform.tfstate"
     try:
         local_state.chmod(0o600)
     except OSError as error:
         raise TerraformOperatorError("bootstrap Terraform state could not be protected") from error
-    file_digest(local_state, "bootstrap Terraform state")
+    if checkpoint.local_state_digest != file_digest(local_state, "bootstrap Terraform state"):
+        raise TerraformOperatorError("bootstrap local state changed after successful apply")
+    posture = inspector.inspect(selection.project_id, selection.project_number)
+    if posture.status == "managed":
+        if (
+            posture.lineage != checkpoint.state_lineage
+            or posture.serial != checkpoint.state_serial + 1
+        ):
+            raise TerraformOperatorError(
+                "remote bootstrap state disagrees with the locally applied exact plan"
+            )
+        return
+    if posture.status != "bucket_only":
+        raise TerraformOperatorError(
+            "bootstrap apply succeeded but its state bucket is unavailable"
+        )
     remote_environment = _terraform_environment(
         layer_directory, data_directory_name=".terraform-remote-data"
     )
@@ -345,7 +693,7 @@ def _migrate_bootstrap_state(
             "-reconfigure",
             "-input=false",
             "-no-color",
-            f"-backend-config=bucket={project_id}-aifa-tf-staging",
+            f"-backend-config=bucket={selection.state_bucket}",
             "-backend-config=prefix=bootstrap",
         ],
         cwd=ROOTS["bootstrap"],
@@ -358,6 +706,170 @@ def _migrate_bootstrap_state(
         environment=remote_environment,
         timeout_seconds=180,
     )
+    migrated = inspector.inspect(selection.project_id, selection.project_number)
+    if (
+        migrated.status != "managed"
+        or migrated.lineage != checkpoint.state_lineage
+        or migrated.serial != checkpoint.state_serial + 1
+    ):
+        raise TerraformOperatorError("bootstrap remote-state migration readback failed")
+
+
+def _present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def _complete_asset_set(paths: tuple[Path, ...], description: str) -> bool:
+    present = tuple(_present(path) for path in paths)
+    if any(present) and not all(present):
+        raise TerraformOperatorError(f"{description} is incomplete")
+    return all(present)
+
+
+def _plan_input_digests(
+    deployment_directory: Path,
+    layer: TerraformLayer,
+) -> dict[str, str]:
+    layer_directory = deployment_directory / "terraform" / layer
+    digests = {
+        "variables": file_digest(
+            layer_directory / "variables.tfvars.json",
+            "Terraform variables",
+        )
+    }
+    if layer == "bootstrap":
+        digests["bootstrap_backend_selection"] = file_digest(
+            deployment_directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
+            "bootstrap backend selection",
+        )
+    return digests
+
+
+def load_validated_plan_if_present(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    layer: TerraformLayer,
+) -> ValidatedTerraformPlanRecord | None:
+    """Return one exact completed plan stage, refuse partial/drifted assets, or return absent."""
+
+    intent = store.load_intent(deployment_directory)
+    layer_directory = deployment_directory / "terraform" / layer
+    plan_path = layer_directory / "plan.tfplan"
+    rendered_path = layer_directory / "plan.json"
+    record_path = deployment_directory / "records" / f"{layer}-validated-plan.v1.json"
+    if not _complete_asset_set(
+        (plan_path, rendered_path, record_path),
+        "Terraform plan stage",
+    ):
+        return None
+    try:
+        record = ValidatedTerraformPlanRecord.model_validate(
+            read_private_json(record_path, "validated Terraform plan record")
+        )
+    except ValueError as error:
+        raise TerraformOperatorError("validated Terraform plan record is invalid") from error
+    rendered = read_private_json(rendered_path, "rendered Terraform plan")
+    action_counts = review_layer_plan(rendered, layer, expected_project_id=intent.project_id)
+    bindings = {
+        "deployment": record.deployment_id == intent.deployment_id,
+        "layer": record.plan_kind == layer,
+        "intent": record.intent_digest == document_digest(intent),
+        "inputs": record.input_record_digests == _plan_input_digests(deployment_directory, layer),
+        "saved plan": record.saved_plan_digest == file_digest(plan_path, "saved Terraform plan"),
+        "rendered plan": record.rendered_plan_digest
+        == file_digest(rendered_path, "rendered Terraform plan"),
+        "policy": record.resource_action_counts == action_counts,
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise TerraformOperatorError(f"validated Terraform plan disagrees: {', '.join(failures)}")
+    if layer == "bootstrap":
+        selection = store.load_bootstrap_backend_selection(deployment_directory)
+        _prepare_bootstrap_configuration(
+            layer_directory,
+            selection,
+            require_existing=True,
+        )
+    return record
+
+
+def load_apply_result_if_present(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    layer: TerraformLayer,
+) -> TerraformApplyRecord | None:
+    """Return one exact completed apply stage or refuse evidence disagreement."""
+
+    plan = load_validated_plan_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
+    )
+    path = deployment_directory / "records" / f"{layer}-apply-result.v1.json"
+    if not _present(path):
+        return None
+    if plan is None:
+        raise TerraformOperatorError("Terraform apply exists without an exact validated plan")
+    intent = store.load_intent(deployment_directory)
+    try:
+        record = TerraformApplyRecord.model_validate(
+            read_private_json(path, "Terraform apply record")
+        )
+    except ValueError as error:
+        raise TerraformOperatorError("Terraform apply record is invalid") from error
+    bindings = {
+        "deployment": record.deployment_id == intent.deployment_id,
+        "layer": record.plan_kind == layer,
+        "source": record.application_source_revision == intent.application_source_revision,
+        "plan record": record.validated_plan_record_digest == document_digest(plan),
+        "saved plan": record.saved_plan_digest == plan.saved_plan_digest,
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise TerraformOperatorError(f"Terraform apply disagrees: {', '.join(failures)}")
+    return record
+
+
+def load_output_record_if_present(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+    layer: TerraformLayer,
+) -> TerraformOutputRecord | None:
+    """Return one exact completed output stage or refuse partial/drifted output evidence."""
+
+    output_path = deployment_directory / "terraform" / layer / "output.json"
+    record_path = deployment_directory / "records" / f"{layer}-output.v1.json"
+    if not _complete_asset_set((output_path, record_path), "Terraform output stage"):
+        return None
+    apply_record = load_apply_result_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
+    )
+    if apply_record is None:
+        raise TerraformOperatorError("Terraform output exists without an exact apply record")
+    output = read_private_json(output_path, "Terraform output")
+    validate_output_document(output, layer)
+    try:
+        record = TerraformOutputRecord.model_validate(
+            read_private_json(record_path, "Terraform output record")
+        )
+    except ValueError as error:
+        raise TerraformOperatorError("Terraform output record is invalid") from error
+    intent = store.load_intent(deployment_directory)
+    bindings = {
+        "deployment": record.deployment_id == intent.deployment_id,
+        "layer": record.plan_kind == layer,
+        "apply": record.apply_record_digest == document_digest(apply_record),
+        "output": record.output_digest == file_digest(output_path, "Terraform output"),
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise TerraformOperatorError(f"Terraform output disagrees: {', '.join(failures)}")
+    return record
 
 
 def create_layer_plan(
@@ -366,23 +878,36 @@ def create_layer_plan(
     deployment_directory: Path,
     layer: TerraformLayer,
     runner: CommandRunner,
+    bootstrap_inspector: BootstrapStateInspector | None = None,
 ) -> ValidatedTerraformPlanRecord:
-    """Create, policy-review, and bind one exact saved Terraform plan without applying it."""
+    """Create or reuse one exact policy-reviewed saved plan without applying it."""
 
+    existing = load_validated_plan_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
+    )
+    if existing is not None:
+        return existing
     intent = store.load_intent(deployment_directory)
     layer_directory = deployment_directory / "terraform" / layer
     variables_path = layer_directory / "variables.tfvars.json"
     read_private_json(variables_path, "Terraform variables")
     plan_path = layer_directory / "plan.tfplan"
     rendered_path = layer_directory / "plan.json"
-    if plan_path.exists() or rendered_path.exists():
-        raise TerraformOperatorError("Terraform plan assets already exist")
-    root = (
-        _prepare_bootstrap_configuration(layer_directory) if layer == "bootstrap" else ROOTS[layer]
-    )
+    selection: TerraformBootstrapBackendSelection | None = None
+    if layer == "bootstrap":
+        selection = _ensure_bootstrap_backend_selection(
+            store=store,
+            deployment_directory=deployment_directory,
+            inspector=bootstrap_inspector or GcloudBootstrapStateInspector(GcloudCommandRunner()),
+        )
+        root = _prepare_bootstrap_configuration(layer_directory, selection)
+    else:
+        root = ROOTS[layer]
     environment = _terraform_environment(layer_directory)
     runner.run(
-        _init_arguments(layer, intent.project_id, layer_directory),
+        _init_arguments(layer, intent.project_id, layer_directory, selection),
         cwd=root,
         environment=environment,
         timeout_seconds=180,
@@ -435,7 +960,7 @@ def create_layer_plan(
         deployment_id=intent.deployment_id,
         plan_kind=layer,
         intent_digest=document_digest(intent),
-        input_record_digests={"variables": file_digest(variables_path, "Terraform variables")},
+        input_record_digests=_plan_input_digests(deployment_directory, layer),
         saved_plan_digest=file_digest(plan_path, "saved Terraform plan"),
         rendered_plan_digest=file_digest(rendered_path, "rendered Terraform plan"),
         terraform_version=terraform_version,
@@ -453,41 +978,102 @@ def apply_layer_plan(
     deployment_directory: Path,
     layer: TerraformLayer,
     runner: CommandRunner,
+    bootstrap_inspector: BootstrapStateInspector | None = None,
 ) -> TerraformApplyRecord:
-    """Apply only the previously validated saved plan and append its immutable result."""
+    """Apply or reuse only the previously validated exact saved plan."""
 
-    intent = store.load_intent(deployment_directory)
-    plan_record_path = deployment_directory / "records" / f"{layer}-validated-plan.v1.json"
-    plan_record = ValidatedTerraformPlanRecord.model_validate(
-        read_private_json(plan_record_path, "validated Terraform plan record")
+    existing = load_apply_result_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
     )
+    if existing is not None:
+        return existing
+    intent = store.load_intent(deployment_directory)
+    plan_record = load_validated_plan_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
+    )
+    if plan_record is None:
+        raise TerraformOperatorError("Terraform apply requires an exact validated plan")
     plan_path = deployment_directory / "terraform" / layer / "plan.tfplan"
     if plan_record.saved_plan_digest != file_digest(plan_path, "saved Terraform plan"):
         raise TerraformOperatorError("saved Terraform plan no longer matches its review")
     environment = _terraform_environment(deployment_directory / "terraform" / layer)
-    root = (
-        _prepare_bootstrap_configuration(deployment_directory / "terraform" / layer)
-        if layer == "bootstrap"
-        else ROOTS[layer]
-    )
-    runner.run(
-        [
-            "terraform",
-            "apply",
-            "-input=false",
-            "-lock-timeout=60s",
-            "-no-color",
-            str(plan_path),
-        ],
-        cwd=root,
-        environment=environment,
-        timeout_seconds=1800,
-    )
+    selection: TerraformBootstrapBackendSelection | None = None
     if layer == "bootstrap":
+        selection = store.load_bootstrap_backend_selection(deployment_directory)
+        root = _prepare_bootstrap_configuration(
+            deployment_directory / "terraform" / layer,
+            selection,
+            require_existing=True,
+        )
+    else:
+        root = ROOTS[layer]
+    checkpoint: TerraformBootstrapLocalApplyCheckpoint | None = None
+    checkpoint_path = deployment_directory / BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH
+    if layer == "bootstrap" and selection is not None and selection.backend_mode == "local_create":
+        if _present(checkpoint_path):
+            checkpoint = store.load_bootstrap_local_apply_checkpoint(deployment_directory)
+            lineage, serial = _validated_local_bootstrap_state(
+                deployment_directory=deployment_directory,
+                project_id=intent.project_id,
+                bucket_name=selection.state_bucket,
+            )
+            if lineage != checkpoint.state_lineage or serial != checkpoint.state_serial:
+                raise TerraformOperatorError("bootstrap local apply checkpoint state disagrees")
+        else:
+            runner.run(
+                [
+                    "terraform",
+                    "apply",
+                    "-input=false",
+                    "-lock-timeout=60s",
+                    "-no-color",
+                    str(plan_path),
+                ],
+                cwd=root,
+                environment=environment,
+                timeout_seconds=1800,
+            )
+            lineage, serial = _validated_local_bootstrap_state(
+                deployment_directory=deployment_directory,
+                project_id=intent.project_id,
+                bucket_name=selection.state_bucket,
+            )
+            checkpoint = TerraformBootstrapLocalApplyCheckpoint(
+                deployment_id=intent.deployment_id,
+                saved_plan_digest=plan_record.saved_plan_digest,
+                local_state_digest=file_digest(
+                    deployment_directory / "terraform/bootstrap/terraform.tfstate",
+                    "bootstrap local Terraform state",
+                ),
+                state_lineage=lineage,
+                state_serial=serial,
+                applied_at=datetime.now(UTC),
+            )
+            store.write_bootstrap_local_apply_checkpoint(deployment_directory, checkpoint)
         _migrate_bootstrap_state(
             runner=runner,
+            inspector=bootstrap_inspector or GcloudBootstrapStateInspector(GcloudCommandRunner()),
             layer_directory=deployment_directory / "terraform" / layer,
-            project_id=intent.project_id,
+            selection=selection,
+            checkpoint=checkpoint,
+        )
+    else:
+        runner.run(
+            [
+                "terraform",
+                "apply",
+                "-input=false",
+                "-lock-timeout=60s",
+                "-no-color",
+                str(plan_path),
+            ],
+            cwd=root,
+            environment=environment,
+            timeout_seconds=1800,
         )
     record = TerraformApplyRecord(
         deployment_id=intent.deployment_id,
@@ -508,20 +1094,43 @@ def record_layer_output(
     layer: TerraformLayer,
     runner: CommandRunner,
 ) -> TerraformOutputRecord:
-    """Read and bind the selected layer's explicit post-apply non-secret outputs."""
+    """Read and bind or reuse the layer's explicit non-secret output record."""
 
-    intent = store.load_intent(deployment_directory)
-    layer_directory = deployment_directory / "terraform" / layer
-    environment = _terraform_environment(
-        layer_directory,
-        data_directory_name=(
-            ".terraform-remote-data" if layer == "bootstrap" else ".terraform-data"
-        ),
+    existing = load_output_record_if_present(
+        store=store,
+        deployment_directory=deployment_directory,
+        layer=layer,
     )
+    if existing is not None:
+        return existing
+    intent = store.load_intent(deployment_directory)
+    if (
+        load_apply_result_if_present(
+            store=store,
+            deployment_directory=deployment_directory,
+            layer=layer,
+        )
+        is None
+    ):
+        raise TerraformOperatorError("Terraform output requires an exact apply record")
+    layer_directory = deployment_directory / "terraform" / layer
+    root = ROOTS[layer]
+    data_directory_name = ".terraform-data"
+    if layer == "bootstrap":
+        selection = store.load_bootstrap_backend_selection(deployment_directory)
+        if selection.backend_mode == "local_create":
+            data_directory_name = ".terraform-remote-data"
+        else:
+            root = _prepare_bootstrap_configuration(
+                layer_directory,
+                selection,
+                require_existing=True,
+            )
+    environment = _terraform_environment(layer_directory, data_directory_name=data_directory_name)
     arguments = ["terraform", "output", "-json"]
     rendered = runner.run(
         arguments,
-        cwd=ROOTS[layer],
+        cwd=root,
         environment=environment,
         timeout_seconds=180,
     )
@@ -580,6 +1189,19 @@ def active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
     return cast(str, active[0])
 
 
+def terraform_debug_enabled(argument: bool, environment: Mapping[str, str]) -> bool:
+    if argument:
+        return True
+    value = environment.get("FA_TERRAFORM_DEBUG", "").strip().lower()
+    if value in {"", "0", "false", "no", "off"}:
+        return False
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    raise TerraformOperatorError(
+        "FA_TERRAFORM_DEBUG must be one of 1/true/yes/on or 0/false/no/off"
+    )
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Plan, apply, or read back one exact transaction layer with explicit approval."""
 
@@ -593,6 +1215,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         default=DEFAULT_PROJECT_ENVIRONMENT_FILE,
     )
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit bounded redacted Terraform command diagnostics",
+    )
     selected = parser.parse_args(arguments)
     layer = cast(TerraformLayer, selected.layer)
     try:
@@ -612,6 +1239,39 @@ def main(arguments: Sequence[str] | None = None) -> int:
             or project.project_number != intent.project_number
         ):
             raise TerraformOperatorError("project environment does not match deployment intent")
+        expected_variables = build_layer_variables(
+            store=store,
+            deployment_directory=deployment_directory,
+            layer=layer,
+            project_environment=project_environment,
+        )
+        actual_variables = read_private_json(
+            deployment_directory / "terraform" / layer / "variables.tfvars.json",
+            "Terraform variables",
+        )
+        if actual_variables != expected_variables:
+            raise TerraformOperatorError("Terraform variables disagree with current exact inputs")
+        existing_record: object | None
+        if selected.operation == "plan":
+            existing_record = load_validated_plan_if_present(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer=layer,
+            )
+        elif selected.operation == "apply":
+            existing_record = load_apply_result_if_present(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer=layer,
+            )
+        else:
+            existing_record = load_output_record_if_present(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer=layer,
+            )
+        debug = terraform_debug_enabled(selected.debug, os.environ)
+        status: dict[str, object]
         print("FINANCE TERRAFORM OPERATION", file=sys.stderr)
         print(f"Operation: {selected.operation.title()}", file=sys.stderr)
         print(f"Layer: {layer}", file=sys.stderr)
@@ -624,44 +1284,83 @@ def main(arguments: Sequence[str] | None = None) -> int:
             "project.",
             file=sys.stderr,
         )
-        if not _accept(
-            "Inspect the active gcloud identity, ADC, project, and Terraform state? [y/N] "
-        ):
-            raise TerraformOperatorError("Terraform provider inspection was not approved")
-        gcloud = GcloudCommandRunner()
-        account = active_account_and_adc(gcloud)
-        GcpProjectLifecycle(gcloud).check(project)
-        print(f"Authenticated account: {account}", file=sys.stderr)
-        if selected.operation == "apply":
-            print("Apply uses the already reviewed saved plan without replanning.", file=sys.stderr)
-        if not _accept(f"Proceed with exact Terraform {selected.operation}? [y/N] "):
-            raise TerraformOperatorError("Terraform operation was not approved")
-        runner = SubprocessCommandRunner()
-        status: dict[str, object]
-        if selected.operation == "plan":
-            plan_record = create_layer_plan(
-                store=store,
-                deployment_directory=deployment_directory,
-                layer=layer,
-                runner=runner,
+        if existing_record is not None:
+            print(
+                "Exact stage evidence already exists and passed all immutable bindings; "
+                "Terraform and provider inspection will be skipped.",
+                file=sys.stderr,
             )
-            status = {"plan_digest": plan_record.saved_plan_digest}
-        elif selected.operation == "apply":
-            apply_record = apply_layer_plan(
-                store=store,
-                deployment_directory=deployment_directory,
-                layer=layer,
-                runner=runner,
-            )
-            status = {"applied": apply_record.status == "succeeded"}
+            outcome = "unchanged"
+            if selected.operation == "plan":
+                plan_record = cast(ValidatedTerraformPlanRecord, existing_record)
+                status = {
+                    "plan_digest": plan_record.saved_plan_digest,
+                    "resource_action_counts": plan_record.resource_action_counts,
+                }
+            elif selected.operation == "apply":
+                apply_record = cast(TerraformApplyRecord, existing_record)
+                status = {
+                    "applied": apply_record.status == "succeeded",
+                    "plan_digest": apply_record.saved_plan_digest,
+                }
+            else:
+                output_record = cast(TerraformOutputRecord, existing_record)
+                status = {"output_digest": output_record.output_digest}
         else:
-            output_record = record_layer_output(
-                store=store,
-                deployment_directory=deployment_directory,
-                layer=layer,
-                runner=runner,
-            )
-            status = {"output_digest": output_record.output_digest}
+            outcome = "created"
+            if not _accept(
+                "Inspect the active gcloud identity, ADC, project, and Terraform state? [y/N] "
+            ):
+                raise TerraformOperatorError("Terraform provider inspection was not approved")
+            gcloud = GcloudCommandRunner()
+            account = active_account_and_adc(gcloud)
+            GcpProjectLifecycle(gcloud).check(project)
+            print(f"Authenticated account: {account}", file=sys.stderr)
+            if selected.operation == "apply":
+                print(
+                    "Apply uses the already reviewed saved plan without replanning.",
+                    file=sys.stderr,
+                )
+            if not _accept(f"Proceed with exact Terraform {selected.operation}? [y/N] "):
+                raise TerraformOperatorError("Terraform operation was not approved")
+            runner = SubprocessCommandRunner(debug=debug)
+            bootstrap_inspector = GcloudBootstrapStateInspector(gcloud)
+            if selected.operation == "plan":
+                plan_record = create_layer_plan(
+                    store=store,
+                    deployment_directory=deployment_directory,
+                    layer=layer,
+                    runner=runner,
+                    bootstrap_inspector=bootstrap_inspector,
+                )
+                status = {
+                    "plan_digest": plan_record.saved_plan_digest,
+                    "resource_action_counts": plan_record.resource_action_counts,
+                }
+            elif selected.operation == "apply":
+                apply_record = apply_layer_plan(
+                    store=store,
+                    deployment_directory=deployment_directory,
+                    layer=layer,
+                    runner=runner,
+                    bootstrap_inspector=bootstrap_inspector,
+                )
+                status = {
+                    "applied": apply_record.status == "succeeded",
+                    "plan_digest": apply_record.saved_plan_digest,
+                }
+            else:
+                output_record = record_layer_output(
+                    store=store,
+                    deployment_directory=deployment_directory,
+                    layer=layer,
+                    runner=runner,
+                )
+                status = {"output_digest": output_record.output_digest}
+        if layer == "bootstrap":
+            selection = store.load_bootstrap_backend_selection(deployment_directory)
+            status["bootstrap_backend_mode"] = selection.backend_mode
+            status["bootstrap_state_prefix"] = selection.state_prefix
     except (
         OperatorRecordError,
         ProjectConfigurationError,
@@ -677,6 +1376,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "deployment_id": selected.deployment_id,
                 "layer": layer,
                 "operation": selected.operation,
+                "outcome": outcome,
                 "status": "passed",
                 **status,
             },

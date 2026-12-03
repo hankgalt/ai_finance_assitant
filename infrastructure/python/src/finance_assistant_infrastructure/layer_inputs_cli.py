@@ -13,8 +13,8 @@ from finance_assistant_infrastructure.gcp_project import ProjectConfigurationErr
 from finance_assistant_infrastructure.layer_inputs import (
     DEFAULT_PROJECT_ENVIRONMENT_FILE,
     LayerWithInputs,
+    ensure_layer_variables,
     load_layer_project_environment,
-    write_layer_variables,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -27,7 +27,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     """Write a local immutable layer input or return a bounded refusal."""
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--layer", choices=("bootstrap", "delivery", "foundation"), required=True)
+    parser.add_argument(
+        "--layer",
+        choices=("bootstrap", "delivery", "foundation", "attachments"),
+        required=True,
+    )
     parser.add_argument("--deployment-id", required=True)
     parser.add_argument(
         "--project-environment-file",
@@ -39,7 +43,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     try:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
-        path = write_layer_variables(
+        result = ensure_layer_variables(
             store=store,
             deployment_directory=directory,
             layer=cast(LayerWithInputs, selected.layer),
@@ -54,8 +58,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "deployment_id": selected.deployment_id,
                 "layer": selected.layer,
                 "operation": "terraform-layer-input-create",
-                "record": path.name,
-                "status": "created",
+                "record": result.path.name,
+                "status": result.status,
             },
             indent=2,
             sort_keys=True,

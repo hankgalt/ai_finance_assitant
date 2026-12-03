@@ -11,10 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
-from finance_assistant_infrastructure.attachments import (
-    build_attachment_variables,
-    load_attachment_configuration,
-)
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
@@ -23,34 +19,34 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectOperationError,
     load_project_environment,
 )
-from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.layer_inputs import (
     DEFAULT_PROJECT_ENVIRONMENT_FILE,
     build_layer_variables,
-    write_layer_variables,
+    ensure_layer_variables,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
     OperatorRecordStore,
-    TerraformApplyRecord,
-    TerraformOutputRecord,
     ValidatedTerraformPlanRecord,
-    file_digest,
     read_private_json,
 )
 from finance_assistant_infrastructure.terraform_operator import (
-    CommandRunner as TerraformCommandRunner,
-)
-from finance_assistant_infrastructure.terraform_operator import (
+    BootstrapStateInspector,
+    GcloudBootstrapStateInspector,
     SubprocessCommandRunner,
     TerraformOperatorError,
     active_account_and_adc,
     apply_layer_plan,
     create_layer_plan,
+    load_apply_result_if_present,
+    load_output_record_if_present,
+    load_validated_plan_if_present,
     record_layer_output,
-    review_layer_plan,
-    validate_output_document,
+    terraform_debug_enabled,
+)
+from finance_assistant_infrastructure.terraform_operator import (
+    CommandRunner as TerraformCommandRunner,
 )
 
 LayerStage = Literal["input", "plan", "apply", "output"]
@@ -100,13 +96,6 @@ def _present(path: Path) -> bool:
     return path.exists() or path.is_symlink()
 
 
-def _complete_set(paths: tuple[Path, ...], description: str) -> bool:
-    present = tuple(_present(path) for path in paths)
-    if any(present) and not all(present):
-        raise LayerDeploymentError(f"{description} is incomplete")
-    return all(present)
-
-
 def _expected_layer_variables(
     *,
     store: OperatorRecordStore,
@@ -114,41 +103,12 @@ def _expected_layer_variables(
     layer: DeployableLayer,
     project_environment: Mapping[str, str],
 ) -> dict[str, object]:
-    if layer != "attachments":
-        return build_layer_variables(
-            store=store,
-            deployment_directory=deployment_directory,
-            layer=layer,
-            project_environment=project_environment,
-        )
-    configuration = load_attachment_configuration(
-        environment=project_environment,
-        records_root=store.root,
+    return build_layer_variables(
+        store=store,
         deployment_directory=deployment_directory,
+        layer=layer,
+        project_environment=project_environment,
     )
-    integration_document = read_private_json(
-        configuration.integration_input_path,
-        "Finance infrastructure integration input",
-    )
-    migration_document = read_private_json(
-        configuration.migration_readback_path,
-        "Finance migration readback",
-    )
-    return build_attachment_variables(
-        configuration,
-        integration_document,
-        migration_document,
-    )
-
-
-def _write_attachment_variables(path: Path, variables: Mapping[str, object]) -> None:
-    rendered = json.dumps(variables, indent=2, sort_keys=True, allow_nan=False) + "\n"
-    try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            output.write(rendered)
-    except OSError as error:
-        raise LayerDeploymentError("attachment Terraform variables could not be created") from error
 
 
 def inspect_layer_progress(
@@ -175,7 +135,6 @@ def inspect_layer_progress(
         )
         if not prerequisite_progress.complete:
             raise LayerDeploymentError(f"{layer} requires a complete exact {prerequisite} layer")
-    intent = store.load_intent(deployment_directory)
     expected_variables = _expected_layer_variables(
         store=store,
         deployment_directory=deployment_directory,
@@ -190,96 +149,33 @@ def inspect_layer_progress(
         if actual_variables != expected_variables:
             raise LayerDeploymentError("Terraform variables disagree with current exact inputs")
 
-    plan_record_path = deployment_directory / "records" / f"{layer}-validated-plan.v1.json"
-    saved_plan_path = layer_directory / "plan.tfplan"
-    rendered_plan_path = layer_directory / "plan.json"
-    plan_complete = _complete_set(
-        (plan_record_path, saved_plan_path, rendered_plan_path),
-        "Terraform plan stage",
-    )
-    plan_record: ValidatedTerraformPlanRecord | None = None
-    if plan_complete:
-        if not input_complete:
-            raise LayerDeploymentError("Terraform plan exists without exact layer input")
-        try:
-            plan_record = ValidatedTerraformPlanRecord.model_validate(
-                read_private_json(plan_record_path, "validated Terraform plan record")
-            )
-        except ValueError as error:
-            raise LayerDeploymentError("validated Terraform plan record is invalid") from error
-        rendered_plan = read_private_json(rendered_plan_path, "rendered Terraform plan")
-        observed_counts = review_layer_plan(
-            rendered_plan,
-            layer,
-            expected_project_id=intent.project_id,
+    try:
+        plan_record = load_validated_plan_if_present(
+            store=store,
+            deployment_directory=deployment_directory,
+            layer=layer,
         )
-        plan_checks = {
-            "deployment": plan_record.deployment_id == intent.deployment_id,
-            "layer": plan_record.plan_kind == layer,
-            "intent": plan_record.intent_digest == document_digest(intent),
-            "input": plan_record.input_record_digests
-            == {"variables": file_digest(variables_path, "Terraform variables")},
-            "saved plan": plan_record.saved_plan_digest
-            == file_digest(saved_plan_path, "saved Terraform plan"),
-            "rendered plan": plan_record.rendered_plan_digest
-            == file_digest(rendered_plan_path, "rendered Terraform plan"),
-            "policy": plan_record.resource_action_counts == observed_counts,
-        }
-        failures = sorted(name for name, valid in plan_checks.items() if not valid)
-        if failures:
-            raise LayerDeploymentError(f"validated Terraform plan disagrees: {', '.join(failures)}")
-
-    apply_record_path = deployment_directory / "records" / f"{layer}-apply-result.v1.json"
-    apply_complete = _present(apply_record_path)
-    apply_record: TerraformApplyRecord | None = None
-    if apply_complete:
-        if plan_record is None:
-            raise LayerDeploymentError("Terraform apply exists without an exact validated plan")
-        try:
-            apply_record = TerraformApplyRecord.model_validate(
-                read_private_json(apply_record_path, "Terraform apply record")
+        plan_complete = plan_record is not None
+        if plan_complete and not input_complete:
+            raise LayerDeploymentError("Terraform plan exists without exact layer input")
+        apply_complete = (
+            load_apply_result_if_present(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer=layer,
             )
-        except ValueError as error:
-            raise LayerDeploymentError("Terraform apply record is invalid") from error
-        apply_checks = {
-            "deployment": apply_record.deployment_id == intent.deployment_id,
-            "layer": apply_record.plan_kind == layer,
-            "source": apply_record.application_source_revision
-            == intent.application_source_revision,
-            "plan record": apply_record.validated_plan_record_digest
-            == document_digest(plan_record),
-            "saved plan": apply_record.saved_plan_digest == plan_record.saved_plan_digest,
-        }
-        failures = sorted(name for name, valid in apply_checks.items() if not valid)
-        if failures:
-            raise LayerDeploymentError(f"Terraform apply disagrees: {', '.join(failures)}")
-
-    output_path = layer_directory / "output.json"
-    output_record_path = deployment_directory / "records" / f"{layer}-output.v1.json"
-    output_complete = _complete_set(
-        (output_path, output_record_path),
-        "Terraform output stage",
-    )
-    if output_complete:
-        if apply_record is None:
-            raise LayerDeploymentError("Terraform output exists without an exact apply record")
-        output_document = read_private_json(output_path, "Terraform output")
-        validate_output_document(output_document, layer)
-        try:
-            output_record = TerraformOutputRecord.model_validate(
-                read_private_json(output_record_path, "Terraform output record")
+            is not None
+        )
+        output_complete = (
+            load_output_record_if_present(
+                store=store,
+                deployment_directory=deployment_directory,
+                layer=layer,
             )
-        except ValueError as error:
-            raise LayerDeploymentError("Terraform output record is invalid") from error
-        output_checks = {
-            "deployment": output_record.deployment_id == intent.deployment_id,
-            "layer": output_record.plan_kind == layer,
-            "apply": output_record.apply_record_digest == document_digest(apply_record),
-            "output": output_record.output_digest == file_digest(output_path, "Terraform output"),
-        }
-        failures = sorted(name for name, valid in output_checks.items() if not valid)
-        if failures:
-            raise LayerDeploymentError(f"Terraform output disagrees: {', '.join(failures)}")
+            is not None
+        )
+    except TerraformOperatorError as error:
+        raise LayerDeploymentError(str(error)) from error
 
     return LayerProgress(
         input=input_complete,
@@ -298,6 +194,7 @@ def deploy_layer(
     approve_plan: Callable[[], bool],
     approve_apply: Callable[[ValidatedTerraformPlanRecord], bool],
     runner: TerraformCommandRunner | None = None,
+    bootstrap_inspector: BootstrapStateInspector | None = None,
 ) -> LayerDeploymentResult:
     """Create missing stages in order while revalidating and skipping exact completed stages."""
 
@@ -315,23 +212,12 @@ def deploy_layer(
     initially_complete = sum(progress.as_dict().values())
 
     if not progress.input:
-        if layer == "attachments":
-            _write_attachment_variables(
-                deployment_directory / "terraform/attachments/variables.tfvars.json",
-                _expected_layer_variables(
-                    store=store,
-                    deployment_directory=deployment_directory,
-                    layer=layer,
-                    project_environment=project_environment,
-                ),
-            )
-        else:
-            write_layer_variables(
-                store=store,
-                deployment_directory=deployment_directory,
-                layer=layer,
-                project_environment=project_environment,
-            )
+        ensure_layer_variables(
+            store=store,
+            deployment_directory=deployment_directory,
+            layer=layer,
+            project_environment=project_environment,
+        )
     if not progress.plan:
         if not approve_plan():
             raise LayerDeploymentError("Terraform plan creation was not approved")
@@ -340,6 +226,7 @@ def deploy_layer(
             deployment_directory=deployment_directory,
             layer=layer,
             runner=selected_runner,
+            bootstrap_inspector=bootstrap_inspector,
         )
     plan_record = ValidatedTerraformPlanRecord.model_validate(
         read_private_json(
@@ -355,6 +242,7 @@ def deploy_layer(
             deployment_directory=deployment_directory,
             layer=layer,
             runner=selected_runner,
+            bootstrap_inspector=bootstrap_inspector,
         )
     if not progress.output:
         record_layer_output(
@@ -405,6 +293,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         default=DEFAULT_PROJECT_ENVIRONMENT_FILE,
     )
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit bounded redacted Terraform command diagnostics",
+    )
     selected = parser.parse_args(arguments)
     layer = cast(DeployableLayer, selected.layer)
     try:
@@ -498,6 +391,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 project_environment=project_environment,
                 approve_plan=approve_plan,
                 approve_apply=approve_apply,
+                runner=SubprocessCommandRunner(
+                    debug=terraform_debug_enabled(selected.debug, os.environ)
+                ),
+                bootstrap_inspector=GcloudBootstrapStateInspector(gcloud),
             )
     except (
         LayerDeploymentError,

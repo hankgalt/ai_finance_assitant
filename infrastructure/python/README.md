@@ -62,13 +62,14 @@ Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
-knowledge-release operation binding, generated attachment-resolution, validated-plan, exact
-apply-result, and bounded Terraform-output shapes. Binary saved plans and rendered plan JSON are
-Terraform assets referenced by digest, not record documents. Secret Manager resource IDs and
-positive numeric versions are non-secret selectors required by the knowledge-release and
-attachment records and Terraform `secret_key_ref`; key payloads never enter these documents. The
-attachment-resolution terminal result omits even those selectors, and credential-free
-qualification writes its temporary variable file explicitly at mode 0600.
+knowledge-release operation binding, generated attachment-resolution, bootstrap-backend selection,
+resumable first-bootstrap local-apply checkpoint, validated-plan, exact apply-result, and bounded
+Terraform-output shapes. Binary saved plans and rendered plan JSON are Terraform assets referenced
+by digest, not record documents. Secret Manager resource IDs and positive numeric versions are
+non-secret selectors required by the knowledge-release and attachment records and Terraform
+`secret_key_ref`; key payloads never enter these documents. The attachment-resolution terminal
+result omits even those selectors, and credential-free qualification writes its temporary variable
+file explicitly at mode 0600.
 
 `make app-platform-bundle-import` accepts only the deployment ID, external Platform Integration
 Bundle path, and independently supplied bundle digest. Its operator wrapper application-validates
@@ -84,7 +85,10 @@ Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foun
 `attachments`. The delivery layer must precede image publication because it owns the immutable
 Finance registry; foundation consumes only digest-preserving image records. Every plan is rendered,
 checked against the exact resource family, and bound by digest before a separate apply operation may
-consume that saved plan without replanning.
+consume that saved plan without replanning. Plans may contain creates, no-ops, and narrowly
+allow-listed in-place updates appropriate to that layer. A delete, replacement, update of an
+identity/database/network/secret binding, unexpected resource type, or prohibited public/legacy
+material fails policy review.
 
 For bootstrap, delivery, foundation, or attachments, use
 `make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. The package derives and
@@ -96,7 +100,31 @@ interface. Foundation also validates the transaction-bound image-publication rec
 create or reuse input. Attachments require the complete foundation and exact attachment resolution,
 then create and validate the complete `api`/`web` input through the same domain implementation as
 the specialized attachment input tasks. The existing individual input, plan, apply, output, and
-attachment-input Make tasks remain supported expert interfaces.
+attachment-input Make tasks use the same idempotent implementation: they return `unchanged` for
+exact completed evidence, create only an absent stage, and refuse a partial or mismatched stage
+instead of overwriting it.
+
+Bootstrap additionally inspects the exact Finance bucket and `bootstrap/default.tfstate` before
+planning. With neither present, it records `local_create`, applies once to protected local state,
+checkpoints the exact saved-plan/state lineage and serial, pushes that state to GCS, and requires
+provider readback before recording success. With valid managed bootstrap state already present, a
+new transaction records `remote_reuse` and plans directly against that state, so the bucket becomes
+a no-op or a bounded in-place update instead of a duplicate create. A bucket without the exact
+managed state object, an unexpected state resource family, or changed state identity fails closed.
+The local checkpoint makes the narrow apply-to-state-push interruption resumable without applying
+the saved plan twice.
+
+Terraform failures always include the operation, exit code, and a bounded redacted provider
+diagnostic. For development troubleshooting, set `FA_TERRAFORM_DEBUG=1` or pass `--debug` to either
+Python CLI to add redacted command, working-root, duration, output-size, and provider-error context:
+
+```bash
+FA_TERRAFORM_DEBUG=1 make app-platform-layer-deploy \
+  DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
+```
+
+Debug output does not print process environments or Terraform stdout, and it redacts repository/home
+paths, URL credentials, and credential-like assignments. Disable it for normal operator runs.
 
 Image work has three explicit scopes. `make container-build` creates unpushed local development
 images. `make source-images-create` derives the current clean pushed branch and exact `HEAD`, then

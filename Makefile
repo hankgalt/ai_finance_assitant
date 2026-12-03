@@ -317,33 +317,33 @@ app-platform-source-images-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images --deployment-id "$(DEPLOYMENT_ID)"
 
-## Create one private record-derived Terraform variable file for bootstrap, delivery, or foundation.
+## Create or reuse one exact record-derived input for bootstrap, delivery, foundation, or attachments.
 app-platform-layer-input:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
-## Create and policy-review one exact saved Terraform layer plan.
+## Create or reuse one exact policy-reviewed saved Terraform layer plan.
 app-platform-layer-plan:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator plan --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
-## Apply only one previously validated exact saved Terraform layer plan.
+## Apply once or reuse evidence for one previously validated exact saved Terraform layer plan.
 app-platform-layer-apply:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator apply --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
-## Read and bind one applied Terraform layer's explicit non-secret outputs.
+## Read and bind once, or reuse, one applied Terraform layer's explicit non-secret outputs.
 app-platform-layer-output:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
-## Resume input, plan, apply, and output for one exact Finance Terraform layer.
+## Reconcile input, plan, apply, and output for one exact Finance Terraform layer.
 app-platform-layer-deploy:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
