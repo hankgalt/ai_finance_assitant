@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -229,7 +229,10 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
     return {"resource_changes": changes}
 
 
-def test_runtime_configuration_comes_from_immutable_operator_records(tmp_path: Path) -> None:
+def test_runtime_configuration_comes_from_immutable_operator_records(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Only project identity remains environmental; workload values come from records."""
 
     input_document = _plan_input()
@@ -316,6 +319,17 @@ def test_runtime_configuration_comes_from_immutable_operator_records(tmp_path: P
     assert loaded.instance_connection_name == configuration.instance_connection_name
     assert loaded.backend_runtime_overrides == {"AIFA_LOG_LEVEL": "INFO"}
 
+    def refuse_project_file_reread(
+        environment: Mapping[str, str],
+        environment_file: Path,
+    ) -> dict[str, str]:
+        del environment, environment_file
+        raise AssertionError("resolved project environment must not reread the default file")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.attachments.load_project_environment",
+        refuse_project_file_reread,
+    )
     created = ensure_layer_variables(
         store=store,
         deployment_directory=deployment_directory,

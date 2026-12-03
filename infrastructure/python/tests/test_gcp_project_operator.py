@@ -298,6 +298,7 @@ def test_local_project_environment_supplies_unexported_values(tmp_path: Path) ->
         "\n".join(
             (
                 "# Finance-owned project selection",
+                "FA_DEBUG=1",
                 f"FA_GCP_PROJECT_ID={PROJECT_ID}",
                 "FA_GCP_PROJECT_NAME='Finance Assistant Staging'",
                 f"FA_GCP_PROJECT_NUMBER={PROJECT_NUMBER}",
@@ -315,6 +316,7 @@ def test_local_project_environment_supplies_unexported_values(tmp_path: Path) ->
     assert configuration.project_id == PROJECT_ID
     assert configuration.project_name == "Finance Assistant Staging"
     assert configuration.parent.reference == f"folders/{PARENT_ID}"
+    assert "FA_DEBUG" not in loaded
 
 
 def test_explicit_environment_overrides_local_file_including_empty_value(tmp_path: Path) -> None:
@@ -1177,6 +1179,25 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
     """Route project mutation and live transaction commands through one prerequisite service."""
 
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+
+    assert "FA_DEBUG_FILE_VALUE :=" in makefile
+    assert "FA_DEBUG ?= $(FA_DEBUG_FILE_VALUE)" in makefile
+    assert "$(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)" in makefile
+    assert "\nexport FA_DEBUG\n" not in makefile
+    assert 'FA_DEBUG="$(FA_DEBUG)"' not in makefile
+    debug_targets = makefile.split("FA_DEBUG_OPERATOR_TARGETS :=", maxsplit=1)[1].split(
+        "$(FA_DEBUG_OPERATOR_TARGETS):", maxsplit=1
+    )[0]
+    for target in (
+        "app-platform-layer-plan",
+        "app-platform-layer-apply",
+        "app-platform-layer-output",
+        "app-platform-layer-deploy",
+        "app-platform-database-privileges",
+        "app-platform-migrate",
+        "app-platform-candidate",
+    ):
+        assert target in debug_targets
 
     assert "gcp-project-bootstrap-check:" in makefile
     assert "gcp_project_cli bootstrap-check" in makefile

@@ -864,9 +864,14 @@ on partial or mismatched evidence. Normal failures retain a bounded redacted pro
 development debug mode additionally reports redacted command/root/timing context without process
 environments, Terraform stdout, credentials, or unbounded provider output.
 
-Finance infrastructure execution has one global debug control: `FA_DEBUG`. A command-local
-`--debug` flag may enable the same behavior for one invocation, but operator modules must not
-define separate debug environment variables. The shared diagnostics interface emits static phase
+Finance infrastructure execution has one global debug control: `FA_DEBUG`. Its persistent
+non-secret selection may reside in ignored `.env/.gcp.env`; the top-level Makefile reads and
+injects only that key into supported infrastructure operator recipes without shell evaluation,
+while an explicitly exported value takes precedence. Verification and application test processes
+do not inherit the file selection: backend tests continue to select tracked `backend/.test.env`,
+and infrastructure tests use explicit fixtures. A command-local `--debug` flag may enable the same
+behavior for a direct invocation, but operator modules must not define separate debug environment
+variables. The shared diagnostics interface emits static phase
 messages and, only in debug mode, bounded exit codes, output sizes, response shapes, retry states,
 allow-listed provider error codes, and exception types. It never emits raw provider streams,
 document keys or values, commands containing SQL, identities, environment values, credentials, or

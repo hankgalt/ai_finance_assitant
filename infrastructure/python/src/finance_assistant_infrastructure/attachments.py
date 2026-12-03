@@ -229,8 +229,27 @@ def load_attachment_configuration(
 
     selected = os.environ if environment is None else environment
     project = load_project_environment(selected, project_environment_file)
-    project_id = project.get("FA_GCP_PROJECT_ID", "").strip()
-    project_number = project.get("FA_GCP_PROJECT_NUMBER", "").strip()
+    return load_attachment_configuration_from_project_environment(
+        project_environment=project,
+        records_root=records_root,
+        deployment_directory=deployment_directory,
+    )
+
+
+def load_attachment_configuration_from_project_environment(
+    *,
+    project_environment: Mapping[str, str],
+    records_root: Path = DEFAULT_OPERATOR_RECORDS_ROOT,
+    deployment_directory: Path,
+) -> AttachmentConfiguration:
+    """Derive attachment configuration from an already validated project selection.
+
+    Callers that have crossed the strict ``.gcp.env`` boundary use this interface so nested
+    record derivation cannot reread ambient or repository-local configuration.
+    """
+
+    project_id = project_environment.get("FA_GCP_PROJECT_ID", "").strip()
+    project_number = project_environment.get("FA_GCP_PROJECT_NUMBER", "").strip()
     store = OperatorRecordStore(records_root)
     try:
         intent = store.load_intent(deployment_directory)

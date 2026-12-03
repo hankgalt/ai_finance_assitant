@@ -189,7 +189,10 @@ Slice 4 adds separate attachment roots without merging their state with the foun
 2. `qualification/app-platform-attachments-plan/` composes the same module without a backend for
    credential-free, refresh-free policy review.
 
-Project creation and deployment share `.env/.gcp.env` only for the project identity. Copy
+Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
+global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
+preference into supported operator recipes—not verification or application test processes—with an
+explicit process value taking precedence. Copy
 `.env/.finance.env.example` to `.env/.finance.env` only for optional non-secret runtime diagnostic
 and observability overrides. It cannot select a stage, source/attachment revision, image,
 provider/model mode, database/Qdrant output, Platform or migration document, path, digest, project,
@@ -323,7 +326,7 @@ provider diagnostic. Development operators can add redacted command/root/timing 
 printing environments or Terraform stdout:
 
 ```bash
-FA_DEBUG=1 make app-platform-layer-deploy \
+make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
@@ -354,9 +357,10 @@ script and guarantees deletion/disablement plus provider readback. Immutable pri
 operation/result records make the task resumable and idempotent. Migration refuses missing or
 mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
 records, and reuses a successful exact provider readback without launching a second job.
-Set the global `FA_DEBUG=1` control for bounded phase, provider-exit, allow-listed error-code,
-response-shape, and retry diagnostics across Terraform, database-privilege, and migration operator
-flows; raw provider output, SQL, identities, environment values, and secrets remain omitted.
+Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
+error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
+migration operator flows; raw provider output, SQL, identities, environment values, and secrets
+remain omitted.
 
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator

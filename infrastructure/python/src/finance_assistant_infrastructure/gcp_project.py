@@ -32,6 +32,7 @@ PROJECT_ENVIRONMENT_KEYS = frozenset(
         "FA_GCP_ORGANIZATION_ID",
     }
 )
+PROJECT_ENVIRONMENT_FILE_KEYS = PROJECT_ENVIRONMENT_KEYS | {"FA_DEBUG"}
 
 PLATFORM_CONNECT_SERVICES = frozenset(
     {
@@ -78,11 +79,11 @@ def load_project_environment(
     """Load one optional allow-listed local environment and apply process overrides.
 
     ``environment_file`` is read as UTF-8 data without shell evaluation; a missing file is treated
-    as empty. Only ``PROJECT_ENVIRONMENT_KEYS`` are returned, and a key present in ``environment``
-    replaces the file value even when explicitly empty. Malformed, duplicate, unsupported,
-    improperly quoted, or unreadable input raises ``ProjectConfigurationError`` with the line
-    number when applicable but never the local path. The function performs no provider access or
-    mutation.
+    as empty. The file may also contain the global non-secret ``FA_DEBUG`` Make preference, but only
+    ``PROJECT_ENVIRONMENT_KEYS`` are returned. A project key present in ``environment`` replaces
+    the file value even when explicitly empty. Malformed, duplicate, unsupported, improperly
+    quoted, or unreadable input raises ``ProjectConfigurationError`` with the line number when
+    applicable but never the local path. The function performs no provider access or mutation.
     """
 
     file_values: dict[str, str] = {}
@@ -103,7 +104,7 @@ def load_project_environment(
             raise ProjectConfigurationError(
                 f"project environment file line {line_number} must use KEY=VALUE syntax"
             )
-        if key not in PROJECT_ENVIRONMENT_KEYS:
+        if key not in PROJECT_ENVIRONMENT_FILE_KEYS:
             raise ProjectConfigurationError(
                 f"project environment file line {line_number} contains unsupported key {key}"
             )
@@ -125,7 +126,7 @@ def load_project_environment(
     for key in PROJECT_ENVIRONMENT_KEYS:
         if key in environment:
             file_values[key] = environment[key]
-    return file_values
+    return {key: value for key, value in file_values.items() if key in PROJECT_ENVIRONMENT_KEYS}
 
 
 @dataclass(frozen=True, slots=True)

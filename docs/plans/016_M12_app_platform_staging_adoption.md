@@ -590,8 +590,11 @@ The two workload definitions and deterministic test-deployment/readback gates we
 Commit `46b736a` satisfies the deterministic implementation checkpoint, not the revised live
 Candidate exit:
 
-- `.env/.gcp.env` remains project/bootstrap input while strict ignored `.env/.finance.env` accepts
-  only non-secret diagnostic/observability runtime overrides; source/stage/attachment revisions,
+- `.env/.gcp.env` remains project/bootstrap input and also carries the global non-secret
+  `FA_DEBUG` operator preference, which top-level Make injects only into supported infrastructure
+  operator recipes without shell evaluation or test-environment leakage; strict ignored
+  `.env/.finance.env` accepts only non-secret diagnostic/observability runtime overrides;
+  source/stage/attachment revisions,
   images, identities, data-service outputs, document paths, and digests are derived or generated
   records rather than ambient deployment variables;
 - an operator-approved Deployment Intent freezes the exact clean pushed source, project, staging
@@ -651,9 +654,9 @@ The current continuation extends that checkpoint without claiming a live Candida
 - `finance-deployment-operator-records.v1` now also closes application-validated Platform
   projections, provenance-verified image publications, four-layer plan/apply kinds, and bounded
   Terraform output bindings;
-- `.env/.gcp.env` gains only the non-secret bounded monthly-budget selection needed by the Finance
-  budget resource; generated images, identities, outputs, paths, and digests remain records rather
-  than environment variables;
+- `.env/.gcp.env` gains the non-secret bounded monthly-budget selection needed by the Finance
+  budget resource and the global non-secret `FA_DEBUG` operator preference; generated images,
+  identities, outputs, paths, and digests remain records rather than environment variables;
 - the state bucket, API/registry/delivery identity, application foundation, and attachments use
   separate `bootstrap`, `delivery`, `foundation`, and `attachments` state prefixes so the registry
   exists before any image must be published;
@@ -919,9 +922,11 @@ IAM-authenticated database-capability correction on 2026-12-02:
 | exact `2461cb6` Candidate privilege attempt | Cloud SQL completed `CREATE_USER`; ten bounded user-list reads returned HTTP success over roughly 14 seconds but none satisfied the role projection gate, so no grant SQL ran; mandatory `DELETE_USER` and Data API disablement completed |
 | post-failure provider readback | passed; the exact temporary operator user was absent, `dataApiAccess` was `DISALLOW_DATA_API`, and both create/delete operations were `DONE` without provider error |
 | focused red/green capability regression | the old list-projection seam failed to establish usable database authority; eight focused tests now require the operator to run a read-only IAM-authenticated Data API statement and accept only the exact `current_user` with effective `cloudsqlsuperuser` membership, including bounded transient retries and refusal of false membership |
-| secret-safe development diagnostics | `--debug` and global `FA_DEBUG=1` emit phase, provider exit/size/shape, allow-listed error code, attempt, and exception-type metadata while tests prove that the account identity, raw provider error, credential-like value, and SQL statement are absent; the same shared interface now covers the immediately following migration flow and is the required seam for incrementally touched operator modules |
+| secret-safe development diagnostics | `--debug` and global `FA_DEBUG=1` emit phase, provider exit/size/shape, allow-listed error code, attempt, and exception-type metadata while tests prove that the account identity, raw provider error, credential-like value, and SQL statement are absent; `.env/.gcp.env` may persist that one non-secret preference, top-level Make injects it only into supported infrastructure operator recipes without evaluating the file as shell, an explicit process value wins, and verification/application test environments remain isolated; the same shared interface now covers the immediately following migration flow and is the required seam for incrementally touched operator modules |
+| local-configuration isolation regression | reproduced the attachment-variable failure when resolved project values caused an implicit reread of repository-local `.env/.gcp.env`; the regression now proves nested attachment derivation consumes only its already validated project mapping, while the strict file parser accepts but does not return `FA_DEBUG` as project configuration |
 | `make infrastructure-python-check` | passed; formatting, lint, strict type checking, and 144 tests passed |
 | `make app-platform-infrastructure-check` | passed; 144 infrastructure-package tests, all six M12 Terraform roots, both plan-policy checks, and 85 scoped backend tests passed |
+| `make verify` | passed on the exact corrected tree; backend formatting/lint/typing and 566 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus production build passed, and infrastructure formatting/lint/typing plus 144 tests passed |
 
 Google's [Data API contract](https://docs.cloud.google.com/sql/docs/postgres/admin-api/rest/v1beta4/instances/executeSql)
 supports caller-bound automatic IAM authentication, and the

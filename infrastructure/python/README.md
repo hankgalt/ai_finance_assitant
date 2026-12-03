@@ -26,7 +26,10 @@ and cannot be accessed directly. App Platform remains responsible for Shared VPC
 host/subnet grants; this package never performs those platform mutations.
 
 `.env/.gcp.env` remains the only local source for the operator-selected GCP project, bootstrap
-scope, billing account, and bounded monthly-budget selection. `.env/.finance.env` now accepts only
+scope, billing account, bounded monthly-budget selection, and the global non-secret `FA_DEBUG`
+operator preference. The top-level Makefile safely injects only that diagnostic preference into
+infrastructure operator targets; it is not exported into verification or application test
+processes, and an explicit process value overrides the file. `.env/.finance.env` now accepts only
 allow-listed non-secret diagnostic/observability
 overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
@@ -118,11 +121,14 @@ the saved plan twice.
 
 Terraform failures always include the operation, exit code, and a bounded redacted provider
 diagnostic. `FA_DEBUG` is the single global debug control for Finance infrastructure operator
-flows. For development troubleshooting, set it to `1` or pass `--debug` to the selected Python CLI
-to add redacted command, working-root, duration, output-size, and provider-error context:
+flows. For persistent development troubleshooting, set `FA_DEBUG=1` in `.env/.gcp.env`; the
+top-level Makefile injects it only into supported infrastructure operator recipes without shell
+evaluation. It does not alter backend, frontend, or infrastructure test environments. An
+explicitly exported value overrides the file, and direct Python CLIs accept `--debug`. Debug mode
+adds redacted command, working-root, duration, output-size, and provider-error context:
 
 ```bash
-FA_DEBUG=1 make app-platform-layer-deploy \
+make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
@@ -172,8 +178,8 @@ provider readback.
 A partial operation resumes by first removing only its transaction-bound temporary posture; an
 exact completed operation returns `unchanged` only after cleanup is re-read.
 
-Every run prints bounded phase messages. During development, use
-`FA_DEBUG=1 make app-platform-database-privileges DEPLOYMENT_ID=<id>` to add
+Every run prints bounded phase messages. During development, set `FA_DEBUG=1` in `.env/.gcp.env`
+and use `make app-platform-database-privileges DEPLOYMENT_ID=<id>` to add
 provider-operation labels, exit codes, allow-listed provider error codes, response sizes/shapes,
 and bounded verification-attempt results. Debug output never prints provider stdout/stderr, SQL
 text, environment values, account identities, or secret payloads. The equivalent direct CLI flag

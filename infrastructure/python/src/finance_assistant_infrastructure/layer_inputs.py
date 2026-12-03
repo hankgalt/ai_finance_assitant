@@ -11,7 +11,7 @@ from typing import Any, Literal, cast
 
 from finance_assistant_infrastructure.attachments import (
     build_attachment_variables,
-    load_attachment_configuration,
+    load_attachment_configuration_from_project_environment,
 )
 from finance_assistant_infrastructure.gcp_project import (
     BILLING_ACCOUNT_PATTERN,
@@ -115,8 +115,8 @@ def build_layer_variables(
 
     intent = store.load_intent(deployment_directory)
     if layer == "attachments":
-        configuration = load_attachment_configuration(
-            environment=project_environment,
+        configuration = load_attachment_configuration_from_project_environment(
+            project_environment=project_environment,
             records_root=store.root,
             deployment_directory=deployment_directory,
         )
