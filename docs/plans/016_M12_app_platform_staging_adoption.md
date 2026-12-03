@@ -7,11 +7,14 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits through `20c439e` on
+revision `6aa98b2`. Slice 4 is current. Commits through `f4c0a46` on
 `feat/platform-application-attachments` are pushed implementation checkpoints. A private Candidate
 transaction now has successful bootstrap, delivery, foundation, exact-image, and knowledge-release
 evidence. Its first schema-migration execution failed before attachments and exposed the missing
-base PostgreSQL privilege initialization. Slice 4 has not exited: no Cloud Run attachment, App
+base PostgreSQL privilege initialization. The successor `f4c0a46` transaction reached that new
+step, but its single immediate role readback rejected the newly created temporary IAM database
+user; cleanup removed the user and disabled the Data API before any SQL execution. Slice 4 has not
+exited: no Cloud Run attachment, App
 Platform registration, active route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
 non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
@@ -892,6 +895,21 @@ migration job, deploy attachments, or contact App Platform. The optional Postgre
 test remained skipped because `AIFA_TEST_POSTGRES_DSN` was not configured; the deterministic SQL
 contract and provider-response paths passed locally, but the new live privilege transaction and
 subsequent exact migration retry remain the next operator actions.
+
+Temporary-owner role-readback remediation verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| exact `f4c0a46` Candidate privilege attempt | Cloud SQL recorded successful `CREATE_USER` and mandatory `DELETE_USER` operations; the operator's single immediate role readback refused the transaction before SQL execution, and final provider readback confirmed the temporary user absent and the Data API disabled |
+| minimized role-visibility reproduction | failed with the exact `temporary database owner creation was not verified` symptom when the first valid IAM-user projection omitted role membership; the settled control with exactly `databaseRoles=["cloudsqlsuperuser"]` passed |
+| focused red/green regression | failed before implementation because no bounded role-readback interface existed; passed after the operator retained the exact role requirement while polling at most ten times with one-second intervals |
+| `make infrastructure-python-check` | passed after correcting one test-fixture type annotation found by the first run; formatting, lint, strict type checking, and 137 tests passed |
+| `make app-platform-infrastructure-check` | passed; 137 infrastructure-package tests, all six M12 Terraform roots, both plan-policy checks, and 85 scoped backend tests passed |
+
+No live privilege retry, SQL execution, migration, attachment deployment, or App Platform mutation
+occurred during this remediation. Because the correction changes Finance source, the `f4c0a46`
+transaction and its cleaned-up partial operation remain immutable; a new exact pushed Candidate
+revision must create a successor transaction before the privilege workflow is retried.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

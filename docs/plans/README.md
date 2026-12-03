@@ -19,15 +19,18 @@ Status snapshot: 2026-12-02
   Candidate transaction has applied bootstrap, delivery, and foundation and completed exact-image
   and knowledge qualification. Its first migration execution failed before attachments; review
   then found that M12 had no step to initialize the required base PostgreSQL grants, the
-  high-confidence repository-side cause. No target, registration, active route, owner
-  bootstrap, or Candidate evidence exists yet.
+  high-confidence repository-side cause. A successor `f4c0a46` transaction reached the new
+  privilege step, but its single immediate role readback rejected the just-created temporary IAM
+  database user before SQL execution. Mandatory cleanup removed that user and disabled the Data
+  API. No target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit, push, and pass the protected checks for the database-privilege
-  remediation, then create a successor immutable Candidate transaction for that exact revision;
-  the failed `20c439e` transaction remains historical and cannot be rebound. Reconcile its
+- **Immediate next step:** Commit, push, and pass the protected checks for the bounded temporary-
+  role readback remediation, then create a successor immutable Candidate transaction for that
+  exact revision; the failed `20c439e` migration and `f4c0a46` privilege operation remain
+  historical and cannot be rebound. Reconcile its
   foundation stages, repeat fresh knowledge qualification, run
   `make app-platform-database-privileges DEPLOYMENT_ID=<successor-id>`, verify base-grant and
   temporary-capability cleanup evidence, and then run `app-platform-migrate`. Continue only after

@@ -10,6 +10,7 @@ from finance_assistant_infrastructure.database_privileges_operator import (
     database_context,
     temporary_owner_present,
     validate_role_policy_readback,
+    wait_for_temporary_owner,
 )
 
 
@@ -62,6 +63,57 @@ def test_temporary_owner_and_data_api_readback_are_exact() -> None:
     assert temporary_owner_present(users, "finance-operator@example.com")
     users[0]["databaseRoles"] = []
     assert not temporary_owner_present(users, "finance-operator@example.com")
+
+
+def test_temporary_owner_readback_retries_until_database_role_is_visible() -> None:
+    account = "finance-operator@example.com"
+    readbacks: list[list[dict[str, object]]] = [
+        [{"name": account, "type": "CLOUD_IAM_USER"}],
+        [
+            {
+                "name": account,
+                "type": "CLOUD_IAM_USER",
+                "databaseRoles": ["cloudsqlsuperuser"],
+            }
+        ],
+    ]
+    delays: list[float] = []
+
+    assert wait_for_temporary_owner(
+        lambda: readbacks.pop(0),
+        account,
+        attempts=2,
+        delay_seconds=0.25,
+        sleep=delays.append,
+    )
+    assert delays == [0.25]
+
+
+def test_temporary_owner_readback_stays_bounded_and_exact() -> None:
+    account = "finance-operator@example.com"
+    calls = 0
+    delays: list[float] = []
+
+    def read_users() -> list[dict[str, object]]:
+        nonlocal calls
+        calls += 1
+        return [
+            {
+                "name": account,
+                "type": "CLOUD_IAM_USER",
+                "databaseRoles": [],
+            }
+        ]
+
+    assert not wait_for_temporary_owner(
+        read_users,
+        account,
+        attempts=3,
+        delay_seconds=0.25,
+        sleep=delays.append,
+    )
+    assert calls == 3
+    assert delays == [0.25, 0.25]
 
 
 def test_role_policy_readback_requires_all_least_privilege_assertions() -> None:

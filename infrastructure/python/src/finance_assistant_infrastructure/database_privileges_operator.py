@@ -6,7 +6,8 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +33,8 @@ from finance_assistant_infrastructure.operator_records import (
 )
 
 VERIFICATION_MARKER = "finance_database_role_policy_verified"
+TEMPORARY_OWNER_READBACK_ATTEMPTS = 10
+TEMPORARY_OWNER_READBACK_DELAY_SECONDS = 1.0
 
 
 class DatabasePrivilegeOperatorError(RuntimeError):
@@ -106,6 +109,26 @@ def temporary_owner_present(users: Sequence[Any], account: str) -> bool:
             continue
         roles = item.get("databaseRoles", item.get("database_roles", []))
         return isinstance(roles, list) and roles == ["cloudsqlsuperuser"]
+    return False
+
+
+def wait_for_temporary_owner(
+    read_users: Callable[[], Sequence[Any]],
+    account: str,
+    *,
+    attempts: int = TEMPORARY_OWNER_READBACK_ATTEMPTS,
+    delay_seconds: float = TEMPORARY_OWNER_READBACK_DELAY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Poll bounded provider readback until the exact temporary role is visible."""
+
+    if attempts < 1 or delay_seconds < 0:
+        raise ValueError("temporary owner readback bounds are invalid")
+    for attempt in range(attempts):
+        if temporary_owner_present(read_users(), account):
+            return True
+        if attempt + 1 < attempts:
+            sleep(delay_seconds)
     return False
 
 
@@ -493,8 +516,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     ],
                     "temporary database owner creation",
                 )
-                if not temporary_owner_present(
-                    _users(gcloud, project=intent.project_id, instance=context.instance_name),
+                if not wait_for_temporary_owner(
+                    lambda: _users(
+                        gcloud,
+                        project=intent.project_id,
+                        instance=context.instance_name,
+                    ),
                     active_account,
                 ):
                     raise DatabasePrivilegeOperatorError(
