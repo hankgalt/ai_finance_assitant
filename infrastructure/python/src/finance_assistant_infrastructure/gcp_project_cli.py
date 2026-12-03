@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
@@ -20,6 +21,11 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectLifecycleResult,
     ProjectOperationError,
     load_project_environment,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
 )
 
 DEFAULT_PROJECT_ENVIRONMENT_FILE = Path(__file__).resolve().parents[4] / ".env" / ".gcp.env"
@@ -190,9 +196,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     resolved-scope approval before mutation, then delegates all gcloud access to
     ``GcpProjectLifecycle``. Success prints redacted JSON and returns zero; initial bootstrap also
     prints the assigned-number export instruction. Configuration, denial, provider, or readback
-    failure prints one bounded refusal to stderr and returns two. The command never changes the
-    active gcloud project or creates Terraform state, workloads, networking, routes, registration,
-    or Platform-owned resources.
+    failure prints one bounded refusal to stderr and returns two. An unexpected boundary error is
+    recorded once, presented by diagnostic ID, and returns one. Normal mode never reflects raw
+    provider output; explicit development debug may print the original failed gcloud channel. The
+    command never changes the active gcloud project or creates Terraform state, workloads,
+    networking, routes, registration, or Platform-owned resources.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -206,9 +214,24 @@ def main(arguments: Sequence[str] | None = None) -> int:
         default=DEFAULT_PROJECT_ENVIRONMENT_FILE,
         help="local allow-listed project environment file (default: .env/.gcp.env)",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit unsanitized development diagnostics, including failed provider output",
+    )
     selected = parser.parse_args(arguments)
     try:
-        project_environment = load_project_environment(os.environ, selected.environment_file)
+        debug = debug_enabled(selected.debug, os.environ)
+    except OperatorDiagnosticsError as error:
+        print(f"Finance project operation refused: {error}", file=sys.stderr)
+        return 2
+    entry_diagnostics = OperatorDiagnostics("gcp-project", debug=debug)
+    try:
+        project_environment = load_project_environment(
+            os.environ,
+            selected.environment_file,
+            diagnostics=OperatorDiagnostics("project-environment", debug=debug),
+        )
         configuration = ProjectConfiguration.from_environment(
             project_environment,
             require_number=selected.operation in {"check", "enable-platform-connect"},
@@ -220,7 +243,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
             "enable-platform-connect",
         } and not (_confirm_provider_readback(configuration)):
             raise ProjectOperationError("gcloud readiness inspection was not approved")
-        lifecycle = GcpProjectLifecycle(GcloudCommandRunner())
+        lifecycle = GcpProjectLifecycle(
+            GcloudCommandRunner(
+                diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug),
+            )
+        )
         if selected.operation == "bootstrap-check":
             readiness = lifecycle.bootstrap_check(configuration)
             print(json.dumps(_readiness_document(readiness), indent=2, sort_keys=True))
@@ -234,9 +261,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
         else:
             result = lifecycle.check(configuration)
-    except (ProjectConfigurationError, ProjectOperationError) as error:
+    except (OperatorDiagnosticsError, ProjectConfigurationError, ProjectOperationError) as error:
         print(f"Finance project operation refused: {error}", file=sys.stderr)
         return 2
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance project operation failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        unexpected = entry_diagnostics.unexpected("entry-point", error)
+        print(f"Finance project operation failed: {unexpected}", file=sys.stderr)
+        return 1
 
     print(json.dumps(_lifecycle_document(result), indent=2, sort_keys=True))
     if selected.operation == "bootstrap" and configuration.project_number is None:

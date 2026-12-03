@@ -62,6 +62,47 @@ def test_provider_diagnostics_emit_only_bounded_safe_metadata() -> None:
     assert "do-not-log" not in value
 
 
+def test_provider_failure_reveals_original_error_only_in_development_debug() -> None:
+    """Keep provider text private normally and expose the failing channel only in debug."""
+
+    normal_output = io.StringIO()
+    OperatorDiagnostics("gcloud-cli", output=normal_output).provider_failure(
+        "execute command",
+        returncode=1,
+        stdout="",
+        stderr="FAILED_PRECONDITION: billing project is not ready",
+    )
+    assert normal_output.getvalue() == ""
+
+    debug_output = io.StringIO()
+    OperatorDiagnostics("gcloud-cli", debug=True, output=debug_output).provider_failure(
+        "execute command",
+        returncode=1,
+        stdout="",
+        stderr="FAILED_PRECONDITION: billing project is not ready",
+    )
+    value = debug_output.getvalue()
+    assert "operation=execute-command exit=1" in value
+    assert "provider_codes=FAILED_PRECONDITION" in value
+    assert "provider_stderr_begin" in value
+    assert "FAILED_PRECONDITION: billing project is not ready" in value
+    assert "provider_stderr_end" in value
+
+
+def test_provider_failure_emits_nothing_for_success_even_in_debug() -> None:
+    """Never reflect successful provider output through the failure-only debug interface."""
+
+    output = io.StringIO()
+    OperatorDiagnostics("gcloud-cli", debug=True, output=output).provider_failure(
+        "execute command",
+        returncode=0,
+        stdout="private success payload",
+        stderr="",
+    )
+
+    assert output.getvalue() == ""
+
+
 def test_response_attempt_and_failure_diagnostics_omit_values_and_messages() -> None:
     output = io.StringIO()
     diagnostics = OperatorDiagnostics("database-privileges", debug=True, output=output)

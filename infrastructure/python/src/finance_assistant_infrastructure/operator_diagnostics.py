@@ -122,6 +122,42 @@ class OperatorDiagnostics:
             f"provider_codes={provider_codes}"
         )
 
+    def provider_failure(
+        self,
+        operation: str,
+        *,
+        returncode: int,
+        stdout: str,
+        stderr: str,
+    ) -> None:
+        """Print one failed provider response verbatim only in development debug mode.
+
+        The bounded provider-result frame remains the normal diagnostic interface. A nonzero
+        result may additionally expose its original stderr (or stdout when stderr is empty) after
+        an operator explicitly enables unsanitized development debug output. Successful output is
+        never reflected through this failure-only method.
+        """
+
+        if not self.debug or returncode == 0:
+            return
+        self.provider_result(
+            operation,
+            returncode=returncode,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        label = self._label(operation, "operation")
+        channel = "stderr" if stderr else "stdout"
+        payload = stderr if stderr else stdout
+        self._write(
+            f"[{self.component}-debug] operation={label} unsanitized=true provider_{channel}_begin"
+        )
+        stream = self.output if self.output is not None else sys.stderr
+        stream.write(payload)
+        if not payload.endswith("\n"):
+            stream.write("\n")
+        self._write(f"[{self.component}-debug] operation={label} provider_{channel}_end")
+
     def response_shape(self, operation: str, document: Any) -> None:
         """Report collection shape without reporting keys or values."""
 

@@ -1058,6 +1058,36 @@ No provider mutation, operator transaction, image dispatch, Terraform apply, SQL
 migration, attachment deployment, registration, or App Platform mutation occurred during this
 maintenance change.
 
+Attachment-resolution digest and provider-debug correction on 2026-12-03:
+
+- attachment resolution continues to model-validate the immutable migration readback, but now
+  binds the digest of the exact persisted JSON mapping. It no longer hashes Pydantic's normalized
+  serialization, which had changed a fractional UTC `+00:00` timestamp to `Z` and caused a false
+  `migration readback` disagreement at the final immutable-record write;
+- the shared gcloud subprocess adapter now reports the original nonzero stderr—or stdout only when
+  stderr is empty—between explicitly unsanitized markers when development `FA_DEBUG=1` is enabled.
+  Normal mode remains bounded, successful provider output is never reflected, and callers retain
+  their existing expected domain refusal;
+- the GCP project bootstrap/readback and attachment-resolution entry points now adopt the canonical
+  unexpected-error presentation path and pass the same debug posture into project-file and gcloud
+  boundaries. Top-level Make propagates `.env/.gcp.env` `FA_DEBUG` to these direct and nested
+  project/attachment targets; and
+- the existing private dirty transaction was inspected read-only after the correction. Its newly
+  derived migration digest matched the exact persisted migration document; no attachment-resolution
+  record or other operator artifact was written or replaced.
+
+| Check | Actual result |
+|---|---|
+| focused resolution, project, and diagnostic regression suite | passed; 64 tests proved persisted-document digest binding, safe normal provider failures, unsanitized failed-provider debug output, successful-output suppression, CLI debug propagation, single-record unexpected-error presentation, and unchanged resolution/domain refusals |
+| infrastructure package quality gate | passed; formatting, lint, strict type checking, and all 183 infrastructure-package tests passed |
+| `make app-platform-infrastructure-check` | the sandboxed first attempt passed the Python gate and then could not resolve `registry.terraform.io`; the network-enabled rerun passed 183 infrastructure-package tests, validated all six M12 Terraform roots, retained both plan-policy assertion sets, and passed 86 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/typing and 567 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 183 tests passed; Vite retained its non-failing third-party directive warning |
+
+No provider mutation, operator-record write, image dispatch, Terraform apply, SQL operation,
+migration, attachment deployment, registration, or App Platform mutation occurred during this
+correction. The failed transaction remains immutable. A fresh dirty snapshot or committed
+successor Deployment Intent must bind this correction before attachment resolution is retried.
+
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
 and detachment, but its public operator Make/CLI command registry does not expose a

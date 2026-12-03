@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -501,6 +502,39 @@ def test_gcloud_runner_records_and_chains_every_process_exception(
     assert "operation=execute-command" in value
     assert "token" not in value
     assert "do-not-log" not in value
+
+
+def test_gcloud_runner_prints_nonzero_provider_error_only_in_debug(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Expose the original gcloud failure at its subprocess boundary only in debug mode."""
+
+    def failed_process(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(
+            args=["gcloud"],
+            returncode=1,
+            stdout="",
+            stderr="FAILED_PRECONDITION: billing account requires attention",
+        )
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        failed_process,
+    )
+    normal_output = io.StringIO()
+    normal = GcloudCommandRunner(
+        diagnostics=OperatorDiagnostics("gcloud-cli", output=normal_output)
+    ).run(["billing", "projects", "describe", PROJECT_ID])
+    assert normal.returncode == 1
+    assert normal_output.getvalue() == ""
+
+    debug_output = io.StringIO()
+    debug = GcloudCommandRunner(
+        diagnostics=OperatorDiagnostics("gcloud-cli", debug=True, output=debug_output)
+    ).run(["billing", "projects", "describe", PROJECT_ID])
+    assert debug.returncode == 1
+    assert "FAILED_PRECONDITION: billing account requires attention" in debug_output.getvalue()
 
 
 def test_unmigrated_gcloud_runner_reraises_unforeseen_exception_unchanged(
@@ -1110,6 +1144,31 @@ def test_cli_configuration_failure_does_not_disclose_environment_file_path(
     assert str(environment_file) not in stderr
 
 
+def test_cli_presents_recorded_project_environment_error_once(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Present the project-file boundary error safely without duplicate entry-point logging."""
+
+    _set_project_environment(monkeypatch)
+
+    def fail_read(*args: object, **kwargs: object) -> str:
+        del args, kwargs
+        raise RuntimeError("private environment failure")
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+
+    exit_code = gcp_project_cli.main(["check", "--environment-file", str(tmp_path / "project.env")])
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert stderr.count("event=unexpected-error") == 1
+    assert "[project-environment] severity=error" in stderr
+    assert "diagnostic_id=" in stderr
+    assert "private environment failure" not in stderr
+
+
 def test_cli_readiness_json_excludes_billing_details(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1126,7 +1185,7 @@ def test_cli_readiness_json_excludes_billing_details(
         ambiguous_missing_project=True,
     )
     monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
-    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda **_kwargs: runner)
 
     exit_code = gcp_project_cli.main(
         ["bootstrap-check", "--environment-file", str(tmp_path / "missing.env")]
@@ -1153,7 +1212,11 @@ def test_cli_project_check_json_excludes_billing_details(
     """Emit project posture with only a constant billing-validation marker."""
 
     _set_project_environment(monkeypatch)
-    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", FakeGcloudRunner)
+    monkeypatch.setattr(
+        gcp_project_cli,
+        "GcloudCommandRunner",
+        lambda **_kwargs: FakeGcloudRunner(),
+    )
 
     exit_code = gcp_project_cli.main(["check", "--environment-file", str(tmp_path / "missing.env")])
 
@@ -1165,6 +1228,34 @@ def test_cli_project_check_json_excludes_billing_details(
     assert document["billing_account_validated"] is True
     assert "billing_account" not in document
     assert "billing_enabled" not in document
+
+
+def test_cli_project_check_passes_global_debug_to_gcloud_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Adopt the shared debug posture at the project-readback provider boundary."""
+
+    _set_project_environment(monkeypatch)
+    monkeypatch.setenv("FA_DEBUG", "1")
+    observed: list[OperatorDiagnostics] = []
+
+    def runner_factory(**kwargs: object) -> FakeGcloudRunner:
+        diagnostics = kwargs.get("diagnostics")
+        assert isinstance(diagnostics, OperatorDiagnostics)
+        observed.append(diagnostics)
+        return FakeGcloudRunner()
+
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", runner_factory)
+
+    exit_code = gcp_project_cli.main(["check", "--environment-file", str(tmp_path / "missing.env")])
+
+    assert exit_code == 0
+    assert len(observed) == 1
+    assert observed[0].component == "gcloud-cli"
+    assert observed[0].debug is True
+    assert "billing_account_validated" in capsys.readouterr().out
 
 
 def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(
@@ -1192,7 +1283,7 @@ def test_cli_bootstrap_uses_separate_readback_and_mutation_prompts(
         return next(answers)
 
     monkeypatch.setattr("builtins.input", answer)
-    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda **_kwargs: runner)
 
     exit_code = gcp_project_cli.main(
         ["bootstrap", "--environment-file", str(tmp_path / "missing.env")]
@@ -1233,7 +1324,7 @@ def test_cli_enable_platform_connect_displays_and_repairs_missing_assets(
         return next(answers)
 
     monkeypatch.setattr("builtins.input", answer)
-    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda **_kwargs: runner)
 
     exit_code = gcp_project_cli.main(
         ["enable-platform-connect", "--environment-file", str(tmp_path / "missing.env")]
@@ -1272,7 +1363,7 @@ def test_cli_reports_actionable_project_id_collision(
     )
     answers = iter(("yes", "yes"))
     monkeypatch.setattr("builtins.input", lambda _prompt: next(answers))
-    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda: runner)
+    monkeypatch.setattr(gcp_project_cli, "GcloudCommandRunner", lambda **_kwargs: runner)
 
     exit_code = gcp_project_cli.main(
         ["bootstrap", "--environment-file", str(tmp_path / "missing.env")]
@@ -1344,6 +1435,11 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
         "$(FA_DEBUG_OPERATOR_TARGETS):", maxsplit=1
     )[0]
     for target in (
+        "gcp-project-bootstrap-check",
+        "gcp-project-bootstrap",
+        "gcp-project-check",
+        "platform-connect-check",
+        "enable-platform-connect",
         "app-platform-candidate-preflight",
         "app-platform-layer-plan",
         "app-platform-layer-apply",
@@ -1351,6 +1447,7 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
         "app-platform-layer-deploy",
         "app-platform-database-privileges",
         "app-platform-migrate",
+        "app-platform-attachment-resolution",
         "app-platform-candidate",
     ):
         assert target in debug_targets

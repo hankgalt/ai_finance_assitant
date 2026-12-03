@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     ProjectOperationError,
@@ -19,6 +21,11 @@ from finance_assistant_infrastructure.gcp_project import (
 from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
     document_digest,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -208,7 +215,7 @@ def build_resolution(
         runtime_profile_digest=document_digest(profile),
         integration_input_digest=platform_record.infrastructure_input_digest,
         knowledge_release_evidence_digest=document_digest(knowledge),
-        migration_readback_digest=document_digest(migration),
+        migration_readback_digest=document_digest(migration_document),
         backend_image=images.backend_image,
         frontend_image=images.frontend_image,
         cloud_sql_proxy_image=images.cloud_sql_proxy_image,
@@ -246,21 +253,36 @@ def main(arguments: Sequence[str] | None = None) -> int:
     derives the positive runtime-key version from the transaction-bound knowledge operation record,
     asks gcloud only whether that exact Secret Manager version is enabled, derives the closed
     resolution, and writes it once. Invalid input, missing or disabled provider state,
-    inconsistent records, or persistence failure prints a generic refusal and returns two; success
-    prints only deployment and operation status and returns zero. It never reads or prints a secret
-    payload, applies Terraform, or changes cloud or App Platform state.
+    inconsistent records, or persistence failure prints a generic refusal and returns two; an
+    unexpected boundary error is recorded once and returns one; success prints only deployment and
+    operation status and returns zero. Normal mode never reflects raw provider output, while
+    explicit development debug may print the original failed gcloud channel. It never reads or
+    prints a secret payload, applies Terraform, or changes cloud or App Platform state.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit unsanitized development diagnostics, including failed provider output",
+    )
     selected = parser.parse_args(arguments)
+    try:
+        debug = debug_enabled(selected.debug, os.environ)
+    except OperatorDiagnosticsError as error:
+        print(f"Finance attachment resolution refused: {error}", file=sys.stderr)
+        return 2
+    entry_diagnostics = OperatorDiagnostics("attachment-resolution", debug=debug)
     try:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
         resolution = build_resolution(store=store, directory=directory)
-        result = GcloudCommandRunner().run(
+        result = GcloudCommandRunner(
+            diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug)
+        ).run(
             [
                 "secrets",
                 "versions",
@@ -274,9 +296,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if result.returncode != 0 or result.stdout.strip() != "ENABLED":
             raise ResolutionError("Qdrant runtime secret version is not enabled")
         store.write_attachment_resolution(directory, resolution)
-    except (OperatorRecordError, ProjectOperationError, ResolutionError, ValueError) as error:
+    except (
+        OperatorDiagnosticsError,
+        OperatorRecordError,
+        ProjectOperationError,
+        ResolutionError,
+        ValueError,
+    ) as error:
         print(f"Finance attachment resolution refused: {error}", file=sys.stderr)
         return 2
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance attachment resolution failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        unexpected = entry_diagnostics.unexpected("entry-point", error)
+        print(f"Finance attachment resolution failed: {unexpected}", file=sys.stderr)
+        return 1
     print(
         json.dumps(
             _success_document(resolution),

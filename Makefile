@@ -10,9 +10,12 @@ DEPLOYMENT_ID ?=
 # An explicitly exported FA_DEBUG value takes precedence. The value is never evaluated as shell.
 FA_DEBUG_FILE_VALUE := $(strip $(shell awk -F= '/^[[:space:]]*FA_DEBUG[[:space:]]*=/{value=$$0; sub(/^[^=]*=/, "", value); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value); print value}' .env/.gcp.env 2>/dev/null))
 FA_DEBUG ?= $(FA_DEBUG_FILE_VALUE)
-FA_DEBUG_OPERATOR_TARGETS := app-platform-layer-plan app-platform-layer-apply \
+FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
+	gcp-project-check platform-connect-check enable-platform-connect \
+	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
-	app-platform-migrate app-platform-candidate-preflight app-platform-candidate
+	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-candidate-preflight app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
 .PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \

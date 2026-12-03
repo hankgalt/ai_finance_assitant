@@ -226,7 +226,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--debug",
         action="store_true",
-        help="emit sanitized diagnostic frames without exception messages or provider output",
+        help="emit unsanitized development diagnostics, including failed provider output",
     )
     selected = parser.parse_args(arguments)
     try:

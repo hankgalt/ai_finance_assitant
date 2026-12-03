@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+from finance_assistant_infrastructure import resolution_cli
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
     IMAGE_PUBLICATION_RELATIVE_PATH,
@@ -126,7 +129,7 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
         "execution_name": "aifa-staging-migrate-abc12",
         "schema_version": 6,
         "status": "succeeded",
-        "observed_at": "2026-12-01T21:02:00Z",
+        "observed_at": datetime(2026, 12, 1, 21, 2, 0, 123456, tzinfo=UTC).isoformat(),
     }
     _write(directory / MIGRATION_READBACK_RELATIVE_PATH, migration)
     _write(
@@ -220,3 +223,52 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
     )
     with pytest.raises(ResolutionError, match="operation source"):
         build_resolution(store=store, directory=directory)
+
+
+def test_resolution_cli_debug_reveals_original_failed_provider_error(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Wire global debug through the resolution entry point to the gcloud boundary."""
+
+    class FakeStore:
+        """Supply only the transaction methods reached before provider refusal."""
+
+        def find_deployment(self, deployment_id: str) -> Path:
+            assert deployment_id == "deployment-1"
+            return tmp_path
+
+        def load_intent(self, directory: Path) -> SimpleNamespace:
+            assert directory == tmp_path
+            return SimpleNamespace(project_id="finance-app-staging")
+
+    def failed_process(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del args, kwargs
+        return subprocess.CompletedProcess(
+            args=["gcloud"],
+            returncode=1,
+            stdout="",
+            stderr="PERMISSION_DENIED: secret version readback was refused",
+        )
+
+    monkeypatch.setenv("FA_DEBUG", "1")
+    monkeypatch.setattr(resolution_cli, "OperatorRecordStore", lambda _root: FakeStore())
+    monkeypatch.setattr(
+        resolution_cli,
+        "build_resolution",
+        lambda **_kwargs: SimpleNamespace(qdrant_secret_version="3"),
+    )
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        failed_process,
+    )
+
+    exit_code = resolution_cli.main(
+        ["--deployment-id", "deployment-1", "--records-root", str(tmp_path)]
+    )
+
+    assert exit_code == 2
+    stderr = capsys.readouterr().err
+    assert "PERMISSION_DENIED: secret version readback was refused" in stderr
+    assert "Qdrant runtime secret version is not enabled" in stderr

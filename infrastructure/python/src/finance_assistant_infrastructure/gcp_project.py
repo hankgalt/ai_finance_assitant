@@ -276,12 +276,13 @@ class GcloudCommandRunner:
         """Execute one non-interactive gcloud command and capture its complete result.
 
         The supplied argument vector is invoked without a shell, with ``--quiet`` appended and a
-        120-second deadline. Stdout, stderr, and the return code are returned without printing.
-        When diagnostics are supplied, missing executables and timeouts are recorded once and
-        raised as the canonical unexpected infrastructure error. Callers not yet migrated retain
-        the prior bounded ``ProjectOperationError`` until their entry point adopts the standard.
-        The adapter does not set or change the active gcloud project; mutation authority is
-        constrained by callers.
+        120-second deadline. Stdout, stderr, and the return code are returned without printing in
+        normal mode. When development debug diagnostics are supplied, a nonzero result also prints
+        its original failing provider channel. Missing executables, timeouts, and other subprocess
+        exceptions are recorded once and raised as the canonical unexpected infrastructure error.
+        Callers not yet migrated retain the prior bounded ``ProjectOperationError`` until their
+        entry point adopts the standard. The adapter does not set or change the active gcloud
+        project; mutation authority is constrained by callers.
         """
 
         try:
@@ -300,7 +301,15 @@ class GcloudCommandRunner:
             if self._diagnostics is None:
                 raise
             raise self._diagnostics.unexpected("execute-command", error) from error
-        return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+        result = CommandResult(completed.returncode, completed.stdout, completed.stderr)
+        if self._diagnostics is not None and result.returncode != 0:
+            self._diagnostics.provider_failure(
+                "execute-command",
+                returncode=result.returncode,
+                stdout=result.stdout,
+                stderr=result.stderr,
+            )
+        return result
 
 
 @dataclass(frozen=True, slots=True)
