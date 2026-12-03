@@ -24,6 +24,7 @@ from finance_assistant_infrastructure.layer_inputs import (
     build_layer_variables,
     ensure_layer_variables,
 )
+from finance_assistant_infrastructure.operator_diagnostics import debug_enabled
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
@@ -43,7 +44,6 @@ from finance_assistant_infrastructure.terraform_operator import (
     load_output_record_if_present,
     load_validated_plan_if_present,
     record_layer_output,
-    terraform_debug_enabled,
 )
 from finance_assistant_infrastructure.terraform_operator import (
     CommandRunner as TerraformCommandRunner,
@@ -391,9 +391,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 project_environment=project_environment,
                 approve_plan=approve_plan,
                 approve_apply=approve_apply,
-                runner=SubprocessCommandRunner(
-                    debug=terraform_debug_enabled(selected.debug, os.environ)
-                ),
+                runner=SubprocessCommandRunner(debug=debug_enabled(selected.debug, os.environ)),
                 bootstrap_inspector=GcloudBootstrapStateInspector(gcloud),
             )
     except (

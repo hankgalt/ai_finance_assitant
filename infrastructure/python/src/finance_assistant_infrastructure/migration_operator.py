@@ -10,13 +10,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     ProjectOperationError,
 )
 from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
 from finance_assistant_infrastructure.operator_records import (
     DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -37,7 +42,7 @@ class MigrationFailureDetail:
     """Bounded non-sensitive failure facts from one exact execution and its tasks."""
 
     reason: str
-    message: str
+    message: Literal["migration task failed"]
     task_exit_codes: tuple[int, ...]
 
 
@@ -251,6 +256,7 @@ def _execution_list(
     project: str,
     region: str,
     job: str,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> list[Any]:
     result = gcloud.run(
         [
@@ -265,9 +271,18 @@ def _execution_list(
             "--format=json",
         ]
     )
+    if diagnostics is not None:
+        diagnostics.provider_result(
+            "list-migration-executions",
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
     if result.returncode != 0:
         raise MigrationOperatorError("migration execution list readback failed")
     document = _provider_json_array(result.stdout, "migration execution list readback")
+    if diagnostics is not None:
+        diagnostics.response_shape("list-migration-executions", document)
     return document
 
 
@@ -333,8 +348,21 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit bounded provider and phase diagnostics without payloads or identities",
+    )
     selected = parser.parse_args(arguments)
+    phase = "configuration"
+    diagnostics = OperatorDiagnostics("migration")
     try:
+        diagnostics = OperatorDiagnostics(
+            "migration",
+            debug=debug_enabled(selected.debug, os.environ),
+        )
+        diagnostics.phase("load-transaction", "reading immutable deployment inputs")
+        phase = "load-transaction"
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
@@ -346,6 +374,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         privilege_result = store.load_database_privilege_result(directory)
         privilege_result_digest = document_digest(privilege_result)
         gcloud = GcloudCommandRunner()
+        diagnostics.phase("read-job", "checking the exact migration job definition")
+        phase = "read-job"
         description = gcloud.run(
             [
                 "run",
@@ -357,15 +387,28 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "--format=json",
             ]
         )
+        diagnostics.provider_result(
+            "read-migration-job",
+            returncode=description.returncode,
+            stdout=description.stdout,
+            stderr=description.stderr,
+        )
         if description.returncode != 0:
             raise MigrationOperatorError("migration job readback failed")
+        job_document = _provider_json(description.stdout, "migration job readback")
+        diagnostics.response_shape("read-migration-job", job_document)
         validate_job_readback(
-            _provider_json(description.stdout, "migration job readback"),
+            job_document,
             expected_job=job,
             expected_image=images.backend_image,
         )
         readback_path = directory / MIGRATION_READBACK_RELATIVE_PATH
         if readback_path.exists():
+            diagnostics.phase(
+                "verify-existing-readback",
+                "checking immutable evidence and its provider execution",
+            )
+            phase = "verify-existing-readback"
             migration = read_private_json(readback_path, "migration readback")
             observed_execution = _validate_existing_readback(
                 migration,
@@ -390,13 +433,23 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     "--format=json",
                 ]
             )
-            if (
-                provider_execution.returncode != 0
-                or execution_name(
-                    _provider_json(provider_execution.stdout, "migration execution readback")
-                )
-                != observed_execution
-            ):
+            diagnostics.provider_result(
+                "read-existing-migration-execution",
+                returncode=provider_execution.returncode,
+                stdout=provider_execution.stdout,
+                stderr=provider_execution.stderr,
+            )
+            if provider_execution.returncode != 0:
+                raise MigrationOperatorError("existing migration execution readback is invalid")
+            provider_execution_document = _provider_json(
+                provider_execution.stdout,
+                "migration execution readback",
+            )
+            diagnostics.response_shape(
+                "read-existing-migration-execution",
+                provider_execution_document,
+            )
+            if execution_name(provider_execution_document) != observed_execution:
                 raise MigrationOperatorError("existing migration execution readback is invalid")
             print(
                 json.dumps(
@@ -413,11 +466,17 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 )
             )
             return 0
+        diagnostics.phase(
+            "list-executions",
+            "checking for another active exact migration execution",
+        )
+        phase = "list-executions"
         executions_before = _execution_list(
             gcloud,
             project=intent.project_id,
             region=images.region,
             job=job,
+            diagnostics=diagnostics,
         )
         active = active_execution_names(executions_before)
         if active:
@@ -437,6 +496,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
             approved = ""
         if approved not in {"y", "yes"}:
             raise MigrationOperatorError("migration execution was not approved")
+        diagnostics.phase("execute-migration", "running the approved exact migration job")
+        phase = "execute-migration"
         execution = gcloud.run(
             [
                 "run",
@@ -449,15 +510,32 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "--format=json",
             ]
         )
+        diagnostics.provider_result(
+            "execute-migration",
+            returncode=execution.returncode,
+            stdout=execution.stdout,
+            stderr=execution.stderr,
+        )
         if execution.returncode != 0:
+            diagnostics.phase(
+                "read-failed-execution",
+                "identifying the exact failed migration execution",
+            )
+            phase = "read-failed-execution"
             executions_after = _execution_list(
                 gcloud,
                 project=intent.project_id,
                 region=images.region,
                 job=job,
+                diagnostics=diagnostics,
             )
             failed_execution = new_execution_name(executions_before, executions_after)
             failed_document = _execution_document(executions_after, failed_execution)
+            diagnostics.phase(
+                "read-failed-tasks",
+                "reading bounded task exit metadata for the exact failed execution",
+            )
+            phase = "read-failed-tasks"
             tasks_result = gcloud.run(
                 [
                     "run",
@@ -471,11 +549,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     "--format=json",
                 ]
             )
+            diagnostics.provider_result(
+                "read-failed-migration-tasks",
+                returncode=tasks_result.returncode,
+                stdout=tasks_result.stdout,
+                stderr=tasks_result.stderr,
+            )
             if tasks_result.returncode != 0:
                 raise MigrationOperatorError("failed migration task readback failed")
+            task_documents = _provider_json_array(
+                tasks_result.stdout,
+                "failed migration task readback",
+            )
+            diagnostics.response_shape("read-failed-migration-tasks", task_documents)
             detail = failure_detail(
                 failed_document,
-                _provider_json_array(tasks_result.stdout, "failed migration task readback"),
+                task_documents,
             )
             attempt = MigrationAttemptRecord(
                 deployment_id=intent.deployment_id,
@@ -499,9 +588,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 f"migration execution {failed_execution} failed: reason={detail.reason}; "
                 f"task_exit_codes={exit_summary}"
             )
-        observed_execution = execution_name(
-            _provider_json(execution.stdout, "migration execution readback")
-        )
+        execution_document = _provider_json(execution.stdout, "migration execution readback")
+        diagnostics.response_shape("execute-migration", execution_document)
+        observed_execution = execution_name(execution_document)
+        diagnostics.phase("write-readback", "recording immutable successful migration evidence")
+        phase = "write-readback"
         readback = {
             "contract_version": 1,
             "document_kind": "finance-migration-readback",
@@ -521,11 +612,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
         _private_write(readback_path, readback)
     except (
         MigrationOperatorError,
+        OperatorDiagnosticsError,
         OperatorRecordError,
         ProjectOperationError,
         ValueError,
     ) as error:
-        print(f"Finance migration refused: {error}", file=sys.stderr)
+        diagnostics.failure(phase, error)
+        print(f"Finance migration refused during {phase}: {error}", file=sys.stderr)
         return 2
     print(
         json.dumps(

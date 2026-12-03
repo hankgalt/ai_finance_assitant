@@ -117,11 +117,12 @@ The local checkpoint makes the narrow apply-to-state-push interruption resumable
 the saved plan twice.
 
 Terraform failures always include the operation, exit code, and a bounded redacted provider
-diagnostic. For development troubleshooting, set `FA_TERRAFORM_DEBUG=1` or pass `--debug` to either
-Python CLI to add redacted command, working-root, duration, output-size, and provider-error context:
+diagnostic. `FA_DEBUG` is the single global debug control for Finance infrastructure operator
+flows. For development troubleshooting, set it to `1` or pass `--debug` to the selected Python CLI
+to add redacted command, working-root, duration, output-size, and provider-error context:
 
 ```bash
-FA_TERRAFORM_DEBUG=1 make app-platform-layer-deploy \
+FA_DEBUG=1 make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
@@ -163,17 +164,34 @@ base-grant SQL and a read-only verification script into owner-private temporary 
 them across the package seam; infrastructure never imports or duplicates Finance database policy.
 After two explicit approvals, the task writes immutable policy/operation evidence,
 temporarily enables the Cloud SQL Data API, creates the exact operator IAM database identity with
-`cloudsqlsuperuser`, applies and verifies the role policy, and then deletes that identity and
-disables the Data API. Cleanup runs after success or failure and must pass fresh provider readback.
+`cloudsqlsuperuser`, then uses an IAM-authenticated read-only Data API query to prove the exact
+`current_user` can use that role. It does not treat the Cloud SQL user-list role projection as
+database authorization evidence. The task applies and verifies the role policy, then deletes that
+identity and disables the Data API. Cleanup runs after success or failure and must pass fresh
+provider readback.
 A partial operation resumes by first removing only its transaction-bound temporary posture; an
 exact completed operation returns `unchanged` only after cleanup is re-read.
+
+Every run prints bounded phase messages. During development, use
+`FA_DEBUG=1 make app-platform-database-privileges DEPLOYMENT_ID=<id>` to add
+provider-operation labels, exit codes, allow-listed provider error codes, response sizes/shapes,
+and bounded verification-attempt results. Debug output never prints provider stdout/stderr, SQL
+text, environment values, account identities, or secret payloads. The equivalent direct CLI flag
+is `--debug`.
 
 `app-platform-migrate` refuses to execute without the successful privilege-result record and binds
 its digest into `migration/readback.v1.json`. It also refuses while an exact migration execution is
 active. A successful exact readback is idempotent and returns `unchanged`; a failed retry records
 only the exact execution name, bounded provider reason, integer task exit codes, source/image, and
-timestamps under `migration/attempts/`. Raw provider messages, logs, environments, DSNs, and secret
-payloads are neither persisted nor reflected. Failed attempts never create success evidence.
+timestamps under `migration/attempts/`. Migration also consumes the shared `FA_DEBUG` control and
+reports its current phase, provider exit/output sizes, response shape, and allow-listed provider
+error codes. Raw provider messages, logs, environments, DSNs, identities, SQL, and secret payloads
+are neither persisted nor reflected. Failed attempts never create success evidence.
+
+The shared diagnostics interface is being adopted incrementally as execution flows are changed.
+Terraform/layer deployment, database privileges, and database migration currently consume
+`FA_DEBUG`; newly touched operator flows must use the same interface rather than define a
+component-specific debug environment variable.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,

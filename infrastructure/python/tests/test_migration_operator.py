@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
+
 import pytest
 
+from finance_assistant_infrastructure.gcp_project import CommandResult, GcloudCommandRunner
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
+    _execution_list,
     active_execution_names,
     execution_name,
     failure_detail,
     new_execution_name,
     validate_job_readback,
 )
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 IMAGE = "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/backend@sha256:" + (
     "a" * 64
@@ -125,3 +131,40 @@ def test_failed_migration_requires_one_unambiguous_new_execution() -> None:
     ]
     with pytest.raises(MigrationOperatorError, match="exact failed migration execution"):
         new_execution_name([], after)
+
+
+def test_migration_execution_list_uses_secret_safe_shared_diagnostics(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    account = "finance-operator@example.com"
+
+    class ExecutionRunner(GcloudCommandRunner):
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            del arguments
+            return CommandResult(
+                0,
+                json.dumps(
+                    [
+                        {
+                            "metadata": {"name": "aifa-staging-migrate-done"},
+                            "status": {"conditions": [{"type": "Completed"}]},
+                            "private": account,
+                        }
+                    ]
+                ),
+                "",
+            )
+
+    executions = _execution_list(
+        ExecutionRunner(),
+        project="finance-app-staging",
+        region="us-west1",
+        job="aifa-staging-migrate",
+        diagnostics=OperatorDiagnostics("migration", debug=True),
+    )
+
+    assert len(executions) == 1
+    diagnostic = capsys.readouterr().err
+    assert "operation=list-migration-executions exit=0" in diagnostic
+    assert "response=items=1" in diagnostic
+    assert account not in diagnostic

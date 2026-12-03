@@ -31,6 +31,7 @@ from finance_assistant_infrastructure.gcp_project import (
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.layer_inputs import build_layer_variables
+from finance_assistant_infrastructure.operator_diagnostics import debug_enabled
 from finance_assistant_infrastructure.operator_records import (
     BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
     BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH,
@@ -1189,19 +1190,6 @@ def active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
     return cast(str, active[0])
 
 
-def terraform_debug_enabled(argument: bool, environment: Mapping[str, str]) -> bool:
-    if argument:
-        return True
-    value = environment.get("FA_TERRAFORM_DEBUG", "").strip().lower()
-    if value in {"", "0", "false", "no", "off"}:
-        return False
-    if value in {"1", "true", "yes", "on"}:
-        return True
-    raise TerraformOperatorError(
-        "FA_TERRAFORM_DEBUG must be one of 1/true/yes/on or 0/false/no/off"
-    )
-
-
 def main(arguments: Sequence[str] | None = None) -> int:
     """Plan, apply, or read back one exact transaction layer with explicit approval."""
 
@@ -1270,7 +1258,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 deployment_directory=deployment_directory,
                 layer=layer,
             )
-        debug = terraform_debug_enabled(selected.debug, os.environ)
+        debug = debug_enabled(selected.debug, os.environ)
         status: dict[str, object]
         print("FINANCE TERRAFORM OPERATION", file=sys.stderr)
         print(f"Operation: {selected.operation.title()}", file=sys.stderr)

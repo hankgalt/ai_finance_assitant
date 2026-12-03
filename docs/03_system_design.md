@@ -864,6 +864,16 @@ on partial or mismatched evidence. Normal failures retain a bounded redacted pro
 development debug mode additionally reports redacted command/root/timing context without process
 environments, Terraform stdout, credentials, or unbounded provider output.
 
+Finance infrastructure execution has one global debug control: `FA_DEBUG`. A command-local
+`--debug` flag may enable the same behavior for one invocation, but operator modules must not
+define separate debug environment variables. The shared diagnostics interface emits static phase
+messages and, only in debug mode, bounded exit codes, output sizes, response shapes, retry states,
+allow-listed provider error codes, and exception types. It never emits raw provider streams,
+document keys or values, commands containing SQL, identities, environment values, credentials, or
+secret payloads. Terraform/layer deployment, database-privilege initialization, and database
+migration are the initial consumers; other execution flows adopt the same interface whenever they
+are next modified.
+
 Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
 canonical readback placement, build/foundation/knowledge/migration producers, and separately
 confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and

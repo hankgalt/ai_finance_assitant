@@ -18,6 +18,11 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectOperationError,
 )
 from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
 from finance_assistant_infrastructure.operator_records import (
     DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
     DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
@@ -33,6 +38,9 @@ from finance_assistant_infrastructure.operator_records import (
 )
 
 VERIFICATION_MARKER = "finance_database_role_policy_verified"
+TEMPORARY_OWNER_VERIFICATION_SQL = (
+    "SELECT current_user, pg_has_role(current_user, 'cloudsqlsuperuser', 'MEMBER');"
+)
 TEMPORARY_OWNER_READBACK_ATTEMPTS = 10
 TEMPORARY_OWNER_READBACK_DELAY_SECONDS = 1.0
 
@@ -101,31 +109,56 @@ def _user_matches(user: Mapping[str, Any], account: str) -> bool:
     return user.get("name") == account and str(user.get("type", "")).upper() == "CLOUD_IAM_USER"
 
 
-def temporary_owner_present(users: Sequence[Any], account: str) -> bool:
-    """Require the exact temporary IAM database user to hold only cloudsqlsuperuser."""
+def temporary_owner_verified(document: Mapping[str, Any], account: str) -> bool:
+    """Require Data API proof that the exact IAM user can use cloudsqlsuperuser."""
 
-    for item in users:
-        if not isinstance(item, Mapping) or not _user_matches(item, account):
-            continue
-        roles = item.get("databaseRoles", item.get("database_roles", []))
-        return isinstance(roles, list) and roles == ["cloudsqlsuperuser"]
-    return False
+    results = document.get("results")
+    if not isinstance(results, list) or len(results) != 1:
+        return False
+    result = results[0]
+    if not isinstance(result, Mapping) or result.get("partialResult") is True:
+        return False
+    rows = result.get("rows")
+    if not isinstance(rows, list) or len(rows) != 1:
+        return False
+    row = rows[0]
+    if not isinstance(row, Mapping):
+        return False
+    values = row.get("values")
+    if not isinstance(values, list) or len(values) != 2:
+        return False
+    identity, membership = values
+    return (
+        isinstance(identity, Mapping)
+        and identity.get("value") == account
+        and isinstance(membership, Mapping)
+        and str(membership.get("value", "")).lower() in {"t", "true"}
+    )
 
 
 def wait_for_temporary_owner(
-    read_users: Callable[[], Sequence[Any]],
+    read_owner: Callable[[], Mapping[str, Any]],
     account: str,
     *,
     attempts: int = TEMPORARY_OWNER_READBACK_ATTEMPTS,
     delay_seconds: float = TEMPORARY_OWNER_READBACK_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> bool:
-    """Poll bounded provider readback until the exact temporary role is visible."""
+    """Poll bounded Data API readback until the exact temporary role is usable."""
 
     if attempts < 1 or delay_seconds < 0:
         raise ValueError("temporary owner readback bounds are invalid")
     for attempt in range(attempts):
-        if temporary_owner_present(read_users(), account):
+        try:
+            verified = temporary_owner_verified(read_owner(), account)
+            result = "verified" if verified else "unverified-response"
+        except DatabasePrivilegeOperatorError:
+            verified = False
+            result = "provider-refused"
+        if diagnostics is not None:
+            diagnostics.attempt("verify-temporary-owner", attempt + 1, attempts, result)
+        if verified:
             return True
         if attempt + 1 < attempts:
             sleep(delay_seconds)
@@ -184,37 +217,79 @@ def _provider_json(stdout: str, description: str) -> Any:
         raise DatabasePrivilegeOperatorError(f"{description} is invalid") from error
 
 
-def _run_json(gcloud: GcloudCommandRunner, arguments: Sequence[str], description: str) -> Any:
+def _run_json(
+    gcloud: GcloudCommandRunner,
+    arguments: Sequence[str],
+    description: str,
+    *,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> Any:
     result = gcloud.run(arguments)
+    if diagnostics is not None:
+        diagnostics.provider_result(
+            description,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
     if result.returncode != 0:
-        raise DatabasePrivilegeOperatorError(f"{description} failed")
-    return _provider_json(result.stdout, f"{description} readback")
+        raise DatabasePrivilegeOperatorError(
+            f"{description} failed with provider exit {result.returncode}"
+        )
+    document = _provider_json(result.stdout, f"{description} readback")
+    if diagnostics is not None:
+        diagnostics.response_shape(description, document)
+    return document
 
 
-def _instance(gcloud: GcloudCommandRunner, *, project: str, instance: str) -> Mapping[str, Any]:
+def _instance(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    instance: str,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> Mapping[str, Any]:
     document = _run_json(
         gcloud,
         ["sql", "instances", "describe", instance, f"--project={project}", "--format=json"],
         "Cloud SQL instance readback",
+        diagnostics=diagnostics,
     )
     if not isinstance(document, Mapping) or document.get("name") != instance:
         raise DatabasePrivilegeOperatorError("Cloud SQL instance readback is invalid")
     return cast(Mapping[str, Any], document)
 
 
-def _users(gcloud: GcloudCommandRunner, *, project: str, instance: str) -> list[Any]:
+def _users(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    instance: str,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> list[Any]:
     document = _run_json(
         gcloud,
         ["sql", "users", "list", f"--project={project}", f"--instance={instance}", "--format=json"],
         "Cloud SQL user readback",
+        diagnostics=diagnostics,
     )
     if not isinstance(document, list):
         raise DatabasePrivilegeOperatorError("Cloud SQL user readback is invalid")
     return document
 
 
-def _active_account(gcloud: GcloudCommandRunner) -> str:
+def _active_account(
+    gcloud: GcloudCommandRunner,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> str:
     result = gcloud.run(["auth", "list", "--filter=status:ACTIVE", "--format=value(account)"])
+    if diagnostics is not None:
+        diagnostics.provider_result(
+            "read-active-gcloud-account",
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
     accounts = [value.strip() for value in result.stdout.splitlines() if value.strip()]
     if result.returncode != 0 or len(accounts) != 1:
         raise DatabasePrivilegeOperatorError("active gcloud account readback failed")
@@ -261,9 +336,21 @@ def _require_success(
     gcloud: GcloudCommandRunner,
     arguments: Sequence[str],
     description: str,
+    *,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> None:
-    if gcloud.run(arguments).returncode != 0:
-        raise DatabasePrivilegeOperatorError(f"{description} failed")
+    result = gcloud.run(arguments)
+    if diagnostics is not None:
+        diagnostics.provider_result(
+            description,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+    if result.returncode != 0:
+        raise DatabasePrivilegeOperatorError(
+            f"{description} failed with provider exit {result.returncode}"
+        )
 
 
 def _cleanup(
@@ -272,8 +359,9 @@ def _cleanup(
     project: str,
     instance: str,
     operator_account: str,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> None:
-    users = _users(gcloud, project=project, instance=instance)
+    users = _users(gcloud, project=project, instance=instance, diagnostics=diagnostics)
     if _temporary_user_exists(users, operator_account):
         _require_success(
             gcloud,
@@ -286,8 +374,11 @@ def _cleanup(
                 f"--instance={instance}",
             ],
             "temporary database owner removal",
+            diagnostics=diagnostics,
         )
-    if data_api_enabled(_instance(gcloud, project=project, instance=instance)):
+    if data_api_enabled(
+        _instance(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    ):
         _require_success(
             gcloud,
             [
@@ -299,9 +390,12 @@ def _cleanup(
                 "--data-api-access=DISALLOW_DATA_API",
             ],
             "Cloud SQL Data API disablement",
+            diagnostics=diagnostics,
         )
-    remaining = _users(gcloud, project=project, instance=instance)
-    api_enabled = data_api_enabled(_instance(gcloud, project=project, instance=instance))
+    remaining = _users(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    api_enabled = data_api_enabled(
+        _instance(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    )
     if _temporary_user_exists(remaining, operator_account) or api_enabled:
         raise DatabasePrivilegeOperatorError(
             "temporary database elevation or Data API cleanup was not verified"
@@ -314,11 +408,14 @@ def _validate_cleanup(
     project: str,
     instance: str,
     operator_account: str,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> None:
     """Read the completed posture without mutating unexpected later provider state."""
 
-    users = _users(gcloud, project=project, instance=instance)
-    api_enabled = data_api_enabled(_instance(gcloud, project=project, instance=instance))
+    users = _users(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    api_enabled = data_api_enabled(
+        _instance(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    )
     if _temporary_user_exists(users, operator_account) or api_enabled:
         raise DatabasePrivilegeOperatorError(
             "completed database privilege cleanup no longer matches provider state"
@@ -332,6 +429,7 @@ def _execute_sql(
     context: DatabaseContext,
     path: Path,
     description: str,
+    diagnostics: OperatorDiagnostics | None = None,
 ) -> Mapping[str, Any]:
     document = _run_json(
         gcloud,
@@ -347,10 +445,71 @@ def _execute_sql(
             "--format=json",
         ],
         description,
+        diagnostics=diagnostics,
     )
     if not isinstance(document, Mapping):
         raise DatabasePrivilegeOperatorError(f"{description} readback is invalid")
     return cast(Mapping[str, Any], document)
+
+
+def _temporary_owner_readback(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    context: DatabaseContext,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> Mapping[str, Any]:
+    """Use IAM-authenticated Data API SQL to prove the temporary database capability."""
+
+    document = _run_json(
+        gcloud,
+        [
+            "sql",
+            "instances",
+            "execute-sql",
+            context.instance_name,
+            f"--project={project}",
+            f"--database={context.database_name}",
+            f"--sql={TEMPORARY_OWNER_VERIFICATION_SQL}",
+            "--partial-result-mode=FAIL_PARTIAL_RESULT",
+            "--format=json",
+        ],
+        "temporary database owner verification",
+        diagnostics=diagnostics,
+    )
+    if not isinstance(document, Mapping):
+        raise DatabasePrivilegeOperatorError(
+            "temporary database owner verification readback is invalid"
+        )
+    return cast(Mapping[str, Any], document)
+
+
+def verify_temporary_owner(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    context: DatabaseContext,
+    account: str,
+    attempts: int = TEMPORARY_OWNER_READBACK_ATTEMPTS,
+    delay_seconds: float = TEMPORARY_OWNER_READBACK_DELAY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> bool:
+    """Verify the transaction-bound operator through the IAM-authenticated Data API."""
+
+    return wait_for_temporary_owner(
+        lambda: _temporary_owner_readback(
+            gcloud,
+            project=project,
+            context=context,
+            diagnostics=diagnostics,
+        ),
+        account,
+        attempts=attempts,
+        delay_seconds=delay_seconds,
+        sleep=sleep,
+        diagnostics=diagnostics,
+    )
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -361,9 +520,22 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--policy-file", type=Path, required=True, help=argparse.SUPPRESS)
     parser.add_argument("--verification-file", type=Path, required=True, help=argparse.SUPPRESS)
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit bounded provider and phase diagnostics without payloads or identities",
+    )
     selected = parser.parse_args(arguments)
     outcome = "succeeded"
+    phase = "configuration"
+    diagnostics = OperatorDiagnostics("database-privileges")
     try:
+        diagnostics = OperatorDiagnostics(
+            "database-privileges",
+            debug=debug_enabled(selected.debug, os.environ),
+        )
+        diagnostics.phase("load-transaction", "reading immutable deployment inputs")
+        phase = "load-transaction"
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
@@ -377,7 +549,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
             "database privilege verification input",
         )
         gcloud = GcloudCommandRunner()
-        active_account = _active_account(gcloud)
+        diagnostics.phase("verify-operator", "checking the transaction-bound gcloud identity")
+        phase = "verify-operator"
+        active_account = _active_account(gcloud, diagnostics)
         if active_account != intent.authenticated_gcloud_account:
             raise DatabasePrivilegeOperatorError(
                 "active gcloud account does not match the deployment intent"
@@ -386,32 +560,56 @@ def main(arguments: Sequence[str] | None = None) -> int:
         operation_exists = (directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH).exists()
         result_exists = (directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH).exists()
         if result_exists:
+            diagnostics.phase(
+                "verify-completed-cleanup",
+                "checking the existing successful result",
+            )
+            phase = "verify-completed-cleanup"
             result = store.load_database_privilege_result(directory)
             _validate_cleanup(
                 gcloud,
                 project=intent.project_id,
                 instance=context.instance_name,
                 operator_account=active_account,
+                diagnostics=diagnostics,
             )
             outcome = "unchanged"
         else:
             if operation_exists:
+                diagnostics.phase("resume-cleanup", "reconciling the prior partial operation")
+                phase = "resume-cleanup"
                 operation = store.load_database_privilege_operation(directory)
                 _cleanup(
                     gcloud,
                     project=intent.project_id,
                     instance=context.instance_name,
                     operator_account=active_account,
+                    diagnostics=diagnostics,
                 )
             else:
+                diagnostics.phase(
+                    "initial-posture",
+                    "checking for an unowned temporary capability",
+                )
+                phase = "initial-posture"
                 if data_api_enabled(
-                    _instance(gcloud, project=intent.project_id, instance=context.instance_name)
+                    _instance(
+                        gcloud,
+                        project=intent.project_id,
+                        instance=context.instance_name,
+                        diagnostics=diagnostics,
+                    )
                 ):
                     raise DatabasePrivilegeOperatorError(
                         "Cloud SQL Data API must be disabled before a new operation"
                     )
                 if _temporary_user_exists(
-                    _users(gcloud, project=intent.project_id, instance=context.instance_name),
+                    _users(
+                        gcloud,
+                        project=intent.project_id,
+                        instance=context.instance_name,
+                        diagnostics=diagnostics,
+                    ),
                     active_account,
                 ):
                     raise DatabasePrivilegeOperatorError(
@@ -484,6 +682,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 store.write_database_privilege_operation(directory, operation)
 
             try:
+                diagnostics.phase("enable-data-api", "enabling the approved temporary SQL path")
+                phase = "enable-data-api"
                 _require_success(
                     gcloud,
                     [
@@ -495,13 +695,24 @@ def main(arguments: Sequence[str] | None = None) -> int:
                         "--data-api-access=ALLOW_DATA_API",
                     ],
                     "Cloud SQL Data API enablement",
+                    diagnostics=diagnostics,
                 )
                 if not data_api_enabled(
-                    _instance(gcloud, project=intent.project_id, instance=context.instance_name)
+                    _instance(
+                        gcloud,
+                        project=intent.project_id,
+                        instance=context.instance_name,
+                        diagnostics=diagnostics,
+                    )
                 ):
                     raise DatabasePrivilegeOperatorError(
                         "Cloud SQL Data API enablement was not verified"
                     )
+                diagnostics.phase(
+                    "create-temporary-owner",
+                    "creating the transaction-bound IAM database user",
+                )
+                phase = "create-temporary-owner"
                 _require_success(
                     gcloud,
                     [
@@ -515,45 +726,76 @@ def main(arguments: Sequence[str] | None = None) -> int:
                         "--database-roles=cloudsqlsuperuser",
                     ],
                     "temporary database owner creation",
+                    diagnostics=diagnostics,
                 )
-                if not wait_for_temporary_owner(
-                    lambda: _users(
-                        gcloud,
-                        project=intent.project_id,
-                        instance=context.instance_name,
-                    ),
-                    active_account,
+                diagnostics.phase(
+                    "verify-temporary-owner",
+                    "testing the exact IAM identity and database role through the Data API",
+                )
+                phase = "verify-temporary-owner"
+                if not verify_temporary_owner(
+                    gcloud,
+                    project=intent.project_id,
+                    context=context,
+                    account=active_account,
+                    diagnostics=diagnostics,
                 ):
                     raise DatabasePrivilegeOperatorError(
-                        "temporary database owner creation was not verified"
+                        "temporary database owner capability was not verified"
                     )
+                diagnostics.phase(
+                    "apply-role-policy",
+                    "executing the approved base-grant policy",
+                )
+                phase = "apply-role-policy"
                 _execute_sql(
                     gcloud,
                     project=intent.project_id,
                     context=context,
                     path=policy_path,
                     description="database role-policy execution",
+                    diagnostics=diagnostics,
                 )
+                diagnostics.phase(
+                    "verify-role-policy",
+                    "checking all required least-privilege grants",
+                )
+                phase = "verify-role-policy"
                 verification_readback = _execute_sql(
                     gcloud,
                     project=intent.project_id,
                     context=context,
                     path=verification_path,
                     description="database role-policy verification",
+                    diagnostics=diagnostics,
                 )
                 validate_role_policy_readback(verification_readback)
             finally:
+                prior_phase = phase
                 try:
+                    diagnostics.phase(
+                        "cleanup",
+                        "removing temporary elevation and Data API access",
+                    )
+                    phase = "cleanup"
                     _cleanup(
                         gcloud,
                         project=intent.project_id,
                         instance=context.instance_name,
                         operator_account=active_account,
+                        diagnostics=diagnostics,
                     )
                 except DatabasePrivilegeOperatorError as cleanup_error:
                     raise DatabasePrivilegeOperatorError(
                         "database privilege operation did not verify temporary cleanup"
                     ) from cleanup_error
+                else:
+                    phase = prior_phase
+            diagnostics.phase(
+                "write-result",
+                "recording immutable successful privilege evidence",
+            )
+            phase = "write-result"
             result = DatabasePrivilegeResultRecord(
                 deployment_id=intent.deployment_id,
                 operation_digest=document_digest(operation),
@@ -564,11 +806,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
             store.write_database_privilege_result(directory, result)
     except (
         DatabasePrivilegeOperatorError,
+        OperatorDiagnosticsError,
         OperatorRecordError,
         ProjectOperationError,
         ValueError,
     ) as error:
-        print(f"Finance database privilege operation refused: {error}", file=sys.stderr)
+        diagnostics.failure(phase, error)
+        print(
+            f"Finance database privilege operation refused during {phase}: {error}",
+            file=sys.stderr,
+        )
         return 2
     print(
         json.dumps(

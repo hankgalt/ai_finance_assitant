@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Sequence
+
 import pytest
 
 from finance_assistant_infrastructure.database_privileges_operator import (
+    TEMPORARY_OWNER_VERIFICATION_SQL,
     DatabasePrivilegeOperatorError,
     data_api_enabled,
     database_context,
-    temporary_owner_present,
+    temporary_owner_verified,
     validate_role_policy_readback,
+    verify_temporary_owner,
     wait_for_temporary_owner,
 )
+from finance_assistant_infrastructure.gcp_project import CommandResult, GcloudCommandRunner
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 
 def _foundation() -> dict[str, object]:
@@ -49,33 +56,61 @@ def test_database_context_rejects_missing_or_unexpected_foundation_values() -> N
         database_context(document)
 
 
-def test_temporary_owner_and_data_api_readback_are_exact() -> None:
+def test_temporary_owner_data_api_verification_is_exact() -> None:
+    account = "finance-operator@example.com"
     instance = {"settings": {"dataApiAccess": "ALLOW_DATA_API"}}
-    users = [
-        {
-            "name": "finance-operator@example.com",
-            "type": "CLOUD_IAM_USER",
-            "databaseRoles": ["cloudsqlsuperuser"],
-        }
-    ]
+    verified = {
+        "results": [
+            {
+                "rows": [
+                    {
+                        "values": [
+                            {"value": account},
+                            {"value": "true"},
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
 
     assert data_api_enabled(instance)
-    assert temporary_owner_present(users, "finance-operator@example.com")
-    users[0]["databaseRoles"] = []
-    assert not temporary_owner_present(users, "finance-operator@example.com")
-
-
-def test_temporary_owner_readback_retries_until_database_role_is_visible() -> None:
-    account = "finance-operator@example.com"
-    readbacks: list[list[dict[str, object]]] = [
-        [{"name": account, "type": "CLOUD_IAM_USER"}],
-        [
+    assert temporary_owner_verified(verified, account)
+    unverified = {
+        "results": [
             {
-                "name": account,
-                "type": "CLOUD_IAM_USER",
-                "databaseRoles": ["cloudsqlsuperuser"],
+                "rows": [
+                    {
+                        "values": [
+                            {"value": account},
+                            {"value": "false"},
+                        ]
+                    }
+                ]
             }
-        ],
+        ]
+    }
+    assert not temporary_owner_verified(unverified, account)
+
+
+def test_temporary_owner_readback_retries_until_database_role_is_usable() -> None:
+    account = "finance-operator@example.com"
+    readbacks: list[dict[str, object]] = [
+        {"results": []},
+        {
+            "results": [
+                {
+                    "rows": [
+                        {
+                            "values": [
+                                {"value": account},
+                                {"value": "true"},
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
     ]
     delays: list[float] = []
 
@@ -94,19 +129,13 @@ def test_temporary_owner_readback_stays_bounded_and_exact() -> None:
     calls = 0
     delays: list[float] = []
 
-    def read_users() -> list[dict[str, object]]:
+    def read_owner() -> dict[str, object]:
         nonlocal calls
         calls += 1
-        return [
-            {
-                "name": account,
-                "type": "CLOUD_IAM_USER",
-                "databaseRoles": [],
-            }
-        ]
+        return {"results": []}
 
     assert not wait_for_temporary_owner(
-        read_users,
+        read_owner,
         account,
         attempts=3,
         delay_seconds=0.25,
@@ -114,6 +143,100 @@ def test_temporary_owner_readback_stays_bounded_and_exact() -> None:
     )
     assert calls == 3
     assert delays == [0.25, 0.25]
+
+
+def test_temporary_owner_is_verified_through_iam_authenticated_data_api(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    account = "finance-operator@example.com"
+
+    class DataApiRunner(GcloudCommandRunner):
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            self.calls.append(tuple(arguments))
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "results": [
+                            {
+                                "rows": [
+                                    {
+                                        "values": [
+                                            {"value": account},
+                                            {"value": "true"},
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ),
+                "",
+            )
+
+    runner = DataApiRunner()
+    context = database_context(_foundation())
+
+    assert verify_temporary_owner(
+        runner,
+        project="finance-app-staging",
+        context=context,
+        account=account,
+        attempts=1,
+        delay_seconds=0,
+        diagnostics=OperatorDiagnostics("database-privileges", debug=True),
+    )
+    assert runner.calls == [
+        (
+            "sql",
+            "instances",
+            "execute-sql",
+            "aifa-staging-postgres",
+            "--project=finance-app-staging",
+            "--database=aifa",
+            f"--sql={TEMPORARY_OWNER_VERIFICATION_SQL}",
+            "--partial-result-mode=FAIL_PARTIAL_RESULT",
+            "--format=json",
+        )
+    ]
+    diagnostic = capsys.readouterr().err
+    assert "operation=temporary-database-owner-verification exit=0" in diagnostic
+    assert "phase=verify-temporary-owner attempt=1/1 result=verified" in diagnostic
+    assert account not in diagnostic
+    assert TEMPORARY_OWNER_VERIFICATION_SQL not in diagnostic
+
+
+def test_database_privilege_debug_reports_only_safe_provider_error_metadata(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    account = "finance-operator@example.com"
+
+    class RefusedDataApiRunner(GcloudCommandRunner):
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            del arguments
+            return CommandResult(
+                1,
+                "",
+                f"PERMISSION_DENIED for {account}; credential=do-not-log",
+            )
+
+    assert not verify_temporary_owner(
+        RefusedDataApiRunner(),
+        project="finance-app-staging",
+        context=database_context(_foundation()),
+        account=account,
+        attempts=1,
+        delay_seconds=0,
+        diagnostics=OperatorDiagnostics("database-privileges", debug=True),
+    )
+    diagnostic = capsys.readouterr().err
+    assert "provider_codes=PERMISSION_DENIED" in diagnostic
+    assert "result=provider-refused" in diagnostic
+    assert account not in diagnostic
+    assert "do-not-log" not in diagnostic
 
 
 def test_role_policy_readback_requires_all_least_privilege_assertions() -> None:

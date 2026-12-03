@@ -323,7 +323,7 @@ provider diagnostic. Development operators can add redacted command/root/timing 
 printing environments or Terraform stdout:
 
 ```bash
-FA_TERRAFORM_DEBUG=1 make app-platform-layer-deploy \
+FA_DEBUG=1 make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
@@ -347,11 +347,16 @@ attachment resolution.
 `make app-platform-database-privileges DEPLOYMENT_ID=<id>` is the explicit prerequisite to
 `app-platform-migrate`. It ports the M11 security sequence without importing former state: exact
 application-owned SQL is displayed, separately approved, installed with a temporary operator IAM
-database user and temporarily enabled Cloud SQL Data API, verified through a read-only assertion
-script, and followed by guaranteed deletion/disablement plus provider readback. Immutable private
+database user and temporarily enabled Cloud SQL Data API. The operator behaviorally verifies the
+exact IAM identity and `cloudsqlsuperuser` membership through a read-only Data API query rather
+than relying on the Cloud SQL user-list role projection. It then runs the reviewed assertion
+script and guarantees deletion/disablement plus provider readback. Immutable private
 operation/result records make the task resumable and idempotent. Migration refuses missing or
 mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
 records, and reuses a successful exact provider readback without launching a second job.
+Set the global `FA_DEBUG=1` control for bounded phase, provider-exit, allow-listed error-code,
+response-shape, and retry diagnostics across Terraform, database-privilege, and migration operator
+flows; raw provider output, SQL, identities, environment values, and secrets remain omitted.
 
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator

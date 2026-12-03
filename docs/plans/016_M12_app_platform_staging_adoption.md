@@ -7,14 +7,15 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits through `f4c0a46` on
+revision `6aa98b2`. Slice 4 is current. Commits through `2461cb6` on
 `feat/platform-application-attachments` are pushed implementation checkpoints. A private Candidate
 transaction now has successful bootstrap, delivery, foundation, exact-image, and knowledge-release
 evidence. Its first schema-migration execution failed before attachments and exposed the missing
-base PostgreSQL privilege initialization. The successor `f4c0a46` transaction reached that new
-step, but its single immediate role readback rejected the newly created temporary IAM database
-user; cleanup removed the user and disabled the Data API before any SQL execution. Slice 4 has not
-exited: no Cloud Run attachment, App
+base PostgreSQL privilege initialization. The `f4c0a46` and `2461cb6` successors reached that new
+step, but Cloud SQL user-list metadata did not expose usable role evidence even after the second
+transaction's ten bounded reads. Both attempts cleaned up the user and Data API before SQL
+execution. The operator must instead verify the exact IAM-authenticated database capability
+directly. Slice 4 has not exited: no Cloud Run attachment, App
 Platform registration, active route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
 non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
@@ -685,7 +686,7 @@ The current continuation extends that checkpoint without claiming a live Candida
 - delivery, foundation, and attachments plan against their remote state and accept only creates,
   no-ops, and resource-specific safe in-place updates. Deletes, replacements, unsafe updates, and
   resource-family drift fail policy review. Terraform failures include bounded redacted provider
-  detail, and opt-in `FA_TERRAFORM_DEBUG=1` adds redacted command/root/timing context without
+  detail, and opt-in global `FA_DEBUG=1` adds redacted command/root/timing context without
   process environments or Terraform stdout; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
@@ -910,6 +911,27 @@ No live privilege retry, SQL execution, migration, attachment deployment, or App
 occurred during this remediation. Because the correction changes Finance source, the `f4c0a46`
 transaction and its cleaned-up partial operation remain immutable; a new exact pushed Candidate
 revision must create a successor transaction before the privilege workflow is retried.
+
+IAM-authenticated database-capability correction on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| exact `2461cb6` Candidate privilege attempt | Cloud SQL completed `CREATE_USER`; ten bounded user-list reads returned HTTP success over roughly 14 seconds but none satisfied the role projection gate, so no grant SQL ran; mandatory `DELETE_USER` and Data API disablement completed |
+| post-failure provider readback | passed; the exact temporary operator user was absent, `dataApiAccess` was `DISALLOW_DATA_API`, and both create/delete operations were `DONE` without provider error |
+| focused red/green capability regression | the old list-projection seam failed to establish usable database authority; eight focused tests now require the operator to run a read-only IAM-authenticated Data API statement and accept only the exact `current_user` with effective `cloudsqlsuperuser` membership, including bounded transient retries and refusal of false membership |
+| secret-safe development diagnostics | `--debug` and global `FA_DEBUG=1` emit phase, provider exit/size/shape, allow-listed error code, attempt, and exception-type metadata while tests prove that the account identity, raw provider error, credential-like value, and SQL statement are absent; the same shared interface now covers the immediately following migration flow and is the required seam for incrementally touched operator modules |
+| `make infrastructure-python-check` | passed; formatting, lint, strict type checking, and 144 tests passed |
+| `make app-platform-infrastructure-check` | passed; 144 infrastructure-package tests, all six M12 Terraform roots, both plan-policy checks, and 85 scoped backend tests passed |
+
+Google's [Data API contract](https://docs.cloud.google.com/sql/docs/postgres/admin-api/rest/v1beta4/instances/executeSql)
+supports caller-bound automatic IAM authentication, and the
+[`gcloud sql instances execute-sql` contract](https://docs.cloud.google.com/sdk/gcloud/reference/sql/instances/execute-sql)
+uses IAM database authentication when no password user is supplied. This behavioral query
+therefore verifies the same caller that will execute the reviewed grant policy instead of depending
+on control-plane role projection. No live privilege retry, SQL grant, migration,
+attachment deployment, or App Platform mutation occurred during the correction. The `2461cb6`
+transaction remains immutable and cleaned up; a new exact pushed Candidate revision must create a
+successor transaction before retry.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
