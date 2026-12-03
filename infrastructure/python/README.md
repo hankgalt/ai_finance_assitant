@@ -86,6 +86,18 @@ Finance registry; foundation consumes only digest-preserving image records. Ever
 checked against the exact resource family, and bound by digest before a separate apply operation may
 consume that saved plan without replanning.
 
+For bootstrap, delivery, foundation, or attachments, use
+`make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. The package derives and
+validates the complete stage posture, creates only missing input/plan/apply/output stages in order,
+and returns `created`, `resumed`, or `unchanged`. Existing stages are skipped only after exact
+intent, input, file-digest, policy, source-revision, apply, and output bindings pass. Partial assets
+fail closed. Planning and exact-plan apply retain separate approvals inside the one operator
+interface. Foundation also validates the transaction-bound image-publication record before it can
+create or reuse input. Attachments require the complete foundation and exact attachment resolution,
+then create and validate the complete `api`/`web` input through the same domain implementation as
+the specialized attachment input tasks. The existing individual input, plan, apply, output, and
+attachment-input Make tasks remain supported expert interfaces.
+
 Image work has three explicit scopes. `make container-build` creates unpushed local development
 images. `make source-images-create` derives the current clean pushed branch and exact `HEAD`, then
 reuses, resumes, or—after `y/N` approval—dispatches the existing scanned and attested GitHub image

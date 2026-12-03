@@ -74,8 +74,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "platform-outputs",
         "app-platform-deployment-intent",
         "app-platform-source-images-create",
-        "app-platform-layer-plan",
-        "app-platform-layer-apply",
+        "app-platform-layer-deploy",
         "app-platform-images-publish",
         "finance-knowledge-release",
         "app-platform-migrate",
@@ -143,6 +142,26 @@ def test_candidate_wizard_uses_shared_intent_bound_image_tasks() -> None:
     assert "finance_assistant_infrastructure.source_images" in source_target
     assert "finance_assistant_infrastructure.image_publication" in publish_target
     assert "$(MAKE) platform-connect-check" in publish_target
+
+
+def test_candidate_wizard_uses_the_resumable_layer_deployment_interface() -> None:
+    """Keep all four Terraform layers on the same staged and end-to-end interface."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-layer-deploy:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    assert wizard.count("app-platform-layer-deploy \\\n") == 4
+    assert "TERRAFORM_LAYER=bootstrap" in wizard
+    assert "TERRAFORM_LAYER=delivery" in wizard
+    assert "TERRAFORM_LAYER=foundation" in wizard
+    assert "TERRAFORM_LAYER=attachments" in wizard
+    assert "run_layer()" not in wizard
+    assert "finance_assistant_infrastructure.layer_deployment" in target
+    assert "$(MAKE) platform-connect-check" in target
+    assert wizard.index("app-platform-images-publish") < wizard.index("TERRAFORM_LAYER=foundation")
 
 
 def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:

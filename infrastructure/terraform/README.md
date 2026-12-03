@@ -255,9 +255,10 @@ configuration with a local backend and a protected transaction-local state path.
 that same saved plan in the same configuration; only after the bucket exists does a separate GCS
 backend context push the protected local state to the remote `bootstrap` prefix and use that remote
 context for output readback. Any changed, added, or symbolic-linked configuration file fails before
-apply. `app-platform-layer-plan` and `app-platform-layer-apply` therefore remain distinct approval
-interfaces; the backend transition is an internal operator implementation detail, not a combined
-plan-and-apply shortcut.
+apply. `app-platform-layer-plan` and `app-platform-layer-apply` remain available as distinct expert
+interfaces. The normal `app-platform-layer-deploy` interface preserves their separate approvals
+while sequencing input, exact plan, apply without replanning, and output readback in one resumable
+operator invocation; the backend transition remains an internal implementation detail.
 
 After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
 only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits
@@ -287,6 +288,25 @@ browser journey. It captures the machine-readable Platform handoff, registration
 generation results in the transaction rather than asking the operator to restate them. Each
 Terraform operation still presents its selected identity, project, source, layer, and effects and
 requires explicit approval before provider access and mutation.
+
+The same layer flow is available without the end-to-end wizard:
+
+```bash
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=bootstrap
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=delivery
+make app-platform-images-publish DEPLOYMENT_ID=<id>
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=foundation
+# After knowledge release, schema initialization, and attachment resolution:
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
+```
+
+Each layer invocation validates and skips exact completed stages. Delivery cannot start without
+bootstrap output, and foundation cannot start without delivery output and the exact immutable image
+publication. A mismatched input, digest, plan policy, source revision, or partial stage fails closed
+instead of being overwritten. Attachments additionally require complete foundation output and the
+exact resolved knowledge, migration, image, identity, database, and Platform inputs for both
+targets. The individual layer input/plan/apply/output tasks and specialized attachment-input tasks
+remain available for expert staged operation.
 
 The ignored transaction retains bundle/projection inputs, saved and rendered plans, plan/apply/
 output records, Qdrant contract and least-data evidence, migration readback, attachment resolution,

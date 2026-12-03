@@ -557,7 +557,7 @@ def _accept(prompt: str) -> bool:
     return answer.strip().lower() in {"y", "yes"}
 
 
-def _active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
+def active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
     account_result = gcloud.run(["auth", "list", "--filter=status:ACTIVE", "--format=json"])
     adc_result = gcloud.run(["auth", "application-default", "print-access-token"])
     if account_result.returncode != 0 or adc_result.returncode != 0:
@@ -629,7 +629,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         ):
             raise TerraformOperatorError("Terraform provider inspection was not approved")
         gcloud = GcloudCommandRunner()
-        account = _active_account_and_adc(gcloud)
+        account = active_account_and_adc(gcloud)
         GcpProjectLifecycle(gcloud).check(project)
         print(f"Authenticated account: {account}", file=sys.stderr)
         if selected.operation == "apply":

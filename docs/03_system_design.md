@@ -832,6 +832,18 @@ uses its own remote-state prefix, private derived variable file,
 reviewed saved plan, exact-plan apply, and non-sensitive output binding. No Terraform `-target`,
 ambient image variable, mutable tag, or replan-at-apply is an accepted shortcut.
 
+All four layers expose one resumable operator interface:
+`make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. It recomputes the exact
+record-derived input, validates every existing input/plan/apply/output artifact and digest, skips
+only stages that still match, and refuses partial or contradictory evidence. Planning and apply
+remain separate internal operations with separate approval; apply consumes the displayed saved-plan
+digest without replanning, and output readback follows only a successful apply. Delivery requires
+validated bootstrap output. Foundation additionally requires the source-bound immutable image
+publication and validated delivery output before creating input. Attachments require completed
+foundation, migration and knowledge resolution, and the complete two-target input contract. The
+Candidate wizard calls this same interface once for each layer. The individual input, plan, apply,
+and output tasks—and the specialized attachment input tasks—remain available as expert interfaces.
+
 Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
 canonical readback placement, build/foundation/knowledge/migration producers, and separately
 confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and

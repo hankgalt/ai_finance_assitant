@@ -225,18 +225,6 @@ sha256_file() {
   fi
 }
 
-run_layer() {
-  local layer="$1"
-  make -C "$REPO_ROOT" app-platform-layer-input \
-    DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER="$layer"
-  make -C "$REPO_ROOT" app-platform-layer-plan \
-    DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER="$layer"
-  make -C "$REPO_ROOT" app-platform-layer-apply \
-    DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER="$layer"
-  make -C "$REPO_ROOT" app-platform-layer-output \
-    DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER="$layer"
-}
-
 banner "Finance Assistant App Platform Candidate"
 
 stage "Preflight the exact Candidate source"
@@ -337,10 +325,13 @@ make -C "$REPO_ROOT" app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMEN
 say "GitHub built, scanned, published, and attested both exact source revision tags."
 
 stage "Apply bootstrap, delivery, and foundation"
-run_layer bootstrap
-run_layer delivery
+make -C "$REPO_ROOT" app-platform-layer-deploy \
+  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=bootstrap
+make -C "$REPO_ROOT" app-platform-layer-deploy \
+  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=delivery
 make -C "$REPO_ROOT" app-platform-images-publish DEPLOYMENT_ID="$DEPLOYMENT_ID"
-run_layer foundation
+make -C "$REPO_ROOT" app-platform-layer-deploy \
+  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=foundation
 say "Finance state, delivery, exact images, identities, and managed-state foundation are applied."
 
 stage "Release fresh knowledge and migrate the empty database"
@@ -350,13 +341,7 @@ make -C "$REPO_ROOT" app-platform-attachment-resolution DEPLOYMENT_ID="$DEPLOYME
 say "Fresh knowledge and schema-v6 migration are qualified and record-bound."
 
 stage "Plan and apply the complete attachment set"
-make -C "$REPO_ROOT" app-platform-attachment-input-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-attachment-input-check DEPLOYMENT_ID="$DEPLOYMENT_ID"
-make -C "$REPO_ROOT" app-platform-layer-plan \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=attachments
-make -C "$REPO_ROOT" app-platform-layer-apply \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=attachments
-make -C "$REPO_ROOT" app-platform-layer-output \
+make -C "$REPO_ROOT" app-platform-layer-deploy \
   DEPLOYMENT_ID="$DEPLOYMENT_ID" TERRAFORM_LAYER=attachments
 say "Both targets were applied together from the exact reviewed seven-resource plan."
 

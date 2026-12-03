@@ -659,6 +659,15 @@ The current continuation extends that checkpoint without claiming a live Candida
   backend/frontend/proxy manifests without digest change, policy-reviews exact saved plans, applies
   without replanning, migrates bootstrap state to its remote prefix, and binds explicit
   non-sensitive output documents; and
+- `make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>` gives bootstrap,
+  delivery, foundation, and attachments one shared resumable interface. It validates immutable
+  attributes and digests before skipping exact completed input/plan/apply/output stages, refuses
+  partial evidence, preserves separate plan and exact-plan-apply approvals, requires bootstrap
+  before delivery, and requires both delivery output and the exact image-publication record before
+  foundation. The attachments layer additionally requires completed foundation and the exact
+  complete-set attachment resolution. The Candidate wizard uses this same interface four times
+  rather than privately sequencing the primitives. All individual layer tasks and specialized
+  attachment-input tasks remain available; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
   and platform environment variable on each target; Finance plan policy and all-or-none readback

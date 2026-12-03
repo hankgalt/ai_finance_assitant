@@ -27,6 +27,7 @@ DEPLOYMENT_ID ?=
 	app-platform-deployment-intent app-platform-bundle-import \
 	source-images-create app-platform-source-images-create app-platform-images-publish \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
+	app-platform-layer-deploy \
 	app-platform-layer-output app-platform-image-publish app-platform-migrate \
 	finance-knowledge-release app-platform-attachment-resolution \
 	app-platform-attachments-check app-platform-attachment-input-check \
@@ -341,6 +342,13 @@ app-platform-layer-output:
 	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Resume input, plan, apply, and output for one exact Finance Terraform layer.
+app-platform-layer-deploy:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_deployment --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
 
 ## Verify provenance and publish exact intent-bound images into the Finance registry by digest.
 app-platform-images-publish:
