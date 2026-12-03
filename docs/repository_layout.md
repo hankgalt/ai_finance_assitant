@@ -2,7 +2,7 @@
 
 Status: Authoritative under accepted ADR-029 and ADR-030
 
-Updated: 2026-11-28
+Updated: 2026-12-03
 
 The repository is organized by durable product capability and interface. Milestone specifications
 and their consolidated delivery records live together in `docs/plans/`; historical and coursework
@@ -42,6 +42,7 @@ migration plan, and release evidence.
 | Path | Owner |
 | --- | --- |
 | `docs/adr/` | Stable individual architecture decisions indexed by the canonical architecture decision register |
+| `docs/engineering/` | Mandatory cross-cutting implementation standards applied incrementally to new and touched execution paths |
 | `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index |
 | `docs/policies/` | Current cross-milestone product policies owned by durable capabilities rather than delivery milestones |
 | `docs/research/` | Capability-organized technical, source-use, and service-selection research that supports decisions without becoming product authority |

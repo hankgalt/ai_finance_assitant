@@ -58,6 +58,11 @@ no unapproved behavior or later slice is implied.
 
 ## Code and documentation
 
+- When adding or changing an external interaction, exception path, operator or service entry point,
+  diagnostic log, diagnostic identifier, redaction rule, or debug behavior, read and follow the
+  [error-handling and diagnostic-logging standard](docs/engineering/error_handling_and_diagnostic_logging.md).
+  Apply it to the touched execution path and tests; do not start a repository-wide retrofit unless
+  the owner explicitly scopes one.
 - Test observable behavior through documented interfaces. Keep continuous integration deterministic
   and credential-free; use fake external adapters where the active test authority requires them.
 - Update documentation and deterministic tests with the implementation they describe. Represent
