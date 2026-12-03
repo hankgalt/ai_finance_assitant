@@ -7,11 +7,12 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits through `38e2756` on
-`feat/platform-application-attachments` are pushed implementation checkpoints, and the branch also
-tightens least-data handling for the repeatable Candidate operator path, but Slice 4 has not exited:
-no Candidate transaction, Terraform apply, Cloud Run target, App Platform registration, active
-route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
+revision `6aa98b2`. Slice 4 is current. Commits through `20c439e` on
+`feat/platform-application-attachments` are pushed implementation checkpoints. A private Candidate
+transaction now has successful bootstrap, delivery, foundation, exact-image, and knowledge-release
+evidence. Its first schema-migration execution failed before attachments and exposed the missing
+base PostgreSQL privilege initialization. Slice 4 has not exited: no Cloud Run attachment, App
+Platform registration, active route, owner bootstrap, or Candidate evidence exists. Slice 4 exits only when one exact pushed
 non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -464,9 +465,12 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch; commits `46b736a` and `c70dc08`
-are implementation checkpoints and the repeatable Candidate operator path is under review, but the
-live staging Candidate exit gate has not run**.
+Current delivery state: **in progress on the Slice 4 work branch. A private exact Candidate
+transaction applied bootstrap, delivery, and foundation and completed knowledge qualification.
+The first migration execution failed with a bounded nonzero task result. Subsequent readback showed
+that the repository created IAM users but had no M12 step to install the reviewed base role grants,
+the high-confidence repository-side cause. No attachments or Platform
+registration were attempted**.
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -716,7 +720,23 @@ The current continuation extends that checkpoint without claiming a live Candida
   non-secret identifiers and accesses payloads through process substitution during qualification.
   The task runs the existing local Finance/Tax build and validation targets, proves runtime
   read-only access and alias rollback/restoration, and requires Qdrant revocation plus destruction
-  of the temporary release version before migration and attachment resolution; and
+  of the temporary release version before migration and attachment resolution;
+- `make app-platform-database-privileges DEPLOYMENT_ID=<id>` is the explicit, separately approved
+  bridge between knowledge and migration. It derives the exact Cloud SQL/database/service roles
+  from foundation output; the repository-level wrapper invokes the application-owned SQL renderer
+  into private temporary files while the infrastructure package remains independent. It binds both
+  apply and verification scripts, temporarily enables the Data API and creates the
+  intent-bound operator IAM database user with `cloudsqlsuperuser`, installs and read-verifies the
+  base grants, then deletes the user and disables the Data API in a mandatory cleanup path. A
+  partial operation performs transaction-bound cleanup before resuming; an exact result returns
+  `unchanged` only after fresh cleanup readback. The wrapper requires `HEAD` and its upstream to
+  equal the Deployment Intent source and permits only generated knowledge evidence to be dirty, so
+  this source-changing remediation requires a successor transaction rather than rebinding the
+  failed `20c439e` Candidate;
+- `app-platform-migrate` now requires the successful privilege-result digest, refuses a concurrent
+  exact execution, reuses an exact successful migration readback, and stores failed executions
+  separately with only bounded reason/exit-code/source/image facts. It never promotes a failed
+  attempt to success evidence; and
 - the qualification variable file is explicitly mode 0600; Secret Manager resource IDs and numeric
   versions remain non-secret Terraform selectors, while the attachment-resolution terminal result
   omits both selectors and key payloads; and
@@ -855,6 +875,23 @@ attest an image, alter a deployment transaction, apply Terraform, mutate GCP or 
 claim that the required GitHub `build-scan` has passed for the not-yet-pushed corrected revision.
 Because the correction changes Finance source, the former Deployment Intent remains immutable and
 must be replaced by a new transaction after the correction is committed and pushed.
+
+Database-privilege and migration-diagnostic remediation verification on 2026-12-02:
+
+| Check | Actual result |
+|---|---|
+| exact failed Candidate migration readback | execution `aifa-staging-migrate-4dng2` completed with one failed task, `NonZeroExitCode`, and exit code 1; read-only Cloud SQL, IAM-user, PSC, DNS, job, and image checks were healthy, while repository inspection identified the absent base-grant step as the high-confidence cause before any attachment operation; Cloud Run emitted no retrievable task log for a more specific PostgreSQL exception |
+| focused red/green database-policy and operator tests | passed; application-owned apply/verification SQL, package-boundary isolation, exact foundation derivation, immutable operation/result binding, cleanup posture, active-execution refusal, unambiguous failed execution binding, and bounded task detail are covered |
+| `make verify` | passed; backend formatting/lint/type checks and 566 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/type checks and 73 tests plus production build passed, and infrastructure formatting/lint/type checks and 135 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make app-platform-infrastructure-check` | passed after the initial sandboxed attempt could not resolve `registry.terraform.io`; the network-enabled rerun passed 135 infrastructure-package tests, validated all six M12 roots, retained the 56-resource foundation and seven-resource attachment plan assertions, and passed 85 scoped backend tests |
+| `make infrastructure-check` | passed after the initial sandboxed attempt could not reach the historical GCS authentication endpoint; the network-enabled rerun passed 39 retained M11 regression tests plus the complete current M12 infrastructure gate |
+| database-privilege/Candidate shell syntax and `git diff --check` | passed; `shellcheck` was unavailable and therefore not run |
+
+These checks did not enable the Data API, create an operator database user, apply grants, rerun the
+migration job, deploy attachments, or contact App Platform. The optional PostgreSQL integration
+test remained skipped because `AIFA_TEST_POSTGRES_DSN` was not configured; the deterministic SQL
+contract and provider-response paths passed locally, but the new live privilege transaction and
+subsequent exact migration retry remain the next operator actions.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

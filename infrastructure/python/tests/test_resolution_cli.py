@@ -121,6 +121,7 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(tmp_path:
         "deployment_stage": "qualification",
         "application_source_revision": REVISION,
         "backend_image": images.backend_image,
+        "database_privilege_result_digest": f"sha256:{'d' * 64}",
         "job_name": "aifa-staging-migrate",
         "execution_name": "aifa-staging-migrate-abc12",
         "schema_version": 6,

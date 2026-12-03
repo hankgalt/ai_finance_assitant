@@ -147,6 +147,7 @@ class FinanceMigrationReadback(_ClosedModel):
     deployment_stage: Literal["qualification", "staging", "production"]
     application_source_revision: SourceRevision
     backend_image: ImageReference
+    database_privilege_result_digest: Digest
     job_name: str = Field(min_length=1, max_length=63)
     execution_name: str = Field(min_length=1, max_length=255)
     schema_version: Literal[6]
@@ -383,6 +384,7 @@ def build_attachment_variables(
             "execution_name": migration.execution_name,
             "application_source_revision": migration.application_source_revision,
             "backend_image": migration.backend_image,
+            "database_privilege_result_digest": migration.database_privilege_result_digest,
             "schema_version": migration.schema_version,
             "status": migration.status,
         },

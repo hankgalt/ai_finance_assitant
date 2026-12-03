@@ -20,8 +20,8 @@
   "finance_schemas": {
     "attachment_readback_v1": "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923",
     "infrastructure_integration_input_v1": "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721",
-    "migration_readback_v1": "sha256:a5075c72be66f9c453ac7bfb99551b25fee3c5fe30a9c44704921cbc62906a29",
-    "deployment_operator_records_v1": "sha256:723d25ccc69bbdbe8117dfa3cc0f0111a3b19f17a3cce1fa4323bf656aa42d43",
+    "migration_readback_v1": "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0",
+    "deployment_operator_records_v1": "sha256:07f19b22965b7ddd3e0dca8ce7064ecc886ed10b5a511e666e25540bccad377d",
     "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
     "destruction_expectation_v1": "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
   },

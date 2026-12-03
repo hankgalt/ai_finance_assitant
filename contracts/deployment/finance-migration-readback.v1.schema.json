@@ -13,6 +13,7 @@
     "deployment_stage",
     "application_source_revision",
     "backend_image",
+    "database_privilege_result_digest",
     "job_name",
     "execution_name",
     "schema_version",
@@ -30,6 +31,10 @@
     "backend_image": {
       "type": "string",
       "pattern": "^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"
+    },
+    "database_privilege_result_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
     },
     "job_name": { "type": "string", "minLength": 1, "maxLength": 63 },
     "execution_name": { "type": "string", "minLength": 1, "maxLength": 255 },

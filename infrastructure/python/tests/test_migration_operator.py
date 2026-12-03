@@ -6,7 +6,10 @@ import pytest
 
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
+    active_execution_names,
     execution_name,
+    failure_detail,
+    new_execution_name,
     validate_job_readback,
 )
 
@@ -60,3 +63,65 @@ def test_execution_readback_requires_completed_without_failures() -> None:
     document["status"]["failedCount"] = 1  # type: ignore[index]
     with pytest.raises(MigrationOperatorError, match="did not succeed"):
         execution_name(document)
+
+
+def test_migration_retry_refuses_an_active_exact_job_execution() -> None:
+    executions = [
+        {
+            "metadata": {"name": "aifa-staging-migrate-running"},
+            "status": {"conditions": [{"type": "Started", "status": "True"}]},
+        },
+        {
+            "metadata": {"name": "aifa-staging-migrate-done"},
+            "status": {"conditions": [{"type": "Completed", "status": "True"}]},
+        },
+    ]
+
+    assert active_execution_names(executions) == ("aifa-staging-migrate-running",)
+
+
+def test_failed_migration_is_bound_to_one_new_execution_with_bounded_detail() -> None:
+    before = [
+        {
+            "metadata": {"name": "aifa-staging-migrate-old"},
+            "status": {"conditions": [{"type": "Completed", "status": "True"}]},
+        }
+    ]
+    after = [
+        *before,
+        {
+            "metadata": {"name": "aifa-staging-migrate-new"},
+            "status": {
+                "conditions": [
+                    {
+                        "type": "Completed",
+                        "status": "False",
+                        "reason": "NonZeroExitCode",
+                        "message": "Task aifa-staging-migrate-new-task0 failed",
+                    }
+                ],
+                "failedCount": 1,
+            },
+        },
+    ]
+    tasks = [
+        {
+            "metadata": {"name": "aifa-staging-migrate-new-task0"},
+            "status": {"lastAttemptResult": {"exitCode": 1}},
+        }
+    ]
+
+    assert new_execution_name(before, after) == "aifa-staging-migrate-new"
+    detail = failure_detail(after[-1], tasks)
+    assert detail.reason == "NonZeroExitCode"
+    assert detail.message == "migration task failed"
+    assert detail.task_exit_codes == (1,)
+
+
+def test_failed_migration_requires_one_unambiguous_new_execution() -> None:
+    after = [
+        {"metadata": {"name": "aifa-staging-migrate-a"}},
+        {"metadata": {"name": "aifa-staging-migrate-b"}},
+    ]
+    with pytest.raises(MigrationOperatorError, match="exact failed migration execution"):
+        new_execution_name([], after)

@@ -40,6 +40,7 @@ from ai_finance_assistant.persistence.postgres import PostgresDatabase, _postgre
 from ai_finance_assistant.persistence.privileges import (
     apply_database_role_policy,
     database_role_policy_statements,
+    database_role_policy_verification_statements,
     migration_default_privilege_statements,
 )
 from ai_finance_assistant.persistence.qualification import (
@@ -101,6 +102,26 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
     assert "FOR ROLE" not in migration_defaults
 
 
+def test_database_role_policy_verification_is_read_only_and_fails_closed() -> None:
+    statements = database_role_policy_verification_statements(
+        database='aifa"db',
+        schema="public",
+        migration_role="aifa-migration@example.iam",
+        runtime_role="aifa-runtime@example.iam",
+        retention_role="aifa-retention@example.iam",
+    )
+    rendered = "\n".join(statements)
+
+    assert "has_database_privilege" in rendered
+    assert "has_schema_privilege" in rendered
+    assert "pg_db_role_setting" in rendered
+    assert "RAISE EXCEPTION 'Finance database role policy verification failed'" in rendered
+    assert "GRANT " not in rendered
+    assert "ALTER ROLE" not in rendered
+    assert "DELETE " not in rendered
+    assert "DROP " not in rendered
+
+
 @pytest.mark.postgres
 def test_database_role_policy_separates_migration_runtime_and_retention() -> None:
     root_dsn = os.getenv("AIFA_TEST_POSTGRES_DSN")
@@ -126,6 +147,14 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
             runtime_role=runtime_role,
             retention_role=retention_role,
         )
+        for statement in database_role_policy_verification_statements(
+            database=database,
+            schema=schema,
+            migration_role=migration_role,
+            runtime_role=runtime_role,
+            retention_role=retention_role,
+        ):
+            admin.execute(statement)
 
     migration_dsn = make_conninfo(root_dsn, user=migration_role)
     runtime_dsn = make_conninfo(root_dsn, user=runtime_role)

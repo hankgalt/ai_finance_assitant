@@ -9,6 +9,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/app-platform-candidate.sh"
 KNOWLEDGE_WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/finance-knowledge-release.sh"
+DATABASE_PRIVILEGE_WRAPPER = (
+    REPO_ROOT / "infrastructure/terraform/scripts/app-platform-database-privileges.sh"
+)
 REFERENCE_WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/release-shared-knowledge.sh"
 
 
@@ -77,6 +80,7 @@ def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> No
         "app-platform-layer-deploy",
         "app-platform-images-publish",
         "finance-knowledge-release",
+        "app-platform-database-privileges",
         "app-platform-migrate",
         "app-platform-attachment-resolution",
         "app-platform-attachments-readback",
@@ -179,6 +183,54 @@ def test_candidate_wizard_delegates_to_standalone_knowledge_release() -> None:
     assert "ai_finance_assistant.knowledge.release" not in wizard
     assert "gcloud secrets versions access" not in wizard
     assert "ask_secret" not in wizard.split("# STAGES:", maxsplit=1)[1]
+
+
+def test_candidate_wizard_bootstraps_database_privileges_before_migration() -> None:
+    """Keep temporary Data API elevation separate, explicit, and ordered before migration."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    privileges_target = makefile.split("app-platform-database-privileges:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    migration_target = makefile.split("app-platform-migrate:\n", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    knowledge = wizard.index('finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"')
+    privileges = wizard.index('app-platform-database-privileges DEPLOYMENT_ID="$DEPLOYMENT_ID"')
+    migration = wizard.index('app-platform-migrate DEPLOYMENT_ID="$DEPLOYMENT_ID"')
+    assert knowledge < privileges < migration
+    assert "app-platform-database-privileges.sh" in privileges_target
+    assert "$(MAKE) platform-connect-check" in privileges_target
+    assert "finance_assistant_infrastructure.migration_operator" in migration_target
+    assert "app-platform-database-privileges" not in migration_target
+
+
+def test_database_privilege_wrapper_preserves_the_application_infrastructure_seam() -> None:
+    """Render application SQL outside the independent infrastructure package."""
+
+    wrapper = DATABASE_PRIVILEGE_WRAPPER.read_text(encoding="utf-8")
+
+    assert os.access(DATABASE_PRIVILEGE_WRAPPER, os.X_OK)
+    assert "ai_finance_assistant.persistence.privileges" in wrapper
+    assert "finance_assistant_infrastructure.database_privileges_operator" in wrapper
+    assert "TEMP_DIR=$(mktemp -d" in wrapper
+    assert "umask 077" in wrapper
+    assert "trap cleanup EXIT" in wrapper
+    assert "CURRENT_REVISION" in wrapper
+    assert "UPSTREAM_REVISION" in wrapper
+    assert "backend/artifacts/knowledge/*" in wrapper
+    assert "changes outside generated knowledge evidence are not allowed" in wrapper
+    assert "--policy-file" in wrapper
+    assert "--verification-file" in wrapper
+    syntax = subprocess.run(
+        ["bash", "-n", str(DATABASE_PRIVILEGE_WRAPPER)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert syntax.returncode == 0, syntax.stderr
 
 
 def test_finance_knowledge_wizard_never_accepts_or_persists_key_payloads() -> None:

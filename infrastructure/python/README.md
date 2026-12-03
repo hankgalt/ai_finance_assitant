@@ -64,7 +64,9 @@ mutable `latest` pointer is authoritative. `finance-deployment-operator-records.
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
 knowledge-release operation binding, generated attachment-resolution, bootstrap-backend selection,
 resumable first-bootstrap local-apply checkpoint, validated-plan, exact apply-result, and bounded
-Terraform-output shapes. Binary saved plans and rendered plan JSON are Terraform assets referenced
+Terraform-output shapes. It also closes the approved database-privilege operation, successful
+grant/cleanup result, and bounded failed-migration attempt records. Binary saved plans and rendered
+plan JSON are Terraform assets referenced
 by digest, not record documents. Secret Manager resource IDs and positive numeric versions are
 non-secret selectors required by the knowledge-release and attachment records and Terraform
 `secret_key_ref`; key payloads never enter these documents. The attachment-resolution terminal
@@ -140,6 +142,38 @@ revision are never operator parameters. If that record already exists, the task 
 revalidation prompt, rereads both source attestations and all three Artifact Registry tags, and
 returns `unchanged` without a copy or record write only when current state exactly matches. Missing
 or conflicting recorded targets fail closed; replay never repairs or replaces them.
+
+After foundation and knowledge qualification, run the database stages separately and in order:
+
+```bash
+make app-platform-database-privileges DEPLOYMENT_ID=<id>
+make app-platform-migrate DEPLOYMENT_ID=<id>
+```
+
+The wrapper requires repository `HEAD` and its configured upstream to equal the immutable
+Deployment Intent revision. After knowledge release, only its generated
+`backend/artifacts/knowledge/` changes may remain in the worktree; any implementation or other
+untracked change fails before provider access. A source-changing remediation therefore requires a
+new successor transaction rather than rebinding an older Candidate.
+
+The first task derives the Cloud SQL instance, database, and migration/runtime/retention identities
+from exact foundation output and requires the active gcloud account frozen in the Deployment
+Intent. The repository-level operator wrapper asks the application package to render the reviewed
+base-grant SQL and a read-only verification script into owner-private temporary files, then passes
+them across the package seam; infrastructure never imports or duplicates Finance database policy.
+After two explicit approvals, the task writes immutable policy/operation evidence,
+temporarily enables the Cloud SQL Data API, creates the exact operator IAM database identity with
+`cloudsqlsuperuser`, applies and verifies the role policy, and then deletes that identity and
+disables the Data API. Cleanup runs after success or failure and must pass fresh provider readback.
+A partial operation resumes by first removing only its transaction-bound temporary posture; an
+exact completed operation returns `unchanged` only after cleanup is re-read.
+
+`app-platform-migrate` refuses to execute without the successful privilege-result record and binds
+its digest into `migration/readback.v1.json`. It also refuses while an exact migration execution is
+active. A successful exact readback is idempotent and returns `unchanged`; a failed retry records
+only the exact execution name, bounded provider reason, integer task exit codes, source/image, and
+timestamps under `migration/attempts/`. Raw provider messages, logs, environments, DSNs, and secret
+payloads are neither persisted nor reflected. Failed attempts never create success evidence.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,

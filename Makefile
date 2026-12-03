@@ -28,7 +28,8 @@ DEPLOYMENT_ID ?=
 	source-images-create app-platform-source-images-create app-platform-images-publish \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-deploy \
-	app-platform-layer-output app-platform-image-publish app-platform-migrate \
+	app-platform-layer-output app-platform-image-publish app-platform-database-privileges \
+	app-platform-migrate \
 	finance-knowledge-release app-platform-attachment-resolution \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create app-platform-attachments-readback \
@@ -359,7 +360,13 @@ app-platform-images-publish:
 ## Compatibility alias for the former singular image-publication task name.
 app-platform-image-publish: app-platform-images-publish
 
-## Execute and bind the exact schema-v6 migration job for one immutable transaction.
+## Install and verify base grants, then remove temporary database elevation and Data API access.
+app-platform-database-privileges:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) platform-connect-check
+	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)"
+
+## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) platform-connect-check

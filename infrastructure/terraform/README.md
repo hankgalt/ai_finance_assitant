@@ -285,7 +285,9 @@ creates one immutable Candidate transaction; uses the intent-bound Make task to 
 explicitly dispatch and wait for the exact revision source-image workflow;
 creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
 `attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
-release without persisting key payloads; executes the exact migration job; compiles the complete
+release without persisting key payloads; delegates to the separate approval-gated
+`app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
+before executing the exact migration job; compiles the complete
 handoff; registers both targets atomically; and runs owner bootstrap plus the credential-free
 browser journey. It captures the machine-readable Platform handoff, registration, and active-
 generation results in the transaction rather than asking the operator to restate them. Each
@@ -299,7 +301,10 @@ make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=bootstrap
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=delivery
 make app-platform-images-publish DEPLOYMENT_ID=<id>
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=foundation
-# After knowledge release, schema initialization, and attachment resolution:
+make finance-knowledge-release DEPLOYMENT_ID=<id>
+make app-platform-database-privileges DEPLOYMENT_ID=<id>
+make app-platform-migrate DEPLOYMENT_ID=<id>
+make app-platform-attachment-resolution DEPLOYMENT_ID=<id>
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 ```
 
@@ -338,6 +343,15 @@ runtime key remains one positive enabled Secret Manager version, while the tempo
 must be revoked in Qdrant and its Secret Manager version destroyed before database migration and
 attachment resolution.
 `app-platform-candidate` delegates to this same Make interface.
+
+`make app-platform-database-privileges DEPLOYMENT_ID=<id>` is the explicit prerequisite to
+`app-platform-migrate`. It ports the M11 security sequence without importing former state: exact
+application-owned SQL is displayed, separately approved, installed with a temporary operator IAM
+database user and temporarily enabled Cloud SQL Data API, verified through a read-only assertion
+script, and followed by guaranteed deletion/disablement plus provider readback. Immutable private
+operation/result records make the task resumable and idempotent. Migration refuses missing or
+mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
+records, and reuses a successful exact provider readback without launching a second job.
 
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator

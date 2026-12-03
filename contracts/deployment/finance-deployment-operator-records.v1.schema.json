@@ -8,6 +8,9 @@
     { "$ref": "#/$defs/runtime_profile" },
     { "$ref": "#/$defs/attachment_resolution" },
     { "$ref": "#/$defs/image_publication" },
+    { "$ref": "#/$defs/database_privilege_operation" },
+    { "$ref": "#/$defs/database_privilege_result" },
+    { "$ref": "#/$defs/migration_attempt" },
     { "$ref": "#/$defs/knowledge_release_operation" },
     { "$ref": "#/$defs/platform_integration" },
     { "$ref": "#/$defs/bootstrap_backend_selection" },
@@ -265,6 +268,137 @@
         "runtime_secret": { "$ref": "#/$defs/secret_version_binding" },
         "release_secret": { "$ref": "#/$defs/secret_version_binding" },
         "created_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "database_privilege_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "intent_digest",
+        "application_source_revision",
+        "project_id",
+        "project_number",
+        "region",
+        "instance_name",
+        "database_name",
+        "schema_name",
+        "operator_account",
+        "migration_role",
+        "runtime_role",
+        "retention_role",
+        "policy_digest",
+        "verification_digest",
+        "approved_at",
+        "approved",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-database-privilege-operation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "instance_name": { "const": "aifa-staging-postgres" },
+        "database_name": { "const": "aifa" },
+        "schema_name": { "const": "public" },
+        "operator_account": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "migration_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "runtime_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "retention_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "policy_digest": { "$ref": "#/$defs/digest" },
+        "verification_digest": { "$ref": "#/$defs/digest" },
+        "approved_at": { "type": "string", "format": "date-time" },
+        "approved": { "const": true },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "database_privilege_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "operation_digest",
+        "policy_digest",
+        "verification_digest",
+        "grants_verified",
+        "temporary_owner_removed",
+        "data_api_disabled",
+        "status",
+        "completed_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-database-privilege-result" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "operation_digest": { "$ref": "#/$defs/digest" },
+        "policy_digest": { "$ref": "#/$defs/digest" },
+        "verification_digest": { "$ref": "#/$defs/digest" },
+        "grants_verified": { "const": true },
+        "temporary_owner_removed": { "const": true },
+        "data_api_disabled": { "const": true },
+        "status": { "const": "succeeded" },
+        "completed_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "migration_attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "project_id",
+        "region",
+        "backend_image",
+        "job_name",
+        "execution_name",
+        "failure_reason",
+        "failure_message",
+        "task_exit_codes",
+        "status",
+        "observed_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-migration-attempt" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "backend_image": { "$ref": "#/$defs/image" },
+        "job_name": { "const": "aifa-staging-migrate" },
+        "execution_name": {
+          "type": "string",
+          "pattern": "^aifa-staging-migrate-[a-z0-9-]{1,40}$"
+        },
+        "failure_reason": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,80}$" },
+        "failure_message": { "const": "migration task failed" },
+        "task_exit_codes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "integer" }
+        },
+        "status": { "const": "failed" },
+        "observed_at": { "type": "string", "format": "date-time" },
         "secret_payloads_recorded": { "const": false }
       }
     },

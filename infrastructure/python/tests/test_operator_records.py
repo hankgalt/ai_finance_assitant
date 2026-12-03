@@ -16,11 +16,17 @@ from finance_assistant_infrastructure.environment import (
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
+    DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
     IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     INTENT_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
     RUNTIME_PROFILE_RELATIVE_PATH,
+    DatabasePrivilegeOperationRecord,
+    DatabasePrivilegeResultRecord,
     ImagePublicationRecord,
     OperatorRecordError,
     OperatorRecordStore,
@@ -295,6 +301,53 @@ def test_image_publication_is_source_bound_digest_preserving_and_immutable(
         ImagePublicationRecord.model_validate(
             {**record.model_dump(mode="json"), "backend_image": record.backend_image[:-1] + "d"}
         )
+
+
+def test_database_privilege_result_binds_reviewed_sql_and_cleanup_evidence(
+    tmp_path: Path,
+) -> None:
+    """Require exact SQL digests and one immutable successful cleanup result."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    policy_path = directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH
+    verification_path = directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH
+    policy_path.write_text('GRANT CONNECT ON DATABASE "aifa" TO "migration";\n', encoding="utf-8")
+    verification_path.write_text("SELECT 'verified';\n", encoding="utf-8")
+    policy_path.chmod(0o600)
+    verification_path.chmod(0o600)
+    operation = DatabasePrivilegeOperationRecord(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        region="us-west1",
+        operator_account=intent.authenticated_gcloud_account,
+        migration_role="finance-migration@finance-app-staging.iam.gserviceaccount.com",
+        runtime_role="finance-backend@finance-app-staging.iam.gserviceaccount.com",
+        retention_role="finance-retention@finance-app-staging.iam.gserviceaccount.com",
+        policy_digest=file_digest(policy_path, "policy"),
+        verification_digest=file_digest(verification_path, "verification"),
+        approved_at=datetime(2026, 12, 1, 21, 7, tzinfo=UTC),
+    )
+    operation_path = store.write_database_privilege_operation(directory, operation)
+    result = DatabasePrivilegeResultRecord(
+        deployment_id=intent.deployment_id,
+        operation_digest=document_digest(operation),
+        policy_digest=operation.policy_digest,
+        verification_digest=operation.verification_digest,
+        completed_at=datetime(2026, 12, 1, 21, 8, tzinfo=UTC),
+    )
+    result_path = store.write_database_privilege_result(directory, result)
+
+    assert operation_path == directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH
+    assert result_path == directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH
+    assert store.load_database_privilege_operation(directory) == operation
+    assert store.load_database_privilege_result(directory) == result
+    with pytest.raises(OperatorRecordError, match="could not be created"):
+        store.write_database_privilege_result(directory, result)
 
 
 def test_platform_integration_record_binds_private_bundle_projection_and_project(

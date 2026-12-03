@@ -288,7 +288,9 @@ Block release for any open critical defect involving:
 - loss of user data beyond the documented local durability mode.
 - invalid or bypassed deployed identity, cross-Principal access, or direct workload-origin access;
 - an untested or failed deployed schema migration, empty-store recreation, or active-collection
-  readiness check. Backup/restore and full infrastructure/application/collection rollback remain
+  readiness check; a missing base-grant verification, retained temporary database owner, or enabled
+  Cloud SQL Data API also blocks the deployed migration gate. Backup/restore and full
+  infrastructure/application/collection rollback remain
   blocking only for a later production-readiness claim, not for the disposable private-demo MVP;
 - provider data displayed outside the recorded account rights or Principal entitlement;
 - a partial App Platform attachment generation, invalid Platform Identity acceptance, public or

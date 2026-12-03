@@ -336,9 +336,10 @@ say "Finance state, delivery, exact images, identities, and managed-state founda
 
 stage "Release fresh knowledge and migrate the empty database"
 make -C "$REPO_ROOT" finance-knowledge-release DEPLOYMENT_ID="$DEPLOYMENT_ID"
+make -C "$REPO_ROOT" app-platform-database-privileges DEPLOYMENT_ID="$DEPLOYMENT_ID"
 make -C "$REPO_ROOT" app-platform-migrate DEPLOYMENT_ID="$DEPLOYMENT_ID"
 make -C "$REPO_ROOT" app-platform-attachment-resolution DEPLOYMENT_ID="$DEPLOYMENT_ID"
-say "Fresh knowledge and schema-v6 migration are qualified and record-bound."
+say "Fresh knowledge, verified base grants, cleanup, and schema-v6 migration are record-bound."
 
 stage "Plan and apply the complete attachment set"
 make -C "$REPO_ROOT" app-platform-layer-deploy \

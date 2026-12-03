@@ -64,6 +64,54 @@ def migration_default_privilege_statements(
     )
 
 
+def database_role_policy_verification_statements(
+    *,
+    database: str,
+    schema: str,
+    migration_role: str,
+    runtime_role: str,
+    retention_role: str,
+) -> tuple[str, ...]:
+    """Render read-only assertions for the durable base-role policy."""
+
+    database_literal = _quote_literal(database)
+    schema_literal = _quote_literal(schema)
+    migration_literal = _quote_literal(migration_role)
+    runtime_literal = _quote_literal(runtime_role)
+    retention_literal = _quote_literal(retention_role)
+    expected_search_path = _quote_literal(f"search_path={schema}, pg_catalog")
+    policy_checks = (
+        f"has_database_privilege({migration_literal}, {database_literal}, 'CONNECT')",
+        f"has_database_privilege({runtime_literal}, {database_literal}, 'CONNECT')",
+        f"has_database_privilege({retention_literal}, {database_literal}, 'CONNECT')",
+        f"has_schema_privilege({migration_literal}, {schema_literal}, 'USAGE')",
+        f"has_schema_privilege({migration_literal}, {schema_literal}, 'CREATE')",
+        f"has_schema_privilege({runtime_literal}, {schema_literal}, 'USAGE')",
+        f"NOT has_schema_privilege({runtime_literal}, {schema_literal}, 'CREATE')",
+        f"has_schema_privilege({retention_literal}, {schema_literal}, 'USAGE')",
+        f"NOT has_schema_privilege({retention_literal}, {schema_literal}, 'CREATE')",
+    )
+    search_path_checks = tuple(
+        "EXISTS (SELECT 1 FROM pg_db_role_setting AS settings "
+        "JOIN pg_roles AS roles ON roles.oid = settings.setrole "
+        "JOIN pg_database AS databases ON databases.oid = settings.setdatabase "
+        f"WHERE roles.rolname = {role} AND databases.datname = {database_literal} "
+        f"AND {expected_search_path} = ANY(settings.setconfig))"
+        for role in (migration_literal, runtime_literal, retention_literal)
+    )
+    condition = "\n    AND ".join((*policy_checks, *search_path_checks))
+    return (
+        "DO $finance_role_policy$\n"
+        "BEGIN\n"
+        f"  IF NOT ({condition}) THEN\n"
+        "    RAISE EXCEPTION 'Finance database role policy verification failed';\n"
+        "  END IF;\n"
+        "END\n"
+        "$finance_role_policy$;",
+        "SELECT 'finance_database_role_policy_verified' AS verification;",
+    )
+
+
 def apply_database_role_policy(
     connection: psycopg.Connection[Any],
     *,
@@ -109,10 +157,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--migration-role", required=True)
     parser.add_argument("--runtime-role", required=True)
     parser.add_argument("--retention-role", required=True)
+    parser.add_argument("--mode", choices=("apply", "verify"), default="apply")
     args = parser.parse_args(argv)
+    renderer = (
+        database_role_policy_statements
+        if args.mode == "apply"
+        else database_role_policy_verification_statements
+    )
     print(
         "\n".join(
-            database_role_policy_statements(
+            renderer(
                 database=args.database,
                 schema=args.schema,
                 migration_role=args.migration_role,
@@ -128,6 +182,12 @@ def _quote_identifier(value: str) -> str:
     if not value or "\x00" in value:
         raise ValueError("PostgreSQL identifiers must be non-empty and contain no NUL bytes.")
     return '"' + value.replace('"', '""') + '"'
+
+
+def _quote_literal(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("PostgreSQL literals must not contain NUL bytes.")
+    return "'" + value.replace("'", "''") + "'"
 
 
 if __name__ == "__main__":

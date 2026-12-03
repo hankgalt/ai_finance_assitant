@@ -579,6 +579,17 @@ does not assume unrestricted PostgreSQL superuser semantics. Cloud SQL Data API 
 only while the reviewed grant script runs and is disabled on success or interruption; it is not a
 durable path around the private workload boundary.
 
+M12 retains this database privilege boundary as an explicit transaction rather than hiding it in
+Terraform or the migration job. After foundation output and knowledge qualification,
+`app-platform-database-privileges` derives the exact database and three service-account roles,
+binds the application-rendered SQL by digest, obtains separate scope and SQL approvals, temporarily
+enables the Data API and the intent-bound operator's `cloudsqlsuperuser` IAM database identity,
+applies and read-verifies the grants, and removes both temporary capabilities in a mandatory
+cleanup path. Fresh cleanup readback is part of success evidence. `app-platform-migrate` consumes
+that evidence by digest, rejects a concurrent exact execution, and records either one successful
+schema-v6 readback or a separate bounded failed-attempt record; failure never becomes migration
+success evidence.
+
 The qualification command writes only namespaced synthetic state for two Principals, proves
 cross-Principal denial and restart durability, leaves an expired retention probe, and can verify
 that marker independently on a recovered target. The source retention job and final verification

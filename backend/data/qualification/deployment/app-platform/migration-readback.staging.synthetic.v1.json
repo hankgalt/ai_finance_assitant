@@ -2,6 +2,7 @@
   "application_source_revision": "5555555555555555555555555555555555555555",
   "backend_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "contract_version": 1,
+  "database_privilege_result_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   "deployment_stage": "qualification",
   "document_kind": "finance-migration-readback",
   "execution_name": "aifa-staging-migrate-00001",

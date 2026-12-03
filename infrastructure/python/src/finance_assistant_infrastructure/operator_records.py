@@ -55,6 +55,13 @@ RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
 INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
 PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
 MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
+DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH = Path("migration/database-privilege-operation.v1.json")
+DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH = Path("migration/database-privilege-result.v1.json")
+DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH = Path("migration/database-privileges.sql")
+DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH = Path(
+    "migration/database-privileges-verification.sql"
+)
+MIGRATION_ATTEMPTS_RELATIVE_PATH = Path("migration/attempts")
 KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
@@ -248,6 +255,72 @@ class ImagePublicationRecord(_ClosedModel):
         if failures:
             raise ValueError(f"image publication disagrees: {', '.join(failures)}")
         return self
+
+
+class DatabasePrivilegeOperationRecord(_ClosedModel):
+    """Approved immutable binding for temporary database privilege initialization."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-database-privilege-operation"] = (
+        "finance-database-privilege-operation"
+    )
+    deployment_id: DeploymentId
+    intent_digest: Digest
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    instance_name: Literal["aifa-staging-postgres"] = "aifa-staging-postgres"
+    database_name: Literal["aifa"] = "aifa"
+    schema_name: Literal["public"] = "public"
+    operator_account: str = Field(min_length=3, max_length=320)
+    migration_role: str = Field(min_length=3, max_length=320)
+    runtime_role: str = Field(min_length=3, max_length=320)
+    retention_role: str = Field(min_length=3, max_length=320)
+    policy_digest: Digest
+    verification_digest: Digest
+    approved_at: AwareDatetime
+    approved: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+
+class DatabasePrivilegeResultRecord(_ClosedModel):
+    """Completed grant verification and temporary-capability cleanup evidence."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-database-privilege-result"] = (
+        "finance-database-privilege-result"
+    )
+    deployment_id: DeploymentId
+    operation_digest: Digest
+    policy_digest: Digest
+    verification_digest: Digest
+    grants_verified: Literal[True] = True
+    temporary_owner_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
+    status: Literal["succeeded"] = "succeeded"
+    completed_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class MigrationAttemptRecord(_ClosedModel):
+    """Bounded immutable outcome for one failed exact migration execution."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-migration-attempt"] = "finance-migration-attempt"
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    backend_image: ImageReference
+    job_name: Literal["aifa-staging-migrate"] = "aifa-staging-migrate"
+    execution_name: str = Field(pattern=r"^aifa-staging-migrate-[a-z0-9-]{1,40}$")
+    failure_reason: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    failure_message: Literal["migration task failed"] = "migration task failed"
+    task_exit_codes: tuple[StrictInt, ...] = Field(max_length=32)
+    status: Literal["failed"] = "failed"
+    observed_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
 
 
 class SecretVersionBinding(_ClosedModel):
@@ -829,6 +902,144 @@ class OperatorRecordStore:
         if failures:
             raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
         return record
+
+    def write_database_privilege_operation(
+        self,
+        deployment_directory: Path,
+        record: DatabasePrivilegeOperationRecord,
+    ) -> Path:
+        """Append the approved role-policy binding before any temporary provider mutation."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "intent": record.intent_digest == document_digest(intent),
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "operator": record.operator_account == intent.authenticated_gcloud_account,
+            "policy": record.policy_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+                "database privilege policy",
+            ),
+            "verification": record.verification_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
+                "database privilege verification",
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"database privilege operation disagrees: {', '.join(failures)}"
+            )
+        path = directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_database_privilege_operation(
+        self,
+        deployment_directory: Path,
+    ) -> DatabasePrivilegeOperationRecord:
+        """Load and rebind the approved database role-policy operation."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
+            DatabasePrivilegeOperationRecord,
+            "database privilege operation",
+        )
+        intent = self.load_intent(directory)
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.intent_digest != document_digest(intent)
+            or record.application_source_revision != intent.application_source_revision
+            or record.project_id != intent.project_id
+            or record.project_number != intent.project_number
+            or record.operator_account != intent.authenticated_gcloud_account
+            or record.policy_digest
+            != file_digest(
+                directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+                "database privilege policy",
+            )
+            or record.verification_digest
+            != file_digest(
+                directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
+                "database privilege verification",
+            )
+        ):
+            raise OperatorRecordError("database privilege operation disagrees")
+        return record
+
+    def write_database_privilege_result(
+        self,
+        deployment_directory: Path,
+        record: DatabasePrivilegeResultRecord,
+    ) -> Path:
+        """Append success only after grants and provider cleanup are both verified."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        operation = self.load_database_privilege_operation(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "operation": record.operation_digest == document_digest(operation),
+            "policy": record.policy_digest == operation.policy_digest,
+            "verification": record.verification_digest == operation.verification_digest,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"database privilege result disagrees: {', '.join(failures)}")
+        path = directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_database_privilege_result(
+        self,
+        deployment_directory: Path,
+    ) -> DatabasePrivilegeResultRecord:
+        """Load exact grant verification and temporary-capability cleanup evidence."""
+
+        directory = self._require_directory(deployment_directory)
+        operation = self.load_database_privilege_operation(directory)
+        record = _read_model(
+            directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
+            DatabasePrivilegeResultRecord,
+            "database privilege result",
+        )
+        if (
+            record.deployment_id != operation.deployment_id
+            or record.operation_digest != document_digest(operation)
+            or record.policy_digest != operation.policy_digest
+            or record.verification_digest != operation.verification_digest
+        ):
+            raise OperatorRecordError("database privilege result disagrees")
+        return record
+
+    def write_migration_attempt(
+        self,
+        deployment_directory: Path,
+        record: MigrationAttemptRecord,
+    ) -> Path:
+        """Append one bounded failed-execution record without provider payloads."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        images = self.load_image_publication(directory)
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.application_source_revision != intent.application_source_revision
+            or record.project_id != intent.project_id
+            or record.backend_image != images.backend_image
+            or record.region != images.region
+        ):
+            raise OperatorRecordError("migration attempt disagrees with transaction")
+        path = directory / MIGRATION_ATTEMPTS_RELATIVE_PATH / f"{record.execution_name}.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
 
     def write_platform_integration(
         self,

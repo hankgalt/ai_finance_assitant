@@ -15,21 +15,26 @@ Status snapshot: 2026-12-02
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
   `feat/platform-application-attachments`. Pushed implementation checkpoints include the
-  qualification-aware bundle and handoff flow plus the exact-source image Make interface. Its
-  first manual run exposed a fixed-version `zlib1g` scan finding and a missing integration-PR image
-  gate; remediation and required-check enforcement are under review. No live Candidate apply,
-  target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
+  qualification-aware bundle and handoff flow plus the exact-source image Make interface. A private
+  Candidate transaction has applied bootstrap, delivery, and foundation and completed exact-image
+  and knowledge qualification. Its first migration execution failed before attachments; review
+  then found that M12 had no step to initialize the required base PostgreSQL grants, the
+  high-confidence repository-side cause. No target, registration, active route, owner
+  bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit and push the container remediation and integration-PR image gate,
-  require the resulting `build-scan` check to pass, then create a new immutable transaction for
-  that resulting revision and either run `make app-platform-candidate` or execute its shared Make
-  stages individually. The delivery sequence is Platform
+- **Immediate next step:** Commit, push, and pass the protected checks for the database-privilege
+  remediation, then create a successor immutable Candidate transaction for that exact revision;
+  the failed `20c439e` transaction remains historical and cannot be rebound. Reconcile its
+  foundation stages, repeat fresh knowledge qualification, run
+  `make app-platform-database-privileges DEPLOYMENT_ID=<successor-id>`, verify base-grant and
+  temporary-capability cleanup evidence, and then run `app-platform-migrate`. Continue only after
+  the exact schema-v6 success readback. The full delivery sequence is Platform
   project connection/bundle → immutable intent → intent-bound source-image workflow → `bootstrap`
   → `delivery` → provenance-verified Artifact Registry publication → `foundation` → fresh
-  knowledge/migration → `attachments` →
+  knowledge → database privileges/cleanup → migration → `attachments` →
   complete handoff/registration → owner bootstrap and credential-free EVAL-21. App Platform must
   also expose its reviewed whole-generation rollback/restoration lifecycle through a supported
   operator interface; its current `main` Make/CLI surface does not yet emit the evidence required
