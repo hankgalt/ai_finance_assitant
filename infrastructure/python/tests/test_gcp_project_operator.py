@@ -1152,6 +1152,7 @@ def test_cli_presents_recorded_project_environment_error_once(
     """Present the project-file boundary error safely without duplicate entry-point logging."""
 
     _set_project_environment(monkeypatch)
+    monkeypatch.setenv("FA_DEBUG", "0")
 
     def fail_read(*args: object, **kwargs: object) -> str:
         del args, kwargs
