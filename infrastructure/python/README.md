@@ -182,7 +182,12 @@ copied, the task checks `${DOCKER_CONFIG:-$HOME/.docker}/config.json` for the ex
 `gcloud` credential helper. An existing helper is reused without mutation; a missing helper is
 shown to the operator, requires a separate `y/N` approval, is configured through the active gcloud
 identity, and must pass file readback before publication continues. Source branch and revision are
-never operator parameters. If the publication record already exists, the task presents a distinct
+never operator parameters. New single-manifest copies use Buildx carbon-copy mode and require the
+revision tag itself plus the digest reference to resolve to the attested source digest. Tags
+created by the earlier default Buildx behavior may be reused without retagging only when their
+descriptor is an exact single-child index whose sole manifest is that attested digest and the
+digest reference remains readable; multi-child, malformed, missing, or unrelated descriptors fail
+closed. If the publication record already exists, the task presents a distinct
 revalidation prompt, rereads both source attestations and all three Artifact Registry tags, and
 returns `unchanged` without a copy, Docker-configuration change, or record write only when current
 state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or

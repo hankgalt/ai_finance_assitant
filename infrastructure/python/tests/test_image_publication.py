@@ -40,6 +40,7 @@ class FakeRegistryRunner:
     def __init__(self, docker_configuration_path: Path) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.target_digests: dict[str, str] = {}
+        self.target_descriptors: dict[str, dict[str, object]] = {}
         self.docker_configuration_path = docker_configuration_path
 
     def run(
@@ -55,6 +56,12 @@ class FakeRegistryRunner:
         self.calls.append(command)
         joined = " ".join(command)
         if command[:4] == ("docker", "buildx", "imagetools", "inspect"):
+            if "--raw" in command:
+                reference = command[4]
+                descriptor = self.target_descriptors.get(reference)
+                if descriptor is None:
+                    return CommandResult(1, "", "not found")
+                return CommandResult(0, json.dumps(descriptor), "")
             name = (
                 "backend"
                 if "backend" in joined
@@ -377,6 +384,11 @@ def test_publication_verifies_provenance_and_preserves_all_three_digests(
         sum(command[:4] == ("docker", "buildx", "imagetools", "create") for command in runner.calls)
         == 3
     )
+    assert all(
+        "--prefer-index=false" in command
+        for command in runner.calls
+        if command[:4] == ("docker", "buildx", "imagetools", "create")
+    )
     assert (
         sum(
             command[:4] == ("gcloud", "auth", "configure-docker", "us-west1-docker.pkg.dev")
@@ -410,6 +422,122 @@ def test_publication_verifies_provenance_and_preserves_all_three_digests(
         )
         == 1
     )
+
+
+def test_candidate_reuses_exact_single_manifest_wrappers_from_dirty_publication(
+    tmp_path: Path,
+) -> None:
+    """Bind an exact prior source without retagging Buildx's legacy single-child wrappers."""
+
+    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=RepositoryState(
+            revision=REVISION,
+            branch="feat/platform-application-attachments",
+            clean=True,
+            pushed=True,
+        ),
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 4, 5, 0, tzinfo=UTC),
+    )
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    directory = store.write_intent(intent, profile)
+    docker_configuration_path = tmp_path / "docker" / "config.json"
+    docker_configuration_path.parent.mkdir()
+    docker_configuration_path.write_text(
+        json.dumps({"credHelpers": {"us-west1-docker.pkg.dev": "gcloud"}}),
+        encoding="utf-8",
+    )
+    runner = FakeRegistryRunner(docker_configuration_path)
+    target_root = "us-west1-docker.pkg.dev/finance-app-staging/finance-containers"
+    target_names = {
+        "backend": "finance-assistant-backend",
+        "frontend": "finance-assistant-frontend",
+        "proxy": "cloud-sql-proxy",
+    }
+    wrapper_digests = {
+        "backend": f"sha256:{'d' * 64}",
+        "frontend": f"sha256:{'e' * 64}",
+        "proxy": f"sha256:{'f' * 64}",
+    }
+    for name, image_name in target_names.items():
+        tag = REVISION if name != "proxy" else f"proxy-{DIGESTS[name].removeprefix('sha256:')}"
+        reference = f"{target_root}/{image_name}:{tag}"
+        runner.target_digests[reference] = wrapper_digests[name]
+        runner.target_descriptors[reference] = {
+            "mediaType": "application/vnd.docker.distribution.manifest.list.v2+json",
+            "manifests": [
+                {
+                    "digest": DIGESTS[name],
+                    "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                    "platform": {"architecture": "amd64", "os": "linux"},
+                }
+            ],
+        }
+    authenticator = ArtifactRegistryDockerAuthenticator(
+        runner=runner,
+        configuration_path=docker_configuration_path,
+        confirm=lambda _prompt: False,
+        output=io.StringIO(),
+    )
+    policy = {
+        "source_repository": "hankgalt/ai_finance_assitant",
+        "source_repositories": {
+            "backend": "ghcr.io/hankgalt/ai-finance-assitant-backend",
+            "frontend": "ghcr.io/hankgalt/ai-finance-assitant-frontend",
+            "cloud_sql_proxy": ("gcr.io/cloud-sql-connectors/cloud-sql-proxy@" + DIGESTS["proxy"]),
+        },
+        "destination": {
+            "repository_id": "finance-containers",
+            "backend_image": target_names["backend"],
+            "frontend_image": target_names["frontend"],
+            "cloud_sql_proxy_image": target_names["proxy"],
+        },
+    }
+
+    result = publish_transaction_images(
+        store=store,
+        deployment_directory=directory,
+        region="us-west1",
+        runner=runner,
+        artifact_registry_authenticator=authenticator,
+        policy=policy,
+        published_at=datetime(2026, 12, 4, 5, 1, tzinfo=UTC),
+    )
+
+    assert result.status == "created"
+    assert result.record.backend_image.endswith(DIGESTS["backend"])
+    assert result.record.frontend_image.endswith(DIGESTS["frontend"])
+    assert result.record.cloud_sql_proxy_image.endswith(DIGESTS["proxy"])
+    assert not any(
+        command[:4] == ("docker", "buildx", "imagetools", "create") for command in runner.calls
+    )
+
+    backend_reference = f"{target_root}/{target_names['backend']}:{REVISION}"
+    backend_descriptor = runner.target_descriptors[backend_reference]
+    backend_manifests = backend_descriptor["manifests"]
+    assert isinstance(backend_manifests, list)
+    backend_manifests.append(
+        {
+            "digest": f"sha256:{'9' * 64}",
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "platform": {"architecture": "arm64", "os": "linux"},
+        }
+    )
+    with pytest.raises(ImagePublicationError, match="different digest"):
+        publish_transaction_images(
+            store=store,
+            deployment_directory=directory,
+            region="us-west1",
+            runner=runner,
+            artifact_registry_authenticator=authenticator,
+            policy=policy,
+        )
 
 
 def test_publication_replay_fails_closed_when_registry_tag_digest_changes(

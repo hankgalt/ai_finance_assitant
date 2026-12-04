@@ -7,19 +7,17 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Commits through `c65e1fc` on
-`feat/platform-application-attachments` are pushed implementation checkpoints. A later private
-dirty-test transaction completed the Finance layers, deployed and read back both Cloud Run targets,
-and produced the complete Application Handoff Request. App Platform compiled a matching integration
-bundle, attachment bundle, and registration intent, but registration failed atomically and
-published no generation. Live readback proved that both Finance services used load-balancer ingress
-and placed the identity-audience marker on revision-template metadata rather than the Cloud Run
-service; the backend additionally encountered App Platform's independent rejection of an unrelated
-secret-backed Qdrant environment entry. The current continuation corrects Finance Terraform,
-plan policy, live readback, fixtures, and authority to require internal-only ingress and the exact
-service-level audience annotation. App Platform is correcting its environment parser separately.
-Slice 4 has not exited: there is no App Platform registration, active route, owner bootstrap, or
-Candidate evidence. Slice 4 exits only when one exact pushed non-`main` revision is available to the owner at
+revision `6aa98b2`. Slice 4 is current. A clean-pushed dirty-test transaction at revision
+`dc8aacc` completed the Finance layers, target readback, and handoff after the Cloud Run posture and
+App Platform environment-parser corrections. The operator reports that App Platform registered
+that non-qualifying dirty-test handoff and returned successful application status; no owner
+bootstrap ran. A subsequent Candidate transaction for the same revision stopped at image
+publication because the earlier Buildx copy placed each exact source manifest under a new
+single-child manifest-list digest. Finance now accepts only that exact legacy wrapper without
+retagging and creates future copies in carbon-copy mode with direct tag readback. This source
+change requires a fresh Candidate successor after commit and push. Slice 4 has not exited: there is
+no owner bootstrap or Candidate evidence. Slice 4 exits only when one exact pushed non-`main`
+revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
 
@@ -471,12 +469,13 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch. A private exact Candidate
-transaction applied bootstrap, delivery, and foundation and completed knowledge qualification.
-The first migration execution failed with a bounded nonzero task result. Subsequent readback showed
-that the repository created IAM users but had no M12 step to install the reviewed base role grants,
-the high-confidence repository-side cause. No attachments or Platform
-registration were attempted**.
+Current delivery state: **in progress on the Slice 4 work branch. The operator reports successful
+registration and status readback for the complete `dc8aacc` dirty-test handoff; that operation
+grants no Candidate authority and did not bootstrap an owner. Candidate transaction
+`20261204T050646Z-dc8aacccd8d4-r18` then stopped before image publication because the earlier
+digest-preserving Buildx copy had represented each source manifest with a single-child wrapper
+tag. The wrapper correction changes Finance source, so r18 remains immutable failed Candidate
+history and a clean pushed successor must repeat the Candidate transaction**.
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -1276,6 +1275,35 @@ Verification evidence for this correction:
 | focused image-publication and Make-interface tests | passed; 57 tests covered configured-helper reuse, approval-gated configuration, persisted readback, denial and invalid-readback refusal, unexpected file-boundary diagnostics, exact publication replay, and global `FA_DEBUG` propagation |
 | `make app-platform-infrastructure-check` | passed with network access to the Terraform provider registry; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
 | `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+Artifact Registry single-manifest wrapper correction on 2026-12-03:
+
+- Candidate transaction `20261204T050646Z-dc8aacccd8d4-r18` stopped at image publication because
+  the existing backend and frontend revision tags resolved to Buildx-created manifest-list digests,
+  while their sole child manifests were the exact GHCR source digests attested for revision
+  `dc8aacccd8d4b09c4d48dd9b4e14b24c8156702d`. This was a representation mismatch left by the
+  earlier copy command, not a dirty-versus-Candidate policy difference or rebuilt source image;
+- future copies use Buildx carbon-copy mode with `--prefer-index=false`, then require both the
+  immutable revision tag and the digest reference to read back as the attested source digest. A
+  failed tag readback therefore cannot be hidden by an otherwise-addressable child manifest;
+- Finance accepts an existing wrapper without registry mutation only when its raw descriptor is a
+  Docker or OCI index with exactly one Docker or OCI image-manifest child equal to the attested
+  source digest and that digest remains addressable in the destination repository. A malformed,
+  multi-child, or unrelated descriptor fails closed. Finance neither retags nor deletes the prior
+  wrapper; and
+- r18 remains immutable failed history. Because this correction changes Finance source, r18 cannot
+  be repaired or rebound. After this change is committed and pushed, the operator must create a
+  clean Candidate successor transaction for that exact new revision.
+
+Verification evidence for this correction:
+
+| Gate | Result |
+| --- | --- |
+| red/green wrapper regression | failed before the correction with `immutable target tag already has a different digest`; passed afterward for the exact one-child wrapper and retained rejection of a multi-child wrapper |
+| focused image-publication tests | passed; all 8 image-publication tests cover carbon-copy creation, exact tag-and-digest readback, exact legacy-wrapper reuse without copying, and immutable mismatch refusal |
+| read-only provider replay | passed for the existing backend, frontend, and Cloud SQL proxy tags; each exact attested child manifest resolved without a copy, retag, delete, or operator-record write |
+| `make app-platform-infrastructure-check` | passed with network access to the Terraform provider registry; 190 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
+| `make verify` | passed; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 190 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

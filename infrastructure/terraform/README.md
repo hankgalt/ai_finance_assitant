@@ -328,7 +328,11 @@ make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 alias—owns Artifact Registry Docker-helper readiness. The operator does not
 run `gcloud auth configure-docker` separately: when a missing target requires a copy, the task
 reuses an exact existing regional `gcloud` helper or asks before configuring and read-verifying it.
-An exact publication replay performs no Docker-configuration mutation.
+New single-manifest copies disable Buildx's index preference and require exact revision-tag
+digest readback. A legacy wrapper created by the earlier default is reusable without mutation only
+when it contains exactly the attested source manifest and that digest remains readable in the
+Finance registry. Multi-child or unrelated wrappers fail closed. An exact publication replay
+performs no Docker-configuration mutation.
 
 Each layer invocation validates and skips exact completed stages. The individual
 input/plan/apply/output tasks use the same logic: an exact stage reports `unchanged`, an absent stage

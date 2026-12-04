@@ -36,6 +36,14 @@ from finance_assistant_infrastructure.operator_records import (
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 IMAGE_POLICY_PATH = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
+_INDEX_MEDIA_TYPES = {
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.index.v1+json",
+}
+_MANIFEST_MEDIA_TYPES = {
+    "application/vnd.docker.distribution.manifest.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+}
 
 
 class ImagePublicationError(RuntimeError):
@@ -299,6 +307,38 @@ def _require_repository(runner: CommandRunner, *, project_id: str, region: str) 
         raise ImagePublicationError("Finance Artifact Registry repository is unavailable")
 
 
+def _single_child_manifest_digest(runner: CommandRunner, reference: str) -> str:
+    """Return the sole image manifest contained by one legacy Buildx wrapper tag."""
+
+    result = runner.run(
+        ["docker", "buildx", "imagetools", "inspect", reference, "--raw"],
+        timeout_seconds=120,
+    )
+    if result.returncode != 0:
+        raise ImagePublicationError("immutable target tag descriptor could not be verified")
+    try:
+        document = json.loads(result.stdout)
+        manifests = document["manifests"]
+        child = manifests[0]
+        digest = child["digest"]
+        media_type = child["mediaType"]
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError) as error:
+        raise ImagePublicationError("immutable target tag descriptor is invalid") from error
+    if (
+        not isinstance(document, Mapping)
+        or document.get("mediaType") not in _INDEX_MEDIA_TYPES
+        or not isinstance(manifests, list)
+        or len(manifests) != 1
+        or not isinstance(child, Mapping)
+        or media_type not in _MANIFEST_MEDIA_TYPES
+        or not isinstance(digest, str)
+        or len(digest) != 71
+        or not digest.startswith("sha256:")
+    ):
+        raise ImagePublicationError("immutable target tag descriptor is invalid")
+    return digest
+
+
 def _copy_if_needed(
     runner: CommandRunner,
     *,
@@ -314,9 +354,25 @@ def _copy_if_needed(
     tagged_target = f"{target_repository}:{target_tag}"
     existing = _gcloud_digest(runner, reference=tagged_target, project_id=project_id)
     if existing is not None:
-        if existing != source_digest:
+        if existing == source_digest:
+            return f"{target_repository}@{existing}"
+        artifact_registry_authenticator.ensure(f"{region}-docker.pkg.dev")
+        try:
+            wrapped_digest = _single_child_manifest_digest(runner, tagged_target)
+        except ImagePublicationError as error:
+            raise ImagePublicationError(
+                "immutable target tag already has a different digest"
+            ) from error
+        if wrapped_digest != source_digest:
             raise ImagePublicationError("immutable target tag already has a different digest")
-        return f"{target_repository}@{existing}"
+        observed = _gcloud_digest(
+            runner,
+            reference=f"{target_repository}@{source_digest}",
+            project_id=project_id,
+        )
+        if observed != source_digest:
+            raise ImagePublicationError("immutable target source manifest is unavailable")
+        return f"{target_repository}@{source_digest}"
     if not copy_missing:
         raise ImagePublicationError("recorded Artifact Registry target is unavailable")
     _require_repository(runner, project_id=project_id, region=region)
@@ -327,6 +383,7 @@ def _copy_if_needed(
             "buildx",
             "imagetools",
             "create",
+            "--prefer-index=false",
             "--tag",
             tagged_target,
             f"{source}@{source_digest}",
@@ -335,12 +392,17 @@ def _copy_if_needed(
     )
     if result.returncode != 0:
         raise ImagePublicationError("digest-preserving image copy failed")
+    observed_tag = _gcloud_digest(
+        runner,
+        reference=tagged_target,
+        project_id=project_id,
+    )
     observed = _gcloud_digest(
         runner,
         reference=f"{target_repository}@{source_digest}",
         project_id=project_id,
     )
-    if observed != source_digest:
+    if observed_tag != source_digest or observed != source_digest:
         raise ImagePublicationError("Artifact Registry did not preserve the source digest")
     return f"{target_repository}@{observed}"
 
