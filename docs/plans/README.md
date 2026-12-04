@@ -14,44 +14,32 @@ Status snapshot: 2026-12-04
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. The operator reports that Candidate r20
-  (`20261204T060026Z-c5044beb2d31-r20`) deployed and App Platform successfully registered/read back
-  its complete generation. No owner was bootstrapped. Review then found that the prior
-  `bootstrap-owner` Make target ran a local persistence CLI and could select SQLite even though the
-  deployed Cloud SQL database is PSC-only. The correction replaces that seam with a dedicated
-  Finance Cloud Run job, temporary Secret Manager challenge version, exact generation/transaction
-  validation, and immutable bootstrap evidence. It changes both source and foundation posture, so
-  r20 remains immutable registered history and cannot satisfy Candidate Qualification. Candidate
-  r22 then reached foundation apply, where Cloud Run refused the owner-bootstrap job because its
-  environment referenced Secret Manager `latest` before the operator-created temporary version
-  existed. The current correction removes that apply-time dependency: Terraform supplies only a
-  non-secret resource path and the dedicated job retrieves and integrity-checks the temporary
-  version at execution. Candidate r23 then stopped before foundation apply because Terraform
-  correctly marked the failed, never-executed r22 owner-bootstrap job tainted while Finance plan
-  policy rejected every replacement indiscriminately. The bounded correction permits only that
-  exact stable-identity, zero-execution tainted-job recovery and retains explicit saved-plan apply
-  approval. Candidate r24 (`20261204T164159Z-9f68f2172eb2-r24`) subsequently reached successful
-  App Platform registration and application-status readback. No owner was bootstrapped. Registration
-  verification is a read-only Candidate-qualification check over durable App Platform-owned state;
-  owner bootstrap independently uses the already imported Platform Integration Bundle and durable
-  Finance database.
-- The first r24 owner-bootstrap job execution failed before arming because its dedicated database
-  role could not read `schema_migrations`, which the job must inspect before using the two mutable
-  bootstrap tables. The correction adds that read-only grant to every future migration execution
-  and provides an append-only, separately approved amendment for r24 without changing its
-  Deployment Intent or rewriting its completed privilege evidence.
+  `feat/platform-application-attachments`. Candidate r24
+  (`20261204T164159Z-9f68f2172eb2-r24`) reached successful App Platform registration and
+  application-status readback, but disabled Cloud Run target URIs made both registered attachments
+  unavailable to Shared Edge. A bounded live test confirmed that retaining the internal,
+  IAM-protected provider URIs restores routing. No owner was bootstrapped, and r24 cannot satisfy
+  the Candidate gate. Registration verification remains a separate read-only
+  Candidate-qualification check over durable App Platform-owned state.
+- The first r24 deployment-bound bootstrap job and its follow-up privilege amendment both failed
+  safely before the singleton bootstrap state was armed. Those attempts exposed the wrong
+  lifecycle seam: initial owner creation does not belong to one immutable deployment transaction.
+  ADR-034 now defines `make bootstrap-owner` as a standalone one-time Finance application
+  operation. It temporarily enables the Data API and the authenticated operator's IAM database
+  identity, directly arms and reads the existing singleton row, completes Platform login, then
+  removes that temporary identity and disables the Data API. No persistent bootstrap job, service
+  account, secret, database user, Deployment Intent, or amendment is required.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Merge and push the corrected owner-bootstrap privilege boundary. Then,
-  for r24, run
-  `make app-platform-registration-verify DEPLOYMENT_ID=<r24-id>
-  APPS_PLATFORM_REPOSITORY=<absolute-checkout>` as Candidate qualification and independently run
-  `make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<r24-id>` and then
-  `make bootstrap-owner DEPLOYMENT_ID=<r24-id>`, followed by the credential-free EVAL-21 product
-  gate. Future deployment transactions install and prove the grant in their normal approved
-  migration execution and skip the amendment task.
+- **Immediate next step:** Commit and push the standalone owner-bootstrap and attachment-URI
+  corrections, then produce a successor Candidate transaction whose plan and live readback retain
+  both provider-derived HTTPS `run.app` targets behind internal ingress and exact Invoker IAM.
+  Register and verify that successor before independently running `make bootstrap-owner`, followed
+  by the credential-free EVAL-21 product gate. The existing unused
+  `principal_bootstrap_state` singleton is the required starting posture; it is updated and
+  consumed atomically rather than recreated.
   App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
   through a supported operator interface; that evidence remains required for the final Slice 4
   gate.

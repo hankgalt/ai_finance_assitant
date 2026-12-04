@@ -663,9 +663,12 @@ incorrectly owned, publicly invokable, on the wrong network/audience/stage, or o
 neither activates. The frontend must therefore be a verifying runtime, not static Nginx alone.
 Each target carries the platform-readable `application_id=finance-assistant` and
 `state_owner=application` labels, permits internal ingress only with the Invoker IAM check enabled,
+retains its provider-derived HTTPS `run.app` URI for Shared Edge resolution,
 exposes the exact assertion audience through both the service-level
 `comfforts.com/identity-audience` annotation and `APP_PLATFORM_ASSERTION_AUDIENCE` environment
 variable, and grants the exact edge caller both `roles/run.viewer` and `roles/run.invoker`.
+The retained target URI does not permit ordinary direct access; internal ingress and exact Invoker
+IAM remain the access boundary. Finance readback rejects a disabled, absent, or malformed URI.
 Revision-template annotations do not satisfy platform target readback. Finance's
 `AIFA_APP_PLATFORM_*` runtime values remain present independently for application verification.
 
@@ -684,26 +687,27 @@ Membership is coarse admission only; Finance remains authoritative for Principal
 owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
 Email is optional display metadata, never identity or authority. Finance first emits the complete
 Application Handoff Request from bundle-bound target readback and App Platform activates the
-candidate route. Finance then runs
-`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`. The operator validates the exact
-active generation and transaction-bound job, creates one temporary challenge-secret version
-through stdin, and starts a dedicated Finance Cloud Run job on the deployed Cloud SQL/PSC path.
-The Terraform job definition carries only the exact non-secret Secret Manager resource path, so
-foundation apply does not require a payload version. At execution the job uses its separate service
-account to access the operator-created `latest` version, verifies its CRC32C response, constrains
-the challenge, and writes only the challenge hash to the two Principal-bootstrap tables; the
-backend runtime cannot read the secret. After the job reports that deployed state is armed, the
-operator destroys the secret version before opening the App Platform logout journey.
+candidate route. Finance then runs the standalone one-time application operation
+`make bootstrap-owner`. It validates the configured Finance project, active gcloud identity, live
+backend posture, schema v6, existing singleton bootstrap row, and empty Principal store. After
+explicit approvals it temporarily enables the Cloud SQL Data API and creates that operator as an
+IAM database user with only the roles needed to inspect and atomically arm the application-owned
+bootstrap tables. It generates a short-lived challenge in memory, stores only its digest and
+expiry in PostgreSQL, and opens the App Platform logout/login journey. It creates no Cloud Run job,
+Secret Manager payload, durable bootstrap service account, deployment amendment, or Platform
+operation.
 The intended owner completes login through the Finance bootstrap route. Finance independently
 verifies the resulting assertion, requires an empty Principal table and unused durable marker,
 atomically creates the owner, consumes the challenge and marker, and reads back the owner Principal
-plus method, time, integration-bundle digest, and identity-contract version. The operator writes a
-mode-0600 record bound to the job execution, Platform generation, and exact transaction documents.
-It stores no challenge, assertion, issuer, subject, email, session material, database configuration,
-or durable copy of current Platform Membership. Ordinary runtime requests never bootstrap a
-Principal; later subjects are denied until a Finance Principal is explicitly provisioned. Platform
-logout ends the Platform Session; Finance Session archive and deletion remain separate application
-operations.
+plus method, time, and identity-contract version. The operator writes a
+mode-0600 standalone approval/result pair, then removes the temporary database user and disables
+the Data API on every exit path. It stores no challenge, assertion, issuer, subject, email, session
+material, database configuration, or durable copy of current Platform Membership. The durable
+singleton is the idempotency authority: a valid already-consumed owner returns `unchanged` without
+another browser ceremony, while invalid state or another live challenge fails closed. Ordinary
+runtime requests never bootstrap a Principal; later subjects are denied until a Finance Principal
+is explicitly provisioned. Platform logout ends the Platform Session; Finance Session archive and
+deletion remain separate application operations.
 
 ### 15.3 Handoff and lifecycle
 

@@ -1,11 +1,10 @@
 locals {
   service_accounts = {
-    frontend        = "finance-frontend"
-    runtime         = "finance-backend"
-    migration       = "finance-migration"
-    owner_bootstrap = "finance-owner-bootstrap"
-    retention       = "finance-retention"
-    release         = "finance-knowledge-release"
+    frontend  = "finance-frontend"
+    runtime   = "finance-backend"
+    migration = "finance-migration"
+    retention = "finance-retention"
+    release   = "finance-knowledge-release"
   }
 
   database_roles = {
@@ -23,14 +22,6 @@ locals {
     }
     migration_instance_user = {
       identity = "migration"
-      role     = "roles/cloudsql.instanceUser"
-    }
-    owner_bootstrap_client = {
-      identity = "owner_bootstrap"
-      role     = "roles/cloudsql.client"
-    }
-    owner_bootstrap_instance_user = {
-      identity = "owner_bootstrap"
       role     = "roles/cloudsql.instanceUser"
     }
     retention_client = {
@@ -114,28 +105,6 @@ resource "google_secret_manager_secret" "qdrant_release" {
   }
 }
 
-resource "google_secret_manager_secret" "owner_bootstrap_challenge" {
-  project             = var.project_id
-  secret_id           = "finance-staging-owner-bootstrap-challenge"
-  deletion_protection = false
-
-  replication {
-    user_managed {
-      replicas {
-        location = var.region
-      }
-    }
-  }
-
-  labels = {
-    application = "finance-assistant"
-    capability  = "identity-bootstrap"
-    environment = "staging"
-    managed-by  = "terraform"
-    state-owner = "application"
-  }
-}
-
 resource "google_secret_manager_secret_iam_member" "runtime_qdrant" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.qdrant_runtime.secret_id
@@ -150,13 +119,6 @@ resource "google_secret_manager_secret_iam_member" "release_qdrant" {
   member    = "serviceAccount:${google_service_account.workload["release"].email}"
 }
 
-resource "google_secret_manager_secret_iam_member" "owner_bootstrap_challenge" {
-  project   = var.project_id
-  secret_id = google_secret_manager_secret.owner_bootstrap_challenge.secret_id
-  role      = "roles/secretmanager.secretAccessor"
-  member    = "serviceAccount:${google_service_account.workload["owner_bootstrap"].email}"
-}
-
 module "managed_state" {
   source = "../managed_state_psc"
 
@@ -167,10 +129,9 @@ module "managed_state" {
   tier             = var.database_tier
   platform_network = var.platform_network
   service_account_emails = {
-    runtime         = google_service_account.workload["runtime"].email
-    migration       = google_service_account.workload["migration"].email
-    owner_bootstrap = google_service_account.workload["owner_bootstrap"].email
-    retention       = google_service_account.workload["retention"].email
+    runtime   = google_service_account.workload["runtime"].email
+    migration = google_service_account.workload["migration"].email
+    retention = google_service_account.workload["retention"].email
   }
 
 }
@@ -178,26 +139,21 @@ module "managed_state" {
 module "managed_state_jobs" {
   source = "../managed_state_jobs"
 
-  project_id                = var.project_id
-  region                    = var.region
-  environment               = "staging"
-  backend_image             = var.backend_image
-  cloud_sql_proxy_image     = var.cloud_sql_proxy_image
-  cloud_sql_proxy_ip_type   = "psc"
-  vpc_egress                = "ALL_TRAFFIC"
-  network_id                = var.platform_network.network_reference
-  subnetwork_id             = var.platform_network.subnetwork_reference
-  instance_connection_name  = module.managed_state.instance_connection_name
-  database_name             = module.managed_state.database_name
-  integration_bundle_digest = var.integration_bundle_digest
-  owner_bootstrap_challenge_secret_id = (
-    google_secret_manager_secret.owner_bootstrap_challenge.secret_id
-  )
+  project_id               = var.project_id
+  region                   = var.region
+  environment              = "staging"
+  backend_image            = var.backend_image
+  cloud_sql_proxy_image    = var.cloud_sql_proxy_image
+  cloud_sql_proxy_ip_type  = "psc"
+  vpc_egress               = "ALL_TRAFFIC"
+  network_id               = var.platform_network.network_reference
+  subnetwork_id            = var.platform_network.subnetwork_reference
+  instance_connection_name = module.managed_state.instance_connection_name
+  database_name            = module.managed_state.database_name
   service_account_emails = {
-    runtime         = google_service_account.workload["runtime"].email
-    migration       = google_service_account.workload["migration"].email
-    owner_bootstrap = google_service_account.workload["owner_bootstrap"].email
-    retention       = google_service_account.workload["retention"].email
+    runtime   = google_service_account.workload["runtime"].email
+    migration = google_service_account.workload["migration"].email
+    retention = google_service_account.workload["retention"].email
   }
 }
 

@@ -130,7 +130,6 @@ def _knative_provider_readback() -> dict[str, Any]:
                     "comfforts.com/identity-audience": service_annotations[
                         "comfforts.com/identity-audience"
                     ],
-                    "run.googleapis.com/default-url-disabled": "true",
                     "run.googleapis.com/ingress": "internal",
                 },
                 "labels": service["labels"],
@@ -148,6 +147,7 @@ def _knative_provider_readback() -> dict[str, Any]:
             "status": {
                 "conditions": [{"status": "True", "type": "Ready"}],
                 "latestReadyRevisionName": service["latestReadyRevision"],
+                "url": service["uri"],
             },
         }
     return selected
@@ -169,7 +169,7 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                 "after": {
                     "name": name,
                     "ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
-                    "default_uri_disabled": True,
+                    "default_uri_disabled": False,
                     "annotations": {"comfforts.com/identity-audience": identity["audience"]},
                     "labels": {
                         "application_id": "finance-assistant",
@@ -537,6 +537,9 @@ def test_exact_attachment_plan_passes_and_policy_drift_fails() -> None:
     public_ingress = deepcopy(plan)
     public_ingress["resource_changes"][0]["change"]["after"]["ingress"] = "INGRESS_TRAFFIC_ALL"
     invalid_plans.append(public_ingress)
+    disabled_target = deepcopy(plan)
+    disabled_target["resource_changes"][0]["change"]["after"]["default_uri_disabled"] = True
+    invalid_plans.append(disabled_target)
     load_balancer_ingress = deepcopy(plan)
     load_balancer_ingress["resource_changes"][0]["change"]["after"]["ingress"] = (
         "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
@@ -587,6 +590,26 @@ def test_provider_readback_emits_complete_canonical_pair_only() -> None:
             _configuration(),
             _integration(),
             _provider_documents(load_balancer_ingress),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+    disabled_target = deepcopy(_object(PROVIDER_READBACK))
+    disabled_target["api"]["service"]["defaultUriDisabled"] = True
+    with pytest.raises(CloudRunReadbackError, match="default target URI is disabled"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(disabled_target),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+    missing_target_uri = deepcopy(_object(PROVIDER_READBACK))
+    missing_target_uri["api"]["service"].pop("uri")
+    with pytest.raises(CloudRunReadbackError, match="target URI is unavailable"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(missing_target_uri),
             observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
         )
 

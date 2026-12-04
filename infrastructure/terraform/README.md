@@ -121,15 +121,16 @@ operation into four independently reviewed state layers:
    Run service family.
 
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
-a backend so CI can plan and review their complete 64-resource posture without credentials or
+a backend so CI can plan and review their complete 56-resource posture without credentials or
 cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
 attachment family.
 
 All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
 Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
 service accounts and IAM, alert-only budget, secret metadata without payloads, Cloud SQL
-PostgreSQL, migration/qualification/retention jobs, the dedicated owner-bootstrap job/identity and
-ephemeral challenge-secret metadata, and the ADR-035 database endpoint/private DNS resources.
+PostgreSQL, migration/qualification/retention jobs, and the ADR-035 database endpoint/private DNS
+resources. Initial-owner bootstrap uses a temporary operator capability and therefore contributes
+no durable foundation job, service account, database user, or challenge-secret resource.
 Attachments own exactly the separate private frontend/backend Cloud Run services and
 their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
 State, public DNS/OAuth, or former-project cleanup.
@@ -193,7 +194,10 @@ Slice 4 adds separate attachment roots without merging their state with the foun
 Both Cloud Run services use internal-only ingress and carry the exact Platform assertion audience
 as a service-level `comfforts.com/identity-audience` annotation plus the literal
 `APP_PLATFORM_ASSERTION_AUDIENCE` runtime variable. Revision-template annotations and
-`internal-and-cloud-load-balancing` ingress do not satisfy App Platform target readback.
+`internal-and-cloud-load-balancing` ingress do not satisfy App Platform target readback. Each
+service retains its provider-derived HTTPS `run.app` URI because Shared Edge resolves that target
+at request time; internal ingress and exact Invoker IAM, rather than URI removal, enforce private
+access.
 
 Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
 global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
@@ -266,12 +270,10 @@ without replanning. Slice 4 owns the live credential-free Candidate deployment a
 Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
 profile and then proves credential-free restoration.
 
-Plan policy refuses replacements by default. It permits only one bounded failed-apply recovery:
-Terraform may replace the exact `owner_bootstrap` Cloud Run job when the provider marks that job
-tainted, its project/location/name identity is unchanged, and provider readback proves it has never
-executed. The review records that action as one delete plus one create and preserves the normal
-explicit apply approval. An executed job, identity change, other Cloud Run job, or any replacement
-of database, PSC, IAM, service-account, secret, or DNS resources remains refused.
+Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
+Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
+superseded resources are residual managed state; removing them requires a separately reviewed
+foundation reconciliation and is not performed by `make bootstrap-owner`.
 
 Bootstrap preserves that plan/apply separation while making the state bucket reusable across
 immutable deployment transactions. Before planning, Finance reads the exact bucket and
@@ -312,16 +314,10 @@ creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `fou
 release without persisting key payloads; delegates to the separate approval-gated
 `app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
 before executing the exact migration job; compiles the complete
-handoff; registers both targets atomically; and runs
-`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` plus the credential-free browser
-journey. Owner bootstrap validates the exact registered generation, launches the Finance-owned
-Cloud Run job against deployed Cloud SQL, destroys its temporary challenge-secret version before
-opening Platform login, and writes bounded immutable evidence. Terraform supplies only the
-non-secret Secret Manager resource path; the job uses its dedicated identity to retrieve and
-integrity-check the temporary version at execution, so foundation deployment does not depend on a
-pre-existing challenge payload. It captures the machine-readable
-Platform handoff, registration, and active-generation results in the transaction rather than asking
-the operator to restate them. Each
+handoff and stops at the App Platform boundary. Platform registration and read-only registration
+verification are separate operator steps. After the route is active, `make bootstrap-owner` runs
+the standalone one-time application lifecycle with temporary Data API/IAM database access and no
+deployment transaction or App Platform task. Each
 Terraform operation still presents its selected identity, project, source, layer, and effects and
 requires explicit approval before provider access and mutation.
 
@@ -340,7 +336,7 @@ make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 ```
 
 After the stepwise operator separately creates the handoff and App Platform registers the complete
-generation, run `make bootstrap-owner DEPLOYMENT_ID=<id>`. The old bundle/digest-parameterized
+generation, run `make bootstrap-owner`. The old bundle/digest-parameterized
 local backend command is not a deployment interface: it could select SQLite on the operator laptop
 and cannot reach the PSC-only Cloud SQL database.
 

@@ -88,11 +88,13 @@ resource "terraform_data" "migration_gate" {
 }
 
 resource "google_cloud_run_v2_service" "backend" {
-  project              = var.project_id
-  location             = var.region
-  name                 = "finance-backend"
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
-  default_uri_disabled = true
+  project  = var.project_id
+  location = var.region
+  name     = "finance-backend"
+  ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  # Shared Edge resolves the provider-derived run.app URI at request time. Internal ingress and
+  # exact Invoker IAM keep that URI private; disabling it makes the registered target unroutable.
+  default_uri_disabled = false
   launch_stage         = "BETA"
   deletion_protection  = false
   annotations = {
@@ -227,11 +229,13 @@ resource "google_cloud_run_v2_service" "backend" {
 }
 
 resource "google_cloud_run_v2_service" "frontend" {
-  project              = var.project_id
-  location             = var.region
-  name                 = "finance-frontend"
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
-  default_uri_disabled = true
+  project  = var.project_id
+  location = var.region
+  name     = "finance-frontend"
+  ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  # Shared Edge resolves the provider-derived run.app URI at request time. Internal ingress and
+  # exact Invoker IAM keep that URI private; disabling it makes the registered target unroutable.
+  default_uri_disabled = false
   launch_stage         = "BETA"
   deletion_protection  = false
   annotations = {

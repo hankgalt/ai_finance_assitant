@@ -274,7 +274,7 @@ def _review_service(
     interfaces = vpc.get("network_interfaces") if isinstance(vpc, Mapping) else None
     valid = {
         "ingress": service.get("ingress") == "INGRESS_TRAFFIC_INTERNAL_ONLY",
-        "default URI": service.get("default_uri_disabled") is True,
+        "default URI enabled": service.get("default_uri_disabled") is False,
         "application label": labels.get("application_id") == "finance-assistant",
         "attachment label": labels.get("attachment") == expected[0],
         "attachment revision": labels.get("attachment-rev")

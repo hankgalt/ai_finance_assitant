@@ -5,6 +5,9 @@ Terraform plan qualification, GCP project and Cloud Run target readback, and
 fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
 all-or-none provider-readback adapter, and operator checks. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
+Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
+enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
+does not replace the ingress or IAM access boundary.
 
 The package manages only the greenfield Finance Application State selected by M12. It does not
 import, migrate, reconcile, destroy, or clean resources, Terraform state, Principals, data, OAuth,
@@ -245,45 +248,36 @@ It is independent of owner bootstrap.
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
 ```bash
-make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
+make bootstrap-owner
 ```
 
-For a legacy Candidate whose completed immutable database-privilege operation predates the
-owner-bootstrap schema-version read, first run:
+This is a standalone one-time application operation, not a deployment stage or backend local
+persistence CLI. It requires only `.env/.gcp.env`, an authenticated gcloud operator with the shown
+permissions, the live registered Finance backend, and migrated Cloud SQL Application State. It
+does not accept a deployment ID, read a Deployment Intent, invoke an App Platform command, or use a
+permanent bootstrap job, service account, secret, or database user.
 
-```bash
-make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<candidate-deployment-id>
-```
+The first approval temporarily enables the Cloud SQL Data API and creates the active gcloud account
+as a `CLOUD_IAM_USER` with `cloudsqlsuperuser` plus membership in the Finance migration role. The
+operator verifies the exact identity and both memberships. It then reads schema v6, the existing
+`principal_bootstrap_state` singleton, and the Principal count. The migration-created unused row is
+the required starting posture and is not recreated. A valid already-consumed owner returns an
+idempotent `unchanged` result without opening a browser.
 
-This is an append-only compatibility operation, not a new deployment. It displays the exact
-read-only `schema_migrations` grant, asks separately before preparing and executing it, temporarily
-uses the Data API and operator database identity, verifies the resulting least-privilege posture,
-removes both temporary capabilities, and records a digest-linked amendment beside the original
-unchanged privilege and migration results. New deployment transactions install the grant through
-their ordinary approved `app-platform-migrate` execution, declare it in the migration readback,
-and do not need this amendment.
+No Platform Integration Bundle, digest, registration artifact, Deployment Intent, or earlier
+operator record participates in this flow. Registration remains a separate qualification gate. A
+later deployment cannot reopen bootstrap or invalidate an otherwise valid existing owner.
 
-This is an infrastructure operator, not the backend's local persistence CLI. It validates the
-Candidate intent, active gcloud account, Platform Integration Bundle, exact foundation output,
-backend image, and live `aifa-staging-bootstrap-owner` job. It does not consume or copy Platform
-registration artifacts; registration verification is a separate Candidate-qualification check.
-The job must use the dedicated
-`finance-owner-bootstrap` service account, exact integration-bundle digest, and secret-backed
-challenge resource path. The job definition contains no secret-version reference; at execution the
-dedicated identity reads and integrity-checks the one operator-created Secret Manager version.
-After explicit approval, the operator refuses any enabled residual challenge
-version, sends one generated challenge to Secret Manager through gcloud stdin, starts the job, and
-waits for its non-secret armed marker. It destroys the exact version before opening the Platform
-logout/login URL and repeats cleanup on failed paths. The job uses deployed Cloud SQL through PSC;
-the operator laptop never opens or writes a local SQLite database.
+The second approval generates a ten-minute challenge in memory, stores only its SHA-256 digest,
+opens the Platform logout/login URL, and waits for the runtime to atomically consume the marker and
+create the owner from the verified assertion. Every exit path clears this attempt's unconsumed
+challenge, deletes the temporary database identity, and disables the Data API. Standalone
+mode-0600 approval and result records are written under
+`.operator-records/staging/owner-bootstrap/<operation-id>/`. They record no raw challenge,
+assertion, issuer, subject, email, session material, database configuration, or provider payload.
 
-Success writes mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
-image/foundation, Platform Integration Bundle, Cloud Run execution, Principal ID, and bounded
-database readback. It records no
-challenge, secret value, assertion, issuer, subject, email, session material, or database
-configuration. An exact local record returns `unchanged`; if only that local record was lost after
-database consumption, the deployed job may recover the bounded durable result without rearming the
-bootstrap marker. Candidate product qualification includes this record in its prior-evidence set.
+The operator does not read or execute r24's residual bootstrap job, challenge secret, service
+account, database user, deployment records, or Platform registration artifacts.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 
@@ -305,7 +299,7 @@ and evidence digests, complete prior release-key cleanup, and current live readb
 a reuse-of-reuse chain or digest mismatch fails before attachment input can be compiled.
 
 The first task derives the Cloud SQL instance, database, and
-migration/owner-bootstrap/runtime/retention identities
+migration/runtime/retention identities
 from exact foundation output and requires the active gcloud account frozen in the Deployment
 Intent. The repository-level operator wrapper asks the application package to render the reviewed
 base-grant SQL and a read-only verification script into owner-private temporary files, then passes
@@ -323,9 +317,12 @@ exact completed operation returns `unchanged` only after cleanup is re-read.
 Every run prints bounded phase messages. During development, set `FA_DEBUG=1` in `.env/.gcp.env`
 and use `make app-platform-database-privileges DEPLOYMENT_ID=<id>` to add
 provider-operation labels, exit codes, allow-listed provider error codes, response sizes/shapes,
-and bounded verification-attempt results. Debug output never prints provider stdout/stderr, SQL
-text, environment values, account identities, or secret payloads. The equivalent direct CLI flag
-is `--debug`.
+and bounded verification-attempt results. Normal output never prints provider payloads, SQL text,
+environment values, account identities, or secrets. Explicit development debug additionally
+prints a failed provider channel or embedded database-status object as labeled unsanitized output;
+it may contain SQL or identities and must not be enabled in shared, retained, CI, or production
+logs. Successful provider payloads and secret values are never reflected. The equivalent direct
+CLI flag is `--debug`.
 
 `app-platform-migrate` refuses to execute without the successful privilege-result record and binds
 its digest into `migration/readback.v1.json`. It also refuses while an exact migration execution is

@@ -77,21 +77,21 @@ read_foundation() {
 INSTANCE=$(read_foundation '.managed_state.instance_name')
 DATABASE=$(read_foundation '.managed_state.database_name')
 MIGRATION_EMAIL=$(read_foundation '.service_account_emails.migration')
-BOOTSTRAP_EMAIL=$(read_foundation '.service_account_emails.owner_bootstrap')
 RUNTIME_EMAIL=$(read_foundation '.service_account_emails.runtime')
 RETENTION_EMAIL=$(read_foundation '.service_account_emails.retention')
 [[ "$INSTANCE" == "aifa-staging-postgres" && "$DATABASE" == "aifa" ]] || {
   warn "foundation managed-state interface is invalid"
   exit 2
 }
-for service_account_email in "$MIGRATION_EMAIL" "$BOOTSTRAP_EMAIL" "$RUNTIME_EMAIL" "$RETENTION_EMAIL"; do
+for service_account_email in "$MIGRATION_EMAIL" "$RUNTIME_EMAIL" "$RETENTION_EMAIL"; do
   [[ "$service_account_email" == *.gserviceaccount.com ]] || {
     warn "foundation database service-account identity is invalid"
     exit 2
   }
 done
 MIGRATION_ROLE=${MIGRATION_EMAIL%.gserviceaccount.com}
-BOOTSTRAP_ROLE=${BOOTSTRAP_EMAIL%.gserviceaccount.com}
+# The runtime consumes the browser challenge. No durable bootstrap identity exists.
+BOOTSTRAP_ROLE=${RUNTIME_EMAIL%.gserviceaccount.com}
 RUNTIME_ROLE=${RUNTIME_EMAIL%.gserviceaccount.com}
 RETENTION_ROLE=${RETENTION_EMAIL%.gserviceaccount.com}
 
@@ -118,15 +118,13 @@ render_policy() {
   )
 }
 
-if [[ "$OPERATION" == "base" ]]; then
-  render_policy apply "$POLICY_FILE"
-  render_policy verify "$VERIFICATION_FILE"
-  OPERATOR_MODULE="finance_assistant_infrastructure.database_privileges_operator"
-else
-  render_policy owner-bootstrap-schema-read-amendment "$POLICY_FILE"
-  render_policy verify-owner-bootstrap-schema-read-amendment "$VERIFICATION_FILE"
-  OPERATOR_MODULE="finance_assistant_infrastructure.database_privilege_amendment"
-fi
+[[ "$OPERATION" == "base" ]] || {
+  warn "only the base database privilege operation is supported"
+  exit 2
+}
+render_policy apply "$POLICY_FILE"
+render_policy verify "$VERIFICATION_FILE"
+OPERATOR_MODULE="finance_assistant_infrastructure.database_privileges_operator"
 chmod 600 "$POLICY_FILE" "$VERIFICATION_FILE"
 
 cd "$REPO_ROOT/infrastructure/python"

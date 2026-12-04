@@ -15,7 +15,6 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
 	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
-	app-platform-owner-bootstrap-prerequisites \
 	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify bootstrap-owner \
@@ -33,7 +32,6 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	response-cache-check response-cache-calibrate response-cache-benchmark m6-1-check m8-check \
 	mcp-stdio m9-check managed-state-migrate managed-state-status managed-state-retention \
 	bootstrap-owner \
-	app-platform-owner-bootstrap-prerequisites \
 	managed-state-postgres-up managed-state-postgres-status managed-state-postgres-stop \
 	managed-state-postgres-check delivery-check infrastructure-format-check \
 	historical-infrastructure-check app-platform-infrastructure-check infrastructure-check \
@@ -333,12 +331,6 @@ app-platform-database-privileges:
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)" --operation base
 
-## Amend a legacy completed privilege operation with the owner-bootstrap schema-version read.
-app-platform-owner-bootstrap-prerequisites:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	$(MAKE) platform-connect-check
-	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)" --operation owner-bootstrap-schema-read-amendment
-
 ## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
@@ -395,8 +387,7 @@ app-platform-registration-verify:
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.owner_bootstrap_operator --deployment-id "$(DEPLOYMENT_ID)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.owner_bootstrap_operator
 
 ## Verify delivery workflows, release-bundle contracts, and pinned build policy.
 delivery-check:

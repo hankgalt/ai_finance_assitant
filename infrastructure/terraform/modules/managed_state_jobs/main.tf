@@ -1,5 +1,5 @@
 locals {
-  jobs = merge({
+  jobs = {
     migration = {
       name                      = "migrate"
       identity                  = "migration"
@@ -35,23 +35,7 @@ locals {
         "retention",
       ]
     }
-    }, (
-    var.integration_bundle_digest != null &&
-    var.owner_bootstrap_challenge_secret_id != null &&
-    var.service_account_emails.owner_bootstrap != null
-    ) ? {
-    owner_bootstrap = {
-      name                      = "bootstrap-owner"
-      identity                  = "owner_bootstrap"
-      requires_bootstrap_secret = true
-      command = [
-        "python",
-        "-m",
-        "ai_finance_assistant.identity.operator",
-        "deployed-bootstrap-owner",
-      ]
-    }
-  } : {})
+  }
 
   database_usernames = {
     for identity, email in var.service_account_emails :
@@ -126,30 +110,6 @@ resource "google_cloud_run_v2_job" "operator" {
         env {
           name  = "AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"
           value = "6"
-        }
-
-        dynamic "env" {
-          for_each = each.value.requires_bootstrap_secret ? [1] : []
-          content {
-            name  = "AIFA_APP_PLATFORM_INTEGRATION_BUNDLE_DIGEST"
-            value = coalesce(var.integration_bundle_digest, "")
-          }
-        }
-
-        dynamic "env" {
-          for_each = each.value.requires_bootstrap_secret ? [1] : []
-          content {
-            name  = "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"
-            value = "projects/${var.project_id}/secrets/${var.owner_bootstrap_challenge_secret_id}/versions/latest"
-          }
-        }
-
-        dynamic "env" {
-          for_each = try(local.database_usernames.owner_bootstrap, null) != null ? [1] : []
-          content {
-            name  = "AIFA_POSTGRES_BOOTSTRAP_ROLE"
-            value = local.database_usernames.owner_bootstrap
-          }
         }
 
         env {

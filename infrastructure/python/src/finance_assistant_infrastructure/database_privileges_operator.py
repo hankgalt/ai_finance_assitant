@@ -40,9 +40,6 @@ from finance_assistant_infrastructure.operator_records import (
 VERIFICATION_MARKER = "finance_database_role_policy_verified"
 CLOUD_IAM_SERVICE_ACCOUNT_SUFFIX = ".gserviceaccount.com"
 POSTGRES_IDENTIFIER_MAX_BYTES = 63
-TEMPORARY_OWNER_VERIFICATION_SQL = (
-    "SELECT current_user, pg_has_role(current_user, 'cloudsqlsuperuser', 'MEMBER');"
-)
 TEMPORARY_OWNER_READBACK_ATTEMPTS = 10
 TEMPORARY_OWNER_READBACK_DELAY_SECONDS = 1.0
 
@@ -62,6 +59,26 @@ class DatabaseContext:
     bootstrap_role: str
     runtime_role: str
     retention_role: str
+
+
+def _sql_literal(value: str) -> str:
+    if not value or "\x00" in value:
+        raise DatabasePrivilegeOperatorError("database role name is invalid")
+    return "'" + value.replace("'", "''") + "'"
+
+
+def temporary_owner_verification_sql(required_roles: Sequence[str]) -> str:
+    """Render exact membership checks for one temporary Data API identity."""
+
+    if not required_roles or len(set(required_roles)) != len(required_roles):
+        raise DatabasePrivilegeOperatorError("temporary database roles are invalid")
+    membership_checks = ", ".join(
+        f"pg_has_role(current_user, {_sql_literal(role)}, 'MEMBER')" for role in required_roles
+    )
+    return f"SELECT current_user, {membership_checks};"
+
+
+TEMPORARY_OWNER_VERIFICATION_SQL = temporary_owner_verification_sql(("cloudsqlsuperuser",))
 
 
 def _database_service_account_role(email: str) -> str:
@@ -90,14 +107,13 @@ def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
         "instance": managed_state.get("instance_name"),
         "database": managed_state.get("database_name"),
         "migration": accounts.get("migration"),
-        "owner_bootstrap": accounts.get("owner_bootstrap"),
         "runtime": accounts.get("runtime"),
         "retention": accounts.get("retention"),
     }
     if (
         values["instance"] != "aifa-staging-postgres"
         or values["database"] != "aifa"
-        or not all(isinstance(values[key], str) and values[key] for key in values)
+        or not all(isinstance(value, str) and value for value in values.values())
     ):
         raise DatabasePrivilegeOperatorError(
             "foundation output has invalid managed-state interface"
@@ -107,7 +123,9 @@ def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
         database_name=cast(str, values["database"]),
         schema_name="public",
         migration_role=_database_service_account_role(cast(str, values["migration"])),
-        bootstrap_role=_database_service_account_role(cast(str, values["owner_bootstrap"])),
+        # Browser bootstrap is performed by the runtime after a standalone operator arms the
+        # singleton state. It needs no durable bootstrap service account or database user.
+        bootstrap_role=_database_service_account_role(cast(str, values["runtime"])),
         runtime_role=_database_service_account_role(cast(str, values["runtime"])),
         retention_role=_database_service_account_role(cast(str, values["retention"])),
     )
@@ -129,7 +147,12 @@ def _user_matches(user: Mapping[str, Any], account: str) -> bool:
     return user.get("name") == account and str(user.get("type", "")).upper() == "CLOUD_IAM_USER"
 
 
-def temporary_owner_verified(document: Mapping[str, Any], account: str) -> bool:
+def temporary_owner_verified(
+    document: Mapping[str, Any],
+    account: str,
+    *,
+    required_roles: Sequence[str] = ("cloudsqlsuperuser",),
+) -> bool:
     """Require Data API proof that the exact IAM user can use cloudsqlsuperuser."""
 
     results = document.get("results")
@@ -145,14 +168,17 @@ def temporary_owner_verified(document: Mapping[str, Any], account: str) -> bool:
     if not isinstance(row, Mapping):
         return False
     values = row.get("values")
-    if not isinstance(values, list) or len(values) != 2:
+    if not isinstance(values, list) or len(values) != 1 + len(required_roles):
         return False
-    identity, membership = values
+    identity, *memberships = values
     return (
         isinstance(identity, Mapping)
         and identity.get("value") == account
-        and isinstance(membership, Mapping)
-        and str(membership.get("value", "")).lower() in {"t", "true"}
+        and all(
+            isinstance(membership, Mapping)
+            and str(membership.get("value", "")).lower() in {"t", "true"}
+            for membership in memberships
+        )
     )
 
 
@@ -164,6 +190,7 @@ def wait_for_temporary_owner(
     delay_seconds: float = TEMPORARY_OWNER_READBACK_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     diagnostics: OperatorDiagnostics | None = None,
+    required_roles: Sequence[str] = ("cloudsqlsuperuser",),
 ) -> bool:
     """Poll bounded Data API readback until the exact temporary role is usable."""
 
@@ -171,7 +198,11 @@ def wait_for_temporary_owner(
         raise ValueError("temporary owner readback bounds are invalid")
     for attempt in range(attempts):
         try:
-            verified = temporary_owner_verified(read_owner(), account)
+            verified = temporary_owner_verified(
+                read_owner(),
+                account,
+                required_roles=required_roles,
+            )
             result = "verified" if verified else "unverified-response"
         except DatabasePrivilegeOperatorError:
             verified = False
@@ -469,11 +500,16 @@ def _execute_sql(
     )
     if not isinstance(document, Mapping):
         raise DatabasePrivilegeOperatorError(f"{description} readback is invalid")
-    _validate_sql_status(document, description)
+    _validate_sql_status(document, description, diagnostics=diagnostics)
     return cast(Mapping[str, Any], document)
 
 
-def _validate_sql_status(document: Mapping[str, Any], description: str) -> None:
+def _validate_sql_status(
+    document: Mapping[str, Any],
+    description: str,
+    *,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> None:
     """Reject database errors embedded in a successful gcloud process result."""
 
     status = document.get("status")
@@ -485,6 +521,13 @@ def _validate_sql_status(document: Mapping[str, Any], description: str) -> None:
     if isinstance(code, bool) or not isinstance(code, int):
         raise DatabasePrivilegeOperatorError(f"{description} status readback is invalid")
     if code != 0:
+        if diagnostics is not None:
+            diagnostics.provider_failure(
+                description,
+                returncode=code,
+                stdout=json.dumps(status, ensure_ascii=False, sort_keys=True),
+                stderr="",
+            )
         raise DatabasePrivilegeOperatorError(
             f"{description} failed with database status code {code}"
         )
@@ -496,6 +539,7 @@ def _temporary_owner_readback(
     project: str,
     context: DatabaseContext,
     diagnostics: OperatorDiagnostics | None = None,
+    required_roles: Sequence[str] = ("cloudsqlsuperuser",),
 ) -> Mapping[str, Any]:
     """Use IAM-authenticated Data API SQL to prove the temporary database capability."""
 
@@ -508,7 +552,7 @@ def _temporary_owner_readback(
             context.instance_name,
             f"--project={project}",
             f"--database={context.database_name}",
-            f"--sql={TEMPORARY_OWNER_VERIFICATION_SQL}",
+            f"--sql={temporary_owner_verification_sql(required_roles)}",
             "--partial-result-mode=FAIL_PARTIAL_RESULT",
             "--format=json",
         ],
@@ -519,7 +563,11 @@ def _temporary_owner_readback(
         raise DatabasePrivilegeOperatorError(
             "temporary database owner verification readback is invalid"
         )
-    _validate_sql_status(document, "temporary database owner verification")
+    _validate_sql_status(
+        document,
+        "temporary database owner verification",
+        diagnostics=diagnostics,
+    )
     return cast(Mapping[str, Any], document)
 
 
@@ -533,6 +581,7 @@ def verify_temporary_owner(
     delay_seconds: float = TEMPORARY_OWNER_READBACK_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     diagnostics: OperatorDiagnostics | None = None,
+    required_roles: Sequence[str] = ("cloudsqlsuperuser",),
 ) -> bool:
     """Verify the transaction-bound operator through the IAM-authenticated Data API."""
 
@@ -542,12 +591,14 @@ def verify_temporary_owner(
             project=project,
             context=context,
             diagnostics=diagnostics,
+            required_roles=required_roles,
         ),
         account,
         attempts=attempts,
         delay_seconds=delay_seconds,
         sleep=sleep,
         diagnostics=diagnostics,
+        required_roles=required_roles,
     )
 
 

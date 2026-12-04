@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, cast
+from urllib.parse import urlsplit
 
 from finance_assistant_infrastructure.attachments import (
     AttachmentConfiguration,
@@ -296,8 +298,11 @@ def _private_edge_access(policy: Mapping[str, Any], expected_caller: str) -> Non
         raise CloudRunReadbackError("Cloud Run edge grants do not match the Platform edge")
 
 
-def _normalize_ingress(document: Mapping[str, Any]) -> tuple[str, bool]:
-    """Return shared-edge-only ingress and default-URI-disabled posture."""
+_RUN_APP_HOST_PATTERN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+run\.app")
+
+
+def _normalize_ingress(document: Mapping[str, Any]) -> str:
+    """Require internal ingress while retaining the URI used by Shared Edge."""
 
     ingress = document.get("ingress")
     disabled = document.get("defaultUriDisabled")
@@ -310,9 +315,41 @@ def _normalize_ingress(document: Mapping[str, Any]) -> tuple[str, bool]:
         "INGRESS_TRAFFIC_INTERNAL_ONLY",
         "internal",
     }
-    if not valid_ingress or disabled is not True:
+    if not valid_ingress:
         raise CloudRunReadbackError("Cloud Run target is not restricted to the shared edge")
-    return "shared_edge_only", True
+    if disabled is not False:
+        raise CloudRunReadbackError("Cloud Run default target URI is disabled")
+    return "shared_edge_only"
+
+
+def _target_uri(document: Mapping[str, Any]) -> str:
+    """Return one provider-derived HTTPS run.app URI without retaining it as handoff input."""
+
+    uri = document.get("uri")
+    if uri is None:
+        status = document.get("status")
+        uri = status.get("url") if isinstance(status, Mapping) else None
+    if not isinstance(uri, str):
+        raise CloudRunReadbackError("Cloud Run target URI is unavailable")
+    try:
+        parsed = urlsplit(uri)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as error:
+        raise CloudRunReadbackError("Cloud Run target URI is invalid") from error
+    if not (
+        parsed.scheme == "https"
+        and isinstance(hostname, str)
+        and _RUN_APP_HOST_PATTERN.fullmatch(hostname) is not None
+        and parsed.username is None
+        and parsed.password is None
+        and port is None
+        and parsed.path == ""
+        and not parsed.query
+        and not parsed.fragment
+    ):
+        raise CloudRunReadbackError("Cloud Run target URI is invalid")
+    return uri
 
 
 def compile_attachment_readback(
@@ -399,6 +436,7 @@ def _compile_target(
     network, subnetwork, egress = _network(service, template)
     latest_revision = _ready_revision(service)
     _normalize_ingress(service)
+    _target_uri(service)
     _private_edge_access(documents.iam_policy, integration.identity.edge_caller_reference)
 
     if full_name is not None:

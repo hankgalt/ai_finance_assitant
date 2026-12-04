@@ -65,26 +65,15 @@ DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH = Path("migration/database-privileges.sq
 DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH = Path(
     "migration/database-privileges-verification.sql"
 )
-DATABASE_PRIVILEGE_AMENDMENT_ROOT = Path(
-    "migration/database-privilege-amendments/001-owner-bootstrap-schema-version-read"
-)
-DATABASE_PRIVILEGE_AMENDMENT_OPERATION_RELATIVE_PATH = (
-    DATABASE_PRIVILEGE_AMENDMENT_ROOT / "operation.v1.json"
-)
-DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH = (
-    DATABASE_PRIVILEGE_AMENDMENT_ROOT / "result.v1.json"
-)
-DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH = DATABASE_PRIVILEGE_AMENDMENT_ROOT / "policy.sql"
-DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH = (
-    DATABASE_PRIVILEGE_AMENDMENT_ROOT / "verification.sql"
-)
 MIGRATION_ATTEMPTS_RELATIVE_PATH = Path("migration/attempts")
 KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
-OWNER_BOOTSTRAP_RELATIVE_PATH = Path("qualification/owner-bootstrap.v1.json")
+OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH = Path("staging/owner-bootstrap")
+OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH = Path("operation.v1.json")
+OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH = Path("result.v1.json")
 BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
 BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
     "terraform/bootstrap/local-apply-checkpoint.v1.json"
@@ -337,61 +326,6 @@ class DatabasePrivilegeResultRecord(_ClosedModel):
     secret_payloads_recorded: Literal[False] = False
 
 
-class DatabasePrivilegeAmendmentOperationRecord(_ClosedModel):
-    """Approved append-only correction to one completed database privilege result."""
-
-    contract_version: Literal[1] = 1
-    document_kind: Literal["finance-database-privilege-amendment-operation"] = (
-        "finance-database-privilege-amendment-operation"
-    )
-    amendment_id: Literal["001-owner-bootstrap-schema-version-read"] = (
-        "001-owner-bootstrap-schema-version-read"
-    )
-    reason: Literal["owner-bootstrap-schema-version-read"] = "owner-bootstrap-schema-version-read"
-    deployment_id: DeploymentId
-    intent_digest: Digest
-    application_source_revision: SourceRevision
-    operator_source_revision: SourceRevision
-    base_result_digest: Digest
-    migration_readback_digest: Digest
-    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
-    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
-    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
-    instance_name: Literal["aifa-staging-postgres"] = "aifa-staging-postgres"
-    database_name: Literal["aifa"] = "aifa"
-    schema_name: Literal["public"] = "public"
-    operator_account: str = Field(min_length=3, max_length=320)
-    bootstrap_role: str = Field(min_length=3, max_length=320)
-    policy_digest: Digest
-    verification_digest: Digest
-    approved_at: AwareDatetime
-    approved: Literal[True] = True
-    secret_payloads_recorded: Literal[False] = False
-
-
-class DatabasePrivilegeAmendmentResultRecord(_ClosedModel):
-    """Verified additive grant and temporary-capability cleanup evidence."""
-
-    contract_version: Literal[1] = 1
-    document_kind: Literal["finance-database-privilege-amendment-result"] = (
-        "finance-database-privilege-amendment-result"
-    )
-    amendment_id: Literal["001-owner-bootstrap-schema-version-read"] = (
-        "001-owner-bootstrap-schema-version-read"
-    )
-    deployment_id: DeploymentId
-    operation_digest: Digest
-    base_result_digest: Digest
-    policy_digest: Digest
-    verification_digest: Digest
-    grants_verified: Literal[True] = True
-    temporary_owner_removed: Literal[True] = True
-    data_api_disabled: Literal[True] = True
-    status: Literal["succeeded"] = "succeeded"
-    completed_at: AwareDatetime
-    secret_payloads_recorded: Literal[False] = False
-
-
 class MigrationAttemptRecord(_ClosedModel):
     """Bounded immutable outcome for one failed exact migration execution."""
 
@@ -487,20 +421,45 @@ class PlatformIntegrationRecord(_ClosedModel):
     secret_payloads_recorded: Literal[False] = False
 
 
+class OwnerBootstrapOperationRecord(_ClosedModel):
+    """Approved standalone capability for one initial-owner bootstrap attempt."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap-operation"] = (
+        "finance-owner-bootstrap-operation"
+    )
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: Literal["us-west1"] = "us-west1"
+    instance_name: Literal["aifa-staging-postgres"] = "aifa-staging-postgres"
+    database_name: Literal["aifa"] = "aifa"
+    backend_service_name: Literal["finance-backend"] = "finance-backend"
+    backend_revision: str = Field(min_length=1, max_length=255)
+    operator_account: str = Field(min_length=3, max_length=320)
+    temporary_database_roles: tuple[str, str]
+    approved_at: AwareDatetime
+    approved: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_temporary_roles(self) -> OwnerBootstrapOperationRecord:
+        expected_migration_role = f"finance-migration@{self.project_id}.iam"
+        if self.temporary_database_roles != ("cloudsqlsuperuser", expected_migration_role):
+            raise ValueError("owner-bootstrap temporary database roles disagree")
+        return self
+
+
 class OwnerBootstrapRecord(_ClosedModel):
-    """Bounded immutable evidence for one deployed-database owner bootstrap."""
+    """Bounded immutable result for one standalone initial-owner bootstrap."""
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-owner-bootstrap"] = "finance-owner-bootstrap"
-    deployment_id: DeploymentId
-    intent_digest: Digest
-    application_source_revision: SourceRevision
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    operation_digest: Digest
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
-    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
-    integration_bundle_digest: Digest
-    foundation_output_digest: Digest
-    job_name: Literal["aifa-staging-bootstrap-owner"] = "aifa-staging-bootstrap-owner"
-    execution_name: str = Field(pattern=r"^aifa-staging-bootstrap-owner-[a-z0-9-]{1,40}$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: Literal["us-west1"] = "us-west1"
     principal_id: str = Field(pattern=r"^principal-[0-9a-f]{64}$")
     role: Literal["owner"] = "owner"
     status: Literal["active"] = "active"
@@ -511,7 +470,9 @@ class OwnerBootstrapRecord(_ClosedModel):
     display_email_present: bool
     consumed_at: AwareDatetime
     observed_at: AwareDatetime
-    challenge_secret_version_destroyed: Literal[True] = True
+    temporary_database_user_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
+    challenge_cleared_or_consumed: Literal[True] = True
     secret_payloads_recorded: Literal[False] = False
 
 
@@ -1199,66 +1160,96 @@ class OperatorRecordStore:
             raise OperatorRecordError("platform integration disagrees with transaction")
         return record
 
+    def create_owner_bootstrap_directory(self, operation_id: str) -> Path:
+        """Create one owner-private standalone bootstrap attempt directory."""
+
+        if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", operation_id) is None:
+            raise OperatorRecordError("owner-bootstrap operation ID is invalid")
+        root = self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH
+        try:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            directory = root / operation_id
+            directory.mkdir(mode=0o700, exist_ok=False)
+        except FileExistsError as error:
+            raise OperatorRecordError("owner-bootstrap operation already exists") from error
+        except OSError as error:
+            raise OperatorRecordError(
+                "owner-bootstrap operation directory could not be created"
+            ) from error
+        return directory
+
+    def write_owner_bootstrap_operation(
+        self,
+        operation_directory: Path,
+        record: OwnerBootstrapOperationRecord,
+    ) -> Path:
+        """Write one immutable standalone owner-bootstrap approval."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        if directory.name != record.operation_id:
+            raise OperatorRecordError("owner-bootstrap operation directory disagrees")
+        path = directory / OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_owner_bootstrap_operation(
+        self,
+        operation_directory: Path,
+    ) -> OwnerBootstrapOperationRecord:
+        """Load one immutable standalone owner-bootstrap approval."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        record = _read_model(
+            directory / OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH,
+            OwnerBootstrapOperationRecord,
+            "owner-bootstrap operation",
+        )
+        if directory.name != record.operation_id:
+            raise OperatorRecordError("owner-bootstrap operation directory disagrees")
+        return record
+
     def write_owner_bootstrap(
         self,
-        deployment_directory: Path,
+        operation_directory: Path,
         record: OwnerBootstrapRecord,
     ) -> Path:
-        """Append bounded bootstrap evidence only when every source file remains exact."""
+        """Append one bounded standalone owner-bootstrap result."""
 
-        directory = self._require_directory(deployment_directory)
-        intent = self.load_intent(directory)
-        integration = self.load_platform_integration(directory)
-        images = self.load_image_publication(directory)
-        bindings = {
-            "deployment": record.deployment_id == intent.deployment_id,
-            "intent": record.intent_digest == document_digest(intent),
-            "source": record.application_source_revision == intent.application_source_revision,
-            "project": record.project_id == intent.project_id,
-            "region": record.region == images.region,
-            "bundle": record.integration_bundle_digest == integration.integration_bundle_digest,
-            "foundation output": record.foundation_output_digest
-            == file_digest(
-                directory / "terraform/foundation/output.json",
-                "foundation Terraform output",
-            ),
-        }
-        failures = sorted(name for name, valid in bindings.items() if not valid)
-        if failures:
-            raise OperatorRecordError(f"owner bootstrap disagrees: {', '.join(failures)}")
-        path = directory / OWNER_BOOTSTRAP_RELATIVE_PATH
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        operation = self.load_owner_bootstrap_operation(directory)
+        if (
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+            or record.region != operation.region
+        ):
+            raise OperatorRecordError("owner-bootstrap result disagrees with operation")
+        path = directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH
         _write_private_json(path, record.model_dump(mode="json"))
         return path
 
     def load_owner_bootstrap(
         self,
-        deployment_directory: Path,
+        operation_directory: Path,
     ) -> OwnerBootstrapRecord:
-        """Load and rebind one immutable owner-bootstrap record."""
+        """Load and rebind one standalone owner-bootstrap result."""
 
-        directory = self._require_directory(deployment_directory)
+        directory = self._require_owner_bootstrap_directory(operation_directory)
         record = _read_model(
-            directory / OWNER_BOOTSTRAP_RELATIVE_PATH,
+            directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH,
             OwnerBootstrapRecord,
             "owner bootstrap",
         )
-        intent = self.load_intent(directory)
-        integration = self.load_platform_integration(directory)
-        images = self.load_image_publication(directory)
+        operation = self.load_owner_bootstrap_operation(directory)
         if (
-            record.deployment_id != intent.deployment_id
-            or record.intent_digest != document_digest(intent)
-            or record.application_source_revision != intent.application_source_revision
-            or record.project_id != intent.project_id
-            or record.region != images.region
-            or record.integration_bundle_digest != integration.integration_bundle_digest
-            or record.foundation_output_digest
-            != file_digest(
-                directory / "terraform/foundation/output.json",
-                "foundation Terraform output",
-            )
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+            or record.region != operation.region
         ):
-            raise OperatorRecordError("owner bootstrap disagrees with transaction")
+            raise OperatorRecordError("owner-bootstrap result disagrees with operation")
         return record
 
     def write_database_privilege_operation(
@@ -1375,139 +1366,6 @@ class OperatorRecordStore:
             or record.verification_digest != operation.verification_digest
         ):
             raise OperatorRecordError("database privilege result disagrees")
-        return record
-
-    def write_database_privilege_amendment_operation(
-        self,
-        deployment_directory: Path,
-        record: DatabasePrivilegeAmendmentOperationRecord,
-    ) -> Path:
-        """Append one exact approved amendment after the immutable base result."""
-
-        directory = self._require_directory(deployment_directory)
-        intent = self.load_intent(directory)
-        base_result = self.load_database_privilege_result(directory)
-        bindings = {
-            "deployment": record.deployment_id == intent.deployment_id,
-            "intent": record.intent_digest == document_digest(intent),
-            "application source": record.application_source_revision
-            == intent.application_source_revision,
-            "base result": record.base_result_digest == document_digest(base_result),
-            "migration readback": record.migration_readback_digest
-            == file_digest(
-                directory / MIGRATION_READBACK_RELATIVE_PATH,
-                "Finance migration readback",
-            ),
-            "project": record.project_id == intent.project_id,
-            "project number": record.project_number == intent.project_number,
-            "operator": record.operator_account == intent.authenticated_gcloud_account,
-            "policy": record.policy_digest
-            == file_digest(
-                directory / DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH,
-                "database privilege amendment policy",
-            ),
-            "verification": record.verification_digest
-            == file_digest(
-                directory / DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH,
-                "database privilege amendment verification",
-            ),
-        }
-        failures = sorted(name for name, valid in bindings.items() if not valid)
-        if failures:
-            raise OperatorRecordError(
-                f"database privilege amendment operation disagrees: {', '.join(failures)}"
-            )
-        path = directory / DATABASE_PRIVILEGE_AMENDMENT_OPERATION_RELATIVE_PATH
-        _write_private_json(path, record.model_dump(mode="json"))
-        return path
-
-    def load_database_privilege_amendment_operation(
-        self,
-        deployment_directory: Path,
-    ) -> DatabasePrivilegeAmendmentOperationRecord:
-        """Load and rebind the append-only privilege amendment operation."""
-
-        directory = self._require_directory(deployment_directory)
-        record = _read_model(
-            directory / DATABASE_PRIVILEGE_AMENDMENT_OPERATION_RELATIVE_PATH,
-            DatabasePrivilegeAmendmentOperationRecord,
-            "database privilege amendment operation",
-        )
-        intent = self.load_intent(directory)
-        base_result = self.load_database_privilege_result(directory)
-        if (
-            record.deployment_id != intent.deployment_id
-            or record.intent_digest != document_digest(intent)
-            or record.application_source_revision != intent.application_source_revision
-            or record.base_result_digest != document_digest(base_result)
-            or record.migration_readback_digest
-            != file_digest(
-                directory / MIGRATION_READBACK_RELATIVE_PATH,
-                "Finance migration readback",
-            )
-            or record.project_id != intent.project_id
-            or record.project_number != intent.project_number
-            or record.operator_account != intent.authenticated_gcloud_account
-            or record.policy_digest
-            != file_digest(
-                directory / DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH,
-                "database privilege amendment policy",
-            )
-            or record.verification_digest
-            != file_digest(
-                directory / DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH,
-                "database privilege amendment verification",
-            )
-        ):
-            raise OperatorRecordError("database privilege amendment operation disagrees")
-        return record
-
-    def write_database_privilege_amendment_result(
-        self,
-        deployment_directory: Path,
-        record: DatabasePrivilegeAmendmentResultRecord,
-    ) -> Path:
-        """Append amendment success only after grant and cleanup verification."""
-
-        directory = self._require_directory(deployment_directory)
-        operation = self.load_database_privilege_amendment_operation(directory)
-        bindings = {
-            "deployment": record.deployment_id == operation.deployment_id,
-            "operation": record.operation_digest == document_digest(operation),
-            "base result": record.base_result_digest == operation.base_result_digest,
-            "policy": record.policy_digest == operation.policy_digest,
-            "verification": record.verification_digest == operation.verification_digest,
-        }
-        failures = sorted(name for name, valid in bindings.items() if not valid)
-        if failures:
-            raise OperatorRecordError(
-                f"database privilege amendment result disagrees: {', '.join(failures)}"
-            )
-        path = directory / DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH
-        _write_private_json(path, record.model_dump(mode="json"))
-        return path
-
-    def load_database_privilege_amendment_result(
-        self,
-        deployment_directory: Path,
-    ) -> DatabasePrivilegeAmendmentResultRecord:
-        """Load exact amendment and temporary-capability cleanup evidence."""
-
-        directory = self._require_directory(deployment_directory)
-        operation = self.load_database_privilege_amendment_operation(directory)
-        record = _read_model(
-            directory / DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH,
-            DatabasePrivilegeAmendmentResultRecord,
-            "database privilege amendment result",
-        )
-        if (
-            record.deployment_id != operation.deployment_id
-            or record.operation_digest != document_digest(operation)
-            or record.base_result_digest != operation.base_result_digest
-            or record.policy_digest != operation.policy_digest
-            or record.verification_digest != operation.verification_digest
-        ):
-            raise OperatorRecordError("database privilege amendment result disagrees")
         return record
 
     def write_migration_attempt(
@@ -1684,6 +1542,18 @@ class OperatorRecordStore:
         if not resolved_directory.is_dir():
             raise OperatorRecordError("deployment transaction is unavailable")
         return resolved_directory
+
+    def _require_owner_bootstrap_directory(self, operation_directory: Path) -> Path:
+        """Require one exact attempt directory under the standalone bootstrap root."""
+
+        directory = self._require_directory(operation_directory)
+        try:
+            expected_parent = (self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH).resolve(strict=True)
+        except OSError as error:
+            raise OperatorRecordError("owner-bootstrap record root is unavailable") from error
+        if directory.parent != expected_parent:
+            raise OperatorRecordError("owner-bootstrap operation directory is invalid")
+        return directory
 
 
 def read_attachment_resolution(deployment_directory: Path) -> AttachmentResolution:

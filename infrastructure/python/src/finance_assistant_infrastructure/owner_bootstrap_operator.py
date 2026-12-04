@@ -1,8 +1,9 @@
-"""Bootstrap the first Finance owner through exact deployed Candidate state."""
+"""Create the first Finance owner as one standalone application operation."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -12,16 +13,32 @@ import time
 import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal, Protocol, TextIO, cast
+from typing import Any, Literal, TextIO, cast
 from urllib.parse import quote, urlencode
 
+from finance_assistant_infrastructure.attachments import DEFAULT_PROJECT_ENVIRONMENT_FILE
+from finance_assistant_infrastructure.database_privileges_operator import (
+    DatabaseContext,
+    DatabasePrivilegeOperatorError,
+    _active_account,
+    _cleanup,
+    _instance,
+    _require_success,
+    _run_json,
+    _temporary_user_exists,
+    _users,
+    data_api_enabled,
+    verify_temporary_owner,
+)
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
-    CommandResult,
     GcloudCommandRunner,
+    ProjectConfiguration,
+    ProjectConfigurationError,
     ProjectOperationError,
+    load_project_environment,
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import (
@@ -30,646 +47,664 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
-    DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH,
     DEFAULT_OPERATOR_RECORDS_ROOT,
-    MIGRATION_READBACK_RELATIVE_PATH,
-    OWNER_BOOTSTRAP_RELATIVE_PATH,
-    PLATFORM_BUNDLE_RELATIVE_PATH,
     OperatorRecordError,
     OperatorRecordStore,
+    OwnerBootstrapOperationRecord,
     OwnerBootstrapRecord,
-    file_digest,
-    read_private_json,
 )
 
-_JOB_NAME = "aifa-staging-bootstrap-owner"
-_SECRET_ID = "finance-staging-owner-bootstrap-challenge"
-_BOOTSTRAP_ROUTE_SUFFIX = "/api/v1/identity/bootstrap-owner"
-_ARMED_MARKER = "FINANCE_OWNER_BOOTSTRAP_ARMED"
-_RESULT_PREFIX = "FINANCE_OWNER_BOOTSTRAP_RESULT "
-_EXECUTION_PATTERN = re.compile(r"^aifa-staging-bootstrap-owner-[a-z0-9-]{1,40}$")
+_REGION = "us-west1"
+_INSTANCE = "aifa-staging-postgres"
+_DATABASE = "aifa"
+_BACKEND_SERVICE = "finance-backend"
+_BOOTSTRAP_ROUTE = "/finance_assistant/api/v1/identity/bootstrap-owner"
+_EXTERNAL_ORIGIN = "https://apps-staging.comfforts.com"
+_EXPECTED_ISSUER = f"{_EXTERNAL_ORIGIN}/_platform"
+_CHALLENGE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 _PRINCIPAL_PATTERN = re.compile(r"^principal-[0-9a-f]{64}$")
+_PREFLIGHT_MARKER = "finance_owner_bootstrap_preflight_v1"
+_ARMED_MARKER = "finance_owner_bootstrap_armed_v1"
+_RESULT_MARKER = "finance_owner_bootstrap_result_v1"
+_CLEANUP_MARKER = "finance_owner_bootstrap_challenge_cleanup_v1"
+_POLL_ATTEMPTS = 600
 
 
 class OwnerBootstrapOperatorError(RuntimeError):
-    """Raised when deployed owner bootstrap cannot be proven safely."""
-
-
-class OwnerBootstrapCommandRunner(Protocol):
-    """Secret-aware gcloud seam used by one owner-bootstrap transaction."""
-
-    def run(self, arguments: Sequence[str]) -> CommandResult:
-        """Run one bounded non-secret provider command."""
-
-        ...
-
-    def run_with_input(self, arguments: Sequence[str], input_text: str) -> CommandResult:
-        """Run one provider command with an ephemeral stdin value."""
-
-        ...
+    """Raised when the standalone initial-owner operation cannot be proven safely."""
 
 
 @dataclass(frozen=True, slots=True)
 class OwnerBootstrapExecutionResult:
-    """Created or replayed immutable owner-bootstrap evidence."""
+    """Created or idempotently observed standalone owner-bootstrap evidence."""
 
     status: Literal["created", "unchanged"]
     record: OwnerBootstrapRecord
 
 
-def _require_database_privilege_prerequisite(
-    store: OperatorRecordStore,
-    directory: Path,
-) -> None:
-    """Accept a current migration proof or one verified legacy amendment."""
+@dataclass(frozen=True, slots=True)
+class LiveBackend:
+    """Bounded live application posture required before initial-owner creation."""
 
-    store.load_database_privilege_result(directory)
-    store.load_database_privilege_operation(directory)
-    migration = read_private_json(
-        directory / MIGRATION_READBACK_RELATIVE_PATH,
-        "Finance migration readback",
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
+class BootstrapState:
+    """Bounded singleton and Principal-store readback."""
+
+    principal_count: int
+    consumed: bool
+    principal_id: str | None
+    consumed_at: datetime | None
+    bootstrap_method: str | None
+    identity_contract_version: int | None
+    role: str | None
+    status: str | None
+    display_email_present: bool | None
+    challenge_expires_at: datetime | None
+
+
+def _sql_literal(value: str) -> str:
+    if not value or "\x00" in value:
+        raise OwnerBootstrapOperatorError("owner-bootstrap SQL value is invalid")
+    return "'" + value.replace("'", "''") + "'"
+
+
+def owner_bootstrap_preflight_sql() -> str:
+    """Return the application-owned bounded state readback query."""
+
+    return f"""
+SELECT
+  '{_PREFLIGHT_MARKER}',
+  COALESCE((SELECT MAX(version)::text FROM schema_migrations), '0'),
+  (SELECT COUNT(*)::text FROM application_principals),
+  state.owner_bootstrap_consumed::text,
+  COALESCE(state.owner_principal_id, ''),
+  COALESCE(state.consumed_at, ''),
+  COALESCE(state.bootstrap_method, ''),
+  COALESCE(state.identity_contract_version::text, ''),
+  COALESCE(principal.role, ''),
+  COALESCE(principal.status, ''),
+  CASE WHEN principal.display_email IS NULL THEN 'false' ELSE 'true' END,
+  COALESCE(state.challenge_expires_at, '')
+FROM principal_bootstrap_state AS state
+LEFT JOIN application_principals AS principal
+  ON principal.principal_id = state.owner_principal_id
+WHERE state.singleton = 1;
+""".strip()
+
+
+def owner_bootstrap_arm_sql(*, challenge_digest: str, now: datetime, expires_at: datetime) -> str:
+    """Return one atomic arm operation containing no raw challenge."""
+
+    if re.fullmatch(r"[0-9a-f]{64}", challenge_digest) is None:
+        raise OwnerBootstrapOperatorError("owner-bootstrap challenge digest is invalid")
+    return f"""
+DO $finance_owner_bootstrap$
+DECLARE
+  armed_count integer;
+BEGIN
+  IF (SELECT COALESCE(MAX(version), 0) FROM schema_migrations) <> 6 THEN
+    RAISE EXCEPTION 'owner bootstrap requires schema version 6';
+  END IF;
+  IF (SELECT COUNT(*) FROM application_principals) <> 0 THEN
+    RAISE EXCEPTION 'owner bootstrap requires an empty Principal store';
+  END IF;
+  UPDATE principal_bootstrap_state
+  SET challenge_digest = {_sql_literal(challenge_digest)},
+      challenge_expires_at = {_sql_literal(expires_at.isoformat())},
+      platform_integration_bundle_digest = NULL
+  WHERE singleton = 1
+    AND owner_bootstrap_consumed = 0
+    AND (challenge_expires_at IS NULL
+         OR challenge_expires_at::timestamptz <= {_sql_literal(now.isoformat())}::timestamptz);
+  GET DIAGNOSTICS armed_count = ROW_COUNT;
+  IF armed_count <> 1 THEN
+    RAISE EXCEPTION 'owner bootstrap is consumed or another challenge is pending';
+  END IF;
+END
+$finance_owner_bootstrap$;
+SELECT '{_ARMED_MARKER}';
+""".strip()
+
+
+def owner_bootstrap_result_sql() -> str:
+    """Return the bounded result readback query used by polling and replay."""
+
+    return owner_bootstrap_preflight_sql().replace(_PREFLIGHT_MARKER, _RESULT_MARKER)
+
+
+def owner_bootstrap_cleanup_sql(challenge_digest: str) -> str:
+    """Return cleanup restricted to the challenge owned by the current attempt."""
+
+    if re.fullmatch(r"[0-9a-f]{64}", challenge_digest) is None:
+        raise OwnerBootstrapOperatorError("owner-bootstrap challenge digest is invalid")
+    return f"""
+UPDATE principal_bootstrap_state
+SET challenge_digest = NULL, challenge_expires_at = NULL
+WHERE singleton = 1
+  AND owner_bootstrap_consumed = 0
+  AND challenge_digest = {_sql_literal(challenge_digest)};
+SELECT '{_CLEANUP_MARKER}';
+""".strip()
+
+
+def _provider_object(result: Any, description: str) -> Mapping[str, Any]:
+    if not isinstance(result, Mapping):
+        raise OwnerBootstrapOperatorError(f"{description} is invalid")
+    return cast(Mapping[str, Any], result)
+
+
+def _template(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    value = document.get("template")
+    if isinstance(value, Mapping):
+        return cast(Mapping[str, Any], value)
+    specification = document.get("spec")
+    if isinstance(specification, Mapping):
+        wrapper = specification.get("template")
+        if isinstance(wrapper, Mapping) and isinstance(wrapper.get("spec"), Mapping):
+            return cast(Mapping[str, Any], wrapper["spec"])
+    raise OwnerBootstrapOperatorError("Finance backend template readback is invalid")
+
+
+def _literal_environment(container: Mapping[str, Any]) -> dict[str, str]:
+    environment = container.get("env", [])
+    if not isinstance(environment, list):
+        raise OwnerBootstrapOperatorError("Finance backend environment readback is invalid")
+    return {
+        str(item["name"]): str(item["value"])
+        for item in environment
+        if isinstance(item, Mapping)
+        and isinstance(item.get("name"), str)
+        and isinstance(item.get("value"), str)
+    }
+
+
+def _read_live_backend(
+    runner: GcloudCommandRunner, *, project_id: str, diagnostics: OperatorDiagnostics
+) -> LiveBackend:
+    document = _provider_object(
+        _run_json(
+            runner,
+            [
+                "run",
+                "services",
+                "describe",
+                _BACKEND_SERVICE,
+                f"--project={project_id}",
+                f"--region={_REGION}",
+                "--platform=managed",
+                "--format=json",
+            ],
+            "Finance backend readback",
+            diagnostics=diagnostics,
+        ),
+        "Finance backend readback",
     )
-    if migration.get("owner_bootstrap_schema_version_read_granted") is True:
-        return
-    amendment_path = directory / DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH
-    if not amendment_path.is_file():
-        raise OwnerBootstrapOperatorError(
-            "legacy deployment requires its owner-bootstrap database privilege amendment; "
-            "run make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<id>"
+    template = _template(document)
+    service_account = template.get("serviceAccount") or template.get("serviceAccountName")
+    if service_account != f"finance-backend@{project_id}.iam.gserviceaccount.com":
+        raise OwnerBootstrapOperatorError("Finance backend identity is invalid")
+    containers = template.get("containers")
+    matches = (
+        [item for item in containers if isinstance(item, Mapping) and item.get("name") == "backend"]
+        if isinstance(containers, list)
+        else []
+    )
+    if len(matches) != 1:
+        raise OwnerBootstrapOperatorError("Finance backend container readback is invalid")
+    environment = _literal_environment(cast(Mapping[str, Any], matches[0]))
+    expected = {
+        "AIFA_IDENTITY_MODE": "app_platform",
+        "AIFA_APP_PLATFORM_ISSUER": _EXPECTED_ISSUER,
+        "AIFA_STORAGE_BACKEND": "postgres",
+        "AIFA_STORAGE_EXPECTED_SCHEMA_VERSION": "6",
+    }
+    if any(environment.get(key) != value for key, value in expected.items()):
+        raise OwnerBootstrapOperatorError("Finance backend owner-bootstrap posture is invalid")
+    revision = document.get("latestReadyRevision")
+    if not isinstance(revision, str):
+        status = document.get("status")
+        revision = status.get("latestReadyRevisionName") if isinstance(status, Mapping) else None
+    if not isinstance(revision, str) or not revision:
+        raise OwnerBootstrapOperatorError("Finance backend ready revision is unavailable")
+    return LiveBackend(revision=revision)
+
+
+def _execute_sql(
+    runner: GcloudCommandRunner,
+    *,
+    project_id: str,
+    context: DatabaseContext,
+    sql: str,
+    description: str,
+    diagnostics: OperatorDiagnostics,
+) -> Mapping[str, Any]:
+    document = _run_json(
+        runner,
+        [
+            "sql",
+            "instances",
+            "execute-sql",
+            context.instance_name,
+            f"--project={project_id}",
+            f"--database={context.database_name}",
+            f"--sql={sql}",
+            "--partial-result-mode=FAIL_PARTIAL_RESULT",
+            "--format=json",
+        ],
+        description,
+        diagnostics=diagnostics,
+    )
+    result = _provider_object(document, f"{description} readback")
+    status = result.get("status")
+    if isinstance(status, Mapping) and status.get("code") not in {None, 0}:
+        code = status.get("code")
+        diagnostics.provider_failure(
+            description,
+            returncode=code if isinstance(code, int) and not isinstance(code, bool) else 1,
+            stdout=json.dumps(status, sort_keys=True),
+            stderr="",
         )
-    store.load_database_privilege_amendment_result(directory)
+        raise OwnerBootstrapOperatorError(f"{description} failed")
+    return result
+
+
+def _marker_row(document: Mapping[str, Any], marker: str) -> list[str]:
+    matches: list[list[str]] = []
+    results = document.get("results")
+    if isinstance(results, list):
+        for result in results:
+            rows = result.get("rows") if isinstance(result, Mapping) else None
+            if not isinstance(rows, list):
+                continue
+            for row in rows:
+                values = row.get("values") if isinstance(row, Mapping) else None
+                if not isinstance(values, list):
+                    continue
+                decoded = [
+                    str(value.get("value", "")) if isinstance(value, Mapping) else ""
+                    for value in values
+                ]
+                if decoded and decoded[0] == marker:
+                    matches.append(decoded)
+    if len(matches) != 1:
+        raise OwnerBootstrapOperatorError("owner-bootstrap database readback is invalid")
+    return matches[0]
+
+
+def _optional_time(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise OwnerBootstrapOperatorError("owner-bootstrap database time is invalid") from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise OwnerBootstrapOperatorError("owner-bootstrap database time is invalid")
+    return parsed
+
+
+def _bootstrap_state(document: Mapping[str, Any], marker: str) -> BootstrapState:
+    row = _marker_row(document, marker)
+    if len(row) != 12 or row[1] != "6" or row[3] not in {"0", "1"}:
+        raise OwnerBootstrapOperatorError("owner-bootstrap database state is invalid")
+    try:
+        principal_count = int(row[2])
+        identity_version = int(row[7]) if row[7] else None
+    except ValueError as error:
+        raise OwnerBootstrapOperatorError("owner-bootstrap database state is invalid") from error
+    return BootstrapState(
+        principal_count=principal_count,
+        consumed=row[3] == "1",
+        principal_id=row[4] or None,
+        consumed_at=_optional_time(row[5]),
+        bootstrap_method=row[6] or None,
+        identity_contract_version=identity_version,
+        role=row[8] or None,
+        status=row[9] or None,
+        display_email_present=row[10].lower() == "true" if row[10] else None,
+        challenge_expires_at=_optional_time(row[11]),
+    )
+
+
+def _validate_completed_state(state: BootstrapState) -> None:
+    if (
+        not state.consumed
+        or state.principal_count != 1
+        or state.principal_id is None
+        or _PRINCIPAL_PATTERN.fullmatch(state.principal_id) is None
+        or state.consumed_at is None
+        or state.bootstrap_method != "app_platform_authenticated_login"
+        or state.identity_contract_version != 2
+        or state.role != "owner"
+        or state.status != "active"
+        or state.display_email_present is None
+        or state.challenge_expires_at is not None
+    ):
+        raise OwnerBootstrapOperatorError("completed owner-bootstrap state is invalid")
+
+
+def _bootstrap_url(challenge: str) -> str:
+    return_to = f"{_BOOTSTRAP_ROUTE}?{urlencode({'bootstrap_token': challenge})}"
+    return f"{_EXTERNAL_ORIGIN}/_platform/logout?return_to={quote(return_to, safe='')}"
 
 
 def _confirm(prompt: str, diagnostics: OperatorDiagnostics) -> bool:
-    """Read one approval while classifying the terminal boundary exactly once."""
-
     try:
         return input(prompt).strip().lower() in {"y", "yes"}
-    except EOFError:
+    except (EOFError, KeyboardInterrupt):
         return False
     except Exception as error:
         raise diagnostics.unexpected("read-approval", error) from error
 
 
 def _open_browser(url: str, diagnostics: OperatorDiagnostics) -> bool:
-    """Open the local browser and record unforeseen adapter failures at the boundary."""
-
     try:
         return webbrowser.open(url)
     except Exception as error:
         raise diagnostics.unexpected("open-browser", error) from error
 
 
-def _provider_object(result: CommandResult, description: str) -> Mapping[str, Any]:
-    if result.returncode != 0:
-        raise OwnerBootstrapOperatorError(f"{description} failed")
-    try:
-        document = json.loads(result.stdout)
-    except (UnicodeError, json.JSONDecodeError) as error:
-        raise OwnerBootstrapOperatorError(f"{description} is invalid") from error
-    if not isinstance(document, Mapping):
-        raise OwnerBootstrapOperatorError(f"{description} is invalid")
-    return cast(Mapping[str, Any], document)
-
-
-def _provider_array(result: CommandResult, description: str) -> list[Any]:
-    if result.returncode != 0:
-        raise OwnerBootstrapOperatorError(f"{description} failed")
-    try:
-        document = json.loads(result.stdout)
-    except (UnicodeError, json.JSONDecodeError) as error:
-        raise OwnerBootstrapOperatorError(f"{description} is invalid") from error
-    if not isinstance(document, list):
-        raise OwnerBootstrapOperatorError(f"{description} is invalid")
-    return document
-
-
-def _find_operator_container(document: Mapping[str, Any]) -> Mapping[str, Any]:
-    pending: list[Any] = [document]
-    matches: list[Mapping[str, Any]] = []
-    while pending:
-        value = pending.pop()
-        if isinstance(value, Mapping):
-            if value.get("name") == "operator" and isinstance(value.get("image"), str):
-                matches.append(cast(Mapping[str, Any], value))
-            pending.extend(value.values())
-        elif isinstance(value, list):
-            pending.extend(value)
-    if len(matches) != 1:
-        raise OwnerBootstrapOperatorError("owner-bootstrap job container readback is invalid")
-    return matches[0]
-
-
-def _job_service_account_readbacks(document: Mapping[str, Any]) -> tuple[object, ...]:
-    """Return every identity exposed by supported Cloud Run job readback shapes."""
-
-    identities: list[object] = []
-    template = document.get("template")
-    api_task_template = template.get("template") if isinstance(template, Mapping) else None
-    if isinstance(api_task_template, Mapping) and "serviceAccount" in api_task_template:
-        identities.append(api_task_template["serviceAccount"])
-
-    specification = document.get("spec")
-    job_template = specification.get("template") if isinstance(specification, Mapping) else None
-    execution_specification = (
-        job_template.get("spec") if isinstance(job_template, Mapping) else None
-    )
-    task_template = (
-        execution_specification.get("template")
-        if isinstance(execution_specification, Mapping)
-        else None
-    )
-    task_specification = task_template.get("spec") if isinstance(task_template, Mapping) else None
-    if isinstance(task_specification, Mapping) and "serviceAccountName" in task_specification:
-        identities.append(task_specification["serviceAccountName"])
-    return tuple(identities)
-
-
-def validate_job_readback(
-    document: Mapping[str, Any],
-    *,
-    expected_project_id: str,
-    expected_image: str,
-    expected_bundle_digest: str,
-) -> None:
-    """Require the exact image, command, digest, and secret reference before execution."""
-
-    name = document.get("name")
-    metadata = document.get("metadata")
-    metadata_name = metadata.get("name") if isinstance(metadata, Mapping) else None
-    if name not in {_JOB_NAME, None} and not str(name).endswith(f"/jobs/{_JOB_NAME}"):
-        raise OwnerBootstrapOperatorError("owner-bootstrap job readback identifies another job")
-    if name is None and metadata_name != _JOB_NAME:
-        raise OwnerBootstrapOperatorError("owner-bootstrap job readback identifies another job")
-    expected_identity = f"finance-owner-bootstrap@{expected_project_id}.iam.gserviceaccount.com"
-    observed_identities = _job_service_account_readbacks(document)
-    if not observed_identities or any(
-        identity != expected_identity for identity in observed_identities
-    ):
-        raise OwnerBootstrapOperatorError("owner-bootstrap job identity is invalid")
-    container = _find_operator_container(document)
-    if container.get("image") != expected_image:
-        raise OwnerBootstrapOperatorError("owner-bootstrap job image differs from the transaction")
-    if container.get("command") != ["python"] or container.get("args") != [
-        "-m",
-        "ai_finance_assistant.identity.operator",
-        "deployed-bootstrap-owner",
-    ]:
-        raise OwnerBootstrapOperatorError("owner-bootstrap job command is invalid")
-    environment = container.get("env")
-    if not isinstance(environment, list):
-        raise OwnerBootstrapOperatorError("owner-bootstrap job environment is invalid")
-    entries = {
-        str(item.get("name")): item
-        for item in environment
-        if isinstance(item, Mapping) and isinstance(item.get("name"), str)
-    }
-    digest = entries.get("AIFA_APP_PLATFORM_INTEGRATION_BUNDLE_DIGEST")
-    challenge = entries.get("AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE")
-    if not isinstance(digest, Mapping) or digest.get("value") != expected_bundle_digest:
-        raise OwnerBootstrapOperatorError("owner-bootstrap job bundle digest is invalid")
-    expected_resource = f"projects/{expected_project_id}/secrets/{_SECRET_ID}/versions/latest"
-    if (
-        not isinstance(challenge, Mapping)
-        or challenge.get("value") != expected_resource
-        or "valueSource" in challenge
-        or "value_source" in challenge
-    ):
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge resource is invalid")
-
-
-def _foundation_job(directory: Path, expected_bundle_digest: str) -> str:
-    document = read_private_json(
-        directory / "terraform/foundation/output.json",
-        "foundation Terraform output",
-    )
-    entry = document.get("foundation")
-    if not isinstance(entry, Mapping) or entry.get("sensitive") is not False:
-        raise OwnerBootstrapOperatorError("foundation Terraform output is invalid")
-    value = entry.get("value")
-    managed = value.get("managed_state") if isinstance(value, Mapping) else None
-    jobs = managed.get("operator_jobs") if isinstance(managed, Mapping) else None
-    if (
-        not isinstance(value, Mapping)
-        or value.get("integration_bundle_digest") != expected_bundle_digest
-        or not isinstance(jobs, Mapping)
-        or jobs.get("owner_bootstrap") != _JOB_NAME
-    ):
-        raise OwnerBootstrapOperatorError("foundation has no exact owner-bootstrap job")
-    return _JOB_NAME
-
-
-def _execution_name(document: Mapping[str, Any]) -> str:
-    name = document.get("name")
-    metadata = document.get("metadata")
-    if not isinstance(name, str) and isinstance(metadata, Mapping):
-        name = metadata.get("name")
-    if not isinstance(name, str):
-        raise OwnerBootstrapOperatorError("owner-bootstrap execution readback is invalid")
-    short = name.rsplit("/", 1)[-1]
-    if _EXECUTION_PATTERN.fullmatch(short) is None:
-        raise OwnerBootstrapOperatorError("owner-bootstrap execution readback is invalid")
-    return short
-
-
-def _execution_completed(document: Mapping[str, Any]) -> bool:
-    status = document.get("status")
-    if not isinstance(status, Mapping):
-        raise OwnerBootstrapOperatorError("owner-bootstrap execution status is invalid")
-    conditions = status.get("conditions")
-    if not isinstance(conditions, list):
-        raise OwnerBootstrapOperatorError("owner-bootstrap execution status is invalid")
-    completed = [
-        item for item in conditions if isinstance(item, Mapping) and item.get("type") == "Completed"
-    ]
-    if not completed:
-        return False
-    condition = completed[-1]
-    failed = status.get("failedCount", status.get("failed_count", 0))
-    if str(condition.get("status")).lower() != "true" or failed not in {0, None}:
-        raise OwnerBootstrapOperatorError("owner-bootstrap execution failed")
-    return True
-
-
-def _log_messages(entries: Sequence[Any]) -> tuple[str, ...]:
-    messages: list[str] = []
-    for entry in entries:
-        if not isinstance(entry, Mapping):
-            raise OwnerBootstrapOperatorError("owner-bootstrap log readback is invalid")
-        payload = entry.get("textPayload")
-        if isinstance(payload, str):
-            messages.append(payload.strip())
-            continue
-        structured = entry.get("jsonPayload")
-        message = structured.get("message") if isinstance(structured, Mapping) else None
-        if isinstance(message, str):
-            messages.append(message.strip())
-    return tuple(messages)
-
-
-def _read_execution_logs(
-    runner: OwnerBootstrapCommandRunner,
-    *,
-    project_id: str,
-    execution: str,
-) -> tuple[str, ...]:
-    provider_filter = (
-        'resource.type="cloud_run_job" '
-        f'AND resource.labels.job_name="{_JOB_NAME}" '
-        f'AND labels."run.googleapis.com/execution_name"="{execution}"'
-    )
-    result = runner.run(
-        [
-            "logging",
-            "read",
-            provider_filter,
-            f"--project={project_id}",
-            "--order=desc",
-            "--limit=100",
-            "--format=json",
-        ]
-    )
-    return _log_messages(_provider_array(result, "owner-bootstrap log readback"))
-
-
-def _parse_result(messages: Sequence[str]) -> Mapping[str, Any] | None:
-    results = [
-        message.removeprefix(_RESULT_PREFIX)
-        for message in messages
-        if message.startswith(_RESULT_PREFIX)
-    ]
-    if not results:
-        return None
-    if len(results) != 1:
-        raise OwnerBootstrapOperatorError("owner-bootstrap result readback is ambiguous")
-    try:
-        document = json.loads(results[0])
-    except json.JSONDecodeError as error:
-        raise OwnerBootstrapOperatorError("owner-bootstrap result readback is invalid") from error
-    if not isinstance(document, Mapping):
-        raise OwnerBootstrapOperatorError("owner-bootstrap result readback is invalid")
-    return cast(Mapping[str, Any], document)
-
-
-def _secret_version(document: Mapping[str, Any]) -> tuple[str, str]:
-    name = document.get("name")
-    if not isinstance(name, str):
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge version is invalid")
-    matched = re.fullmatch(
-        rf"projects/[A-Za-z0-9-]+/secrets/{_SECRET_ID}/versions/([1-9][0-9]*)",
-        name,
-    )
-    if matched is None or document.get("state") not in {None, "ENABLED"}:
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge version is invalid")
-    return name, matched.group(1)
-
-
-def _require_no_enabled_challenge_version(
-    runner: OwnerBootstrapCommandRunner,
-    *,
-    project_id: str,
-) -> None:
-    versions = _provider_array(
-        runner.run(
-            [
-                "secrets",
-                "versions",
-                "list",
-                _SECRET_ID,
-                f"--project={project_id}",
-                "--filter=state=ENABLED",
-                "--format=json",
-            ]
-        ),
-        "owner-bootstrap challenge version readback",
-    )
-    if versions:
-        raise OwnerBootstrapOperatorError(
-            "owner-bootstrap challenge secret has an enabled residual version"
-        )
-
-
-def _destroy_secret_version(
-    runner: OwnerBootstrapCommandRunner,
-    *,
-    project_id: str,
-    version: str,
-) -> None:
-    document = _provider_object(
-        runner.run(
-            [
-                "secrets",
-                "versions",
-                "destroy",
-                version,
-                f"--secret={_SECRET_ID}",
-                f"--project={project_id}",
-                "--format=json",
-            ]
-        ),
-        "owner-bootstrap challenge cleanup",
-    )
-    if document.get("state") != "DESTROYED":
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge cleanup was not verified")
-
-
-def _bootstrap_url(bundle: Mapping[str, Any], challenge: str) -> str:
-    endpoints = bundle.get("endpoints")
-    origin = endpoints.get("external_origin") if isinstance(endpoints, Mapping) else None
-    route = bundle.get("route_intent")
-    if origin != "https://apps-staging.comfforts.com" or route != "/finance_assistant":
-        raise OwnerBootstrapOperatorError("Platform Integration Bundle route is invalid")
-    return_to = f"{route}{_BOOTSTRAP_ROUTE_SUFFIX}?{urlencode({'bootstrap_token': challenge})}"
-    return f"{origin}/_platform/logout?return_to={quote(return_to, safe='')}"
-
-
 def execute_owner_bootstrap(
     *,
     store: OperatorRecordStore,
-    deployment_id: str,
-    runner: OwnerBootstrapCommandRunner,
+    project_environment: Mapping[str, str],
+    runner: GcloudCommandRunner,
+    diagnostics: OperatorDiagnostics,
     confirm: Callable[[str], bool],
     open_browser: Callable[[str], bool] = webbrowser.open,
     challenge_factory: Callable[[], str] = lambda: secrets.token_urlsafe(32),
+    operation_nonce_factory: Callable[[], str] = lambda: secrets.token_hex(6),
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     output: TextIO = sys.stderr,
 ) -> OwnerBootstrapExecutionResult:
-    """Run or replay the exact Candidate owner bootstrap as one operator transaction."""
+    """Create or idempotently observe the initial owner without deployment records."""
 
-    directory = store.find_deployment(deployment_id)
-    intent = store.load_intent(directory)
-    if intent.qualification_kind != "candidate":
-        raise OwnerBootstrapOperatorError("owner bootstrap requires a Candidate transaction")
-    existing_path = directory / OWNER_BOOTSTRAP_RELATIVE_PATH
-    if existing_path.is_file():
-        return OwnerBootstrapExecutionResult("unchanged", store.load_owner_bootstrap(directory))
-    _require_database_privilege_prerequisite(store, directory)
-    integration = store.load_platform_integration(directory)
-    images = store.load_image_publication(directory)
-    job = _foundation_job(directory, integration.integration_bundle_digest)
-    bundle = read_private_json(
-        directory / PLATFORM_BUNDLE_RELATIVE_PATH, "Platform Integration Bundle"
+    configuration = ProjectConfiguration.from_environment(
+        project_environment, require_number=True, require_name=False
     )
-    account = runner.run(["auth", "list", "--filter=status:ACTIVE", "--format=value(account)"])
-    if account.returncode != 0 or account.stdout.strip() != intent.authenticated_gcloud_account:
-        raise OwnerBootstrapOperatorError("active gcloud account differs from Deployment Intent")
-    job_document = _provider_object(
-        runner.run(
-            [
-                "run",
-                "jobs",
-                "describe",
-                job,
-                f"--project={intent.project_id}",
-                f"--region={images.region}",
-                "--format=json",
-            ]
+    assert configuration.project_number is not None
+    project = _provider_object(
+        _run_json(
+            runner,
+            ["projects", "describe", configuration.project_id, "--format=json"],
+            "Finance project readback",
+            diagnostics=diagnostics,
         ),
-        "owner-bootstrap job readback",
+        "Finance project readback",
     )
-    validate_job_readback(
-        job_document,
-        expected_project_id=intent.project_id,
-        expected_image=images.backend_image,
-        expected_bundle_digest=integration.integration_bundle_digest,
+    if str(project.get("projectNumber")) != configuration.project_number:
+        raise OwnerBootstrapOperatorError("Finance project number differs from .gcp.env")
+    account = _active_account(runner, diagnostics)
+    backend = _read_live_backend(
+        runner, project_id=configuration.project_id, diagnostics=diagnostics
     )
-    print("FINANCE OWNER BOOTSTRAP", file=output)
-    print(f"Deployment: {intent.deployment_id}", file=output)
-    print(f"Source revision: {intent.application_source_revision}", file=output)
-    print(f"Project: {intent.project_id} ({intent.project_number})", file=output)
-    print(f"Job: {job}", file=output)
+    migration_role = f"finance-migration@{configuration.project_id}.iam"
+    context = DatabaseContext(
+        instance_name=_INSTANCE,
+        database_name=_DATABASE,
+        schema_name="public",
+        migration_role=migration_role,
+        bootstrap_role=migration_role,
+        runtime_role=f"finance-backend@{configuration.project_id}.iam",
+        retention_role=f"finance-retention@{configuration.project_id}.iam",
+    )
+    if data_api_enabled(
+        _instance(
+            runner,
+            project=configuration.project_id,
+            instance=context.instance_name,
+            diagnostics=diagnostics,
+        )
+    ) or _temporary_user_exists(
+        _users(
+            runner,
+            project=configuration.project_id,
+            instance=context.instance_name,
+            diagnostics=diagnostics,
+        ),
+        account,
+    ):
+        raise OwnerBootstrapOperatorError(
+            "Cloud SQL Data API or operator database identity already exists outside this operation"
+        )
+
+    print("FINANCE INITIAL OWNER BOOTSTRAP", file=output)
+    print(f"Project: {configuration.project_id} ({configuration.project_number})", file=output)
+    print(f"Region: {_REGION}", file=output)
+    print(f"Live backend revision: {backend.revision}", file=output)
+    print(f"Authenticated gcloud operator: {account}", file=output)
     print(
-        "Temporary owner-bootstrap challenge: Secret Manager version destroyed before login.",
+        "Temporary access: Cloud SQL Data API + operator IAM database user "
+        f"with cloudsqlsuperuser and {migration_role}.",
         file=output,
     )
-    print("The browser login will atomically create the first Finance owner.", file=output)
-    if not confirm("Arm the deployed owner bootstrap and open Platform login? [y/N] "):
+    print("No deployment transaction, Cloud Run job, or App Platform task will run.", file=output)
+    print("Temporary database access and the Data API are removed before exit.", file=output)
+    if not confirm("Create and later remove this temporary bootstrap capability? [y/N] "):
         raise OwnerBootstrapOperatorError("owner bootstrap was not approved")
-    challenge = challenge_factory()
-    if re.fullmatch(r"[A-Za-z0-9._~-]{32,512}", challenge) is None:
-        raise OwnerBootstrapOperatorError("generated owner-bootstrap challenge is invalid")
-    version: str | None = None
-    version_destroyed = False
-    execution = ""
-    result_document: Mapping[str, Any] | None = None
-    try:
-        print("Checking for residual owner-bootstrap challenge versions...", file=output)
-        _require_no_enabled_challenge_version(runner, project_id=intent.project_id)
-        print("Creating the temporary owner-bootstrap challenge version...", file=output)
-        secret_document = _provider_object(
-            runner.run_with_input(
-                [
-                    "secrets",
-                    "versions",
-                    "add",
-                    _SECRET_ID,
-                    f"--project={intent.project_id}",
-                    "--data-file=-",
-                    "--format=json",
-                ],
-                challenge,
-            ),
-            "owner-bootstrap challenge creation",
-        )
-        _, version = _secret_version(secret_document)
-        print("Starting the deployed owner-bootstrap job...", file=output)
-        execution_document = _provider_object(
-            runner.run(
-                [
-                    "run",
-                    "jobs",
-                    "execute",
-                    job,
-                    f"--project={intent.project_id}",
-                    f"--region={images.region}",
-                    "--format=json",
-                ]
-            ),
-            "owner-bootstrap execution start",
-        )
-        execution = _execution_name(execution_document)
-        print(f"Waiting for owner-bootstrap job {execution} to arm...", file=output)
-        for _ in range(60):
-            messages = _read_execution_logs(
-                runner,
-                project_id=intent.project_id,
-                execution=execution,
-            )
-            result_document = _parse_result(messages)
-            if result_document is not None or _ARMED_MARKER in messages:
-                break
-            status = _provider_object(
-                runner.run(
-                    [
-                        "run",
-                        "jobs",
-                        "executions",
-                        "describe",
-                        execution,
-                        f"--project={intent.project_id}",
-                        f"--region={images.region}",
-                        "--format=json",
-                    ]
-                ),
-                "owner-bootstrap execution status",
-            )
-            if _execution_completed(status):
-                raise OwnerBootstrapOperatorError(
-                    "owner-bootstrap execution completed without an armed marker or result"
-                )
-            sleep(1.0)
-        else:
-            raise OwnerBootstrapOperatorError("deployed owner-bootstrap arm was not observed")
-        _destroy_secret_version(
-            runner,
-            project_id=intent.project_id,
-            version=version,
-        )
-        version_destroyed = True
-        if result_document is None:
-            print("Owner-bootstrap job armed; temporary challenge version destroyed.", file=output)
-            print("Opening the App Platform logout/login journey...", file=output)
-            if not open_browser(_bootstrap_url(bundle, challenge)):
-                raise OwnerBootstrapOperatorError("owner-bootstrap browser could not be opened")
-            print("Waiting for the authenticated owner-bootstrap result...", file=output)
-            for _ in range(600):
-                status = _provider_object(
-                    runner.run(
-                        [
-                            "run",
-                            "jobs",
-                            "executions",
-                            "describe",
-                            execution,
-                            f"--project={intent.project_id}",
-                            f"--region={images.region}",
-                            "--format=json",
-                        ]
-                    ),
-                    "owner-bootstrap execution status",
-                )
-                if _execution_completed(status):
-                    break
-                sleep(1.0)
-            else:
-                raise OwnerBootstrapOperatorError("owner-bootstrap execution timed out")
-            result_document = _parse_result(
-                _read_execution_logs(
-                    runner,
-                    project_id=intent.project_id,
-                    execution=execution,
-                )
-            )
-            if result_document is None:
-                raise OwnerBootstrapOperatorError("owner-bootstrap result is unavailable")
-    finally:
-        if version is not None and not version_destroyed:
-            _destroy_secret_version(runner, project_id=intent.project_id, version=version)
-    assert result_document is not None
-    consumed_at = result_document.get("consumed_at")
-    principal_id = result_document.get("principal_id")
-    if (
-        result_document.get("backend") != "postgres"
-        or result_document.get("bootstrap") != "consumed"
-        or result_document.get("bootstrap_method") != "app_platform_authenticated_login"
-        or result_document.get("platform_integration_bundle_digest")
-        != integration.integration_bundle_digest
-        or result_document.get("identity_contract_version") != 2
-        or result_document.get("role") != "owner"
-        or result_document.get("status") != "active"
-        or not isinstance(result_document.get("display_email_present"), bool)
-        or not isinstance(consumed_at, str)
-        or not isinstance(principal_id, str)
-        or _PRINCIPAL_PATTERN.fullmatch(principal_id) is None
-    ):
-        raise OwnerBootstrapOperatorError("owner-bootstrap bounded result is invalid")
-    try:
-        consumed = datetime.fromisoformat(consumed_at)
-    except ValueError as error:
-        raise OwnerBootstrapOperatorError("owner-bootstrap consumed time is invalid") from error
-    if consumed.tzinfo is None or consumed.utcoffset() is None:
-        raise OwnerBootstrapOperatorError("owner-bootstrap consumed time is invalid")
-    observed_at = clock()
-    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
-        raise OwnerBootstrapOperatorError("owner-bootstrap observation time is invalid")
-    record = OwnerBootstrapRecord(
-        deployment_id=intent.deployment_id,
-        intent_digest=document_digest(intent),
-        application_source_revision=intent.application_source_revision,
-        project_id=intent.project_id,
-        region=images.region,
-        integration_bundle_digest=integration.integration_bundle_digest,
-        foundation_output_digest=file_digest(
-            directory / "terraform/foundation/output.json",
-            "foundation Terraform output",
-        ),
-        execution_name=execution,
-        principal_id=principal_id,
-        display_email_present=cast(bool, result_document["display_email_present"]),
-        consumed_at=consumed,
-        observed_at=observed_at,
-        challenge_secret_version_destroyed=True,
+
+    now = clock().astimezone(UTC)
+    nonce = operation_nonce_factory()
+    if re.fullmatch(r"[0-9a-f]{12}", nonce) is None:
+        raise OwnerBootstrapOperatorError("owner-bootstrap operation nonce is invalid")
+    operation_id = f"{now.strftime('%Y%m%dT%H%M%SZ')}-{nonce}"
+    operation_directory = store.create_owner_bootstrap_directory(operation_id)
+    operation = OwnerBootstrapOperationRecord(
+        operation_id=operation_id,
+        project_id=configuration.project_id,
+        project_number=configuration.project_number,
+        backend_revision=backend.revision,
+        operator_account=account,
+        temporary_database_roles=("cloudsqlsuperuser", migration_role),
+        approved_at=now,
     )
-    store.write_owner_bootstrap(directory, record)
-    return OwnerBootstrapExecutionResult("created", record)
+    store.write_owner_bootstrap_operation(operation_directory, operation)
+
+    challenge_digest: str | None = None
+    completed_state: BootstrapState | None = None
+    cleanup_error: Exception | None = None
+    initial_state: BootstrapState | None = None
+    try:
+        diagnostics.phase("enable-data-api", "enabling the temporary SQL path")
+        _require_success(
+            runner,
+            [
+                "sql",
+                "instances",
+                "patch",
+                context.instance_name,
+                f"--project={configuration.project_id}",
+                "--data-api-access=ALLOW_DATA_API",
+            ],
+            "Cloud SQL Data API enablement",
+            diagnostics=diagnostics,
+        )
+        diagnostics.phase("create-temporary-user", "creating the operator IAM database identity")
+        _require_success(
+            runner,
+            [
+                "sql",
+                "users",
+                "create",
+                account,
+                f"--project={configuration.project_id}",
+                f"--instance={context.instance_name}",
+                "--type=CLOUD_IAM_USER",
+                f"--database-roles=cloudsqlsuperuser,{migration_role}",
+            ],
+            "temporary owner-bootstrap database user creation",
+            diagnostics=diagnostics,
+        )
+        if not verify_temporary_owner(
+            runner,
+            project=configuration.project_id,
+            context=context,
+            account=account,
+            required_roles=("cloudsqlsuperuser", migration_role),
+            diagnostics=diagnostics,
+        ):
+            raise OwnerBootstrapOperatorError(
+                "temporary owner-bootstrap database capability was not verified"
+            )
+        initial_state = _bootstrap_state(
+            _execute_sql(
+                runner,
+                project_id=configuration.project_id,
+                context=context,
+                sql=owner_bootstrap_preflight_sql(),
+                description="owner-bootstrap preflight",
+                diagnostics=diagnostics,
+            ),
+            _PREFLIGHT_MARKER,
+        )
+        if initial_state.consumed:
+            _validate_completed_state(initial_state)
+            completed_state = initial_state
+        else:
+            if initial_state.principal_count != 0 or initial_state.principal_id is not None:
+                raise OwnerBootstrapOperatorError(
+                    "owner bootstrap requires an empty Principal store"
+                )
+            if (
+                initial_state.challenge_expires_at is not None
+                and initial_state.challenge_expires_at > now
+            ):
+                raise OwnerBootstrapOperatorError(
+                    "another owner-bootstrap challenge is still pending"
+                )
+            print(
+                "The existing singleton state is unused and the Principal store is empty.",
+                file=output,
+            )
+            print(
+                "The next authenticated App Platform login will become the immutable "
+                "Finance owner.",
+                file=output,
+            )
+            if not confirm("Arm the one-use challenge and open Platform login? [y/N] "):
+                raise OwnerBootstrapOperatorError("owner-bootstrap login was not approved")
+            challenge = challenge_factory()
+            if _CHALLENGE_PATTERN.fullmatch(challenge) is None:
+                raise OwnerBootstrapOperatorError("generated owner-bootstrap challenge is invalid")
+            challenge_digest = hashlib.sha256(challenge.encode("ascii")).hexdigest()
+            expires_at = now + timedelta(minutes=10)
+            _marker_row(
+                _execute_sql(
+                    runner,
+                    project_id=configuration.project_id,
+                    context=context,
+                    sql=owner_bootstrap_arm_sql(
+                        challenge_digest=challenge_digest,
+                        now=now,
+                        expires_at=expires_at,
+                    ),
+                    description="owner-bootstrap arm",
+                    diagnostics=diagnostics,
+                ),
+                _ARMED_MARKER,
+            )
+            if not open_browser(_bootstrap_url(challenge)):
+                raise OwnerBootstrapOperatorError("owner-bootstrap browser could not be opened")
+            print("Waiting for the authenticated owner to be created...", file=output)
+            for attempt in range(_POLL_ATTEMPTS):
+                polled = _bootstrap_state(
+                    _execute_sql(
+                        runner,
+                        project_id=configuration.project_id,
+                        context=context,
+                        sql=owner_bootstrap_result_sql(),
+                        description="owner-bootstrap result readback",
+                        diagnostics=diagnostics,
+                    ),
+                    _RESULT_MARKER,
+                )
+                if polled.consumed:
+                    _validate_completed_state(polled)
+                    completed_state = polled
+                    break
+                diagnostics.attempt("wait-for-owner", attempt + 1, _POLL_ATTEMPTS, "pending")
+                if attempt + 1 < _POLL_ATTEMPTS:
+                    sleep(1.0)
+            if completed_state is None:
+                raise OwnerBootstrapOperatorError("owner bootstrap timed out")
+    finally:
+        try:
+            if challenge_digest is not None:
+                _marker_row(
+                    _execute_sql(
+                        runner,
+                        project_id=configuration.project_id,
+                        context=context,
+                        sql=owner_bootstrap_cleanup_sql(challenge_digest),
+                        description="owner-bootstrap challenge cleanup",
+                        diagnostics=diagnostics,
+                    ),
+                    _CLEANUP_MARKER,
+                )
+        except Exception as error:
+            cleanup_error = error
+        try:
+            _cleanup(
+                runner,
+                project=configuration.project_id,
+                instance=context.instance_name,
+                operator_account=account,
+                diagnostics=diagnostics,
+            )
+        except Exception as error:
+            cleanup_error = cleanup_error or error
+        if cleanup_error is not None:
+            raise OwnerBootstrapOperatorError(
+                "temporary owner-bootstrap capability cleanup was not verified"
+            ) from cleanup_error
+
+    assert completed_state is not None
+    assert initial_state is not None
+    assert completed_state.principal_id is not None
+    assert completed_state.consumed_at is not None
+    observed_at = clock().astimezone(UTC)
+    record = OwnerBootstrapRecord(
+        operation_id=operation.operation_id,
+        operation_digest=document_digest(operation),
+        project_id=operation.project_id,
+        project_number=operation.project_number,
+        principal_id=completed_state.principal_id,
+        display_email_present=cast(bool, completed_state.display_email_present),
+        consumed_at=completed_state.consumed_at,
+        observed_at=observed_at,
+    )
+    store.write_owner_bootstrap(operation_directory, record)
+    return OwnerBootstrapExecutionResult(
+        "unchanged" if initial_state.consumed else "created", record
+    )
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment-id", required=True)
+    parser.add_argument(
+        "--project-environment-file", type=Path, default=DEFAULT_PROJECT_ENVIRONMENT_FILE
+    )
     parser.add_argument("--operator-records", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
     parser.add_argument("--debug", action="store_true")
     selected = parser.parse_args(arguments)
-    diagnostics = OperatorDiagnostics(
-        "owner-bootstrap",
-        debug=debug_enabled(selected.debug, os.environ),
-    )
+    try:
+        debug = debug_enabled(selected.debug, os.environ)
+    except OperatorDiagnosticsError as error:
+        print(f"Finance owner bootstrap refused: {error}", file=sys.stderr)
+        return 2
+    diagnostics = OperatorDiagnostics("owner-bootstrap", debug=debug)
     try:
         result = execute_owner_bootstrap(
             store=OperatorRecordStore(selected.operator_records),
-            deployment_id=selected.deployment_id,
+            project_environment=load_project_environment(
+                os.environ, selected.project_environment_file, diagnostics=diagnostics
+            ),
             runner=GcloudCommandRunner(diagnostics=diagnostics),
+            diagnostics=diagnostics,
             confirm=lambda prompt: _confirm(prompt, diagnostics),
             open_browser=lambda url: _open_browser(url, diagnostics),
         )
@@ -677,9 +712,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print(f"Finance owner bootstrap failed: {error}", file=sys.stderr)
         return 3
     except (
+        DatabasePrivilegeOperatorError,
         OperatorDiagnosticsError,
         OperatorRecordError,
         OwnerBootstrapOperatorError,
+        ProjectConfigurationError,
         ProjectOperationError,
         ValueError,
     ) as error:
@@ -693,8 +730,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     print(
         json.dumps(
             {
-                "deployment_id": result.record.deployment_id,
-                "execution_name": result.record.execution_name,
+                "operation_id": result.record.operation_id,
                 "principal_id": result.record.principal_id,
                 "role": result.record.role,
                 "status": result.status,

@@ -9,10 +9,12 @@ Sequence: `016`
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
 revision `6aa98b2`. Slice 4 is current. Candidate r24
 (`20261204T164159Z-9f68f2172eb2-r24`, source `9f68f21`) completed Finance deployment and App
-Platform registration/status readback after the deployed-database owner-bootstrap corrections; no
-owner bootstrap ran. Registration verification is now a read-only Candidate-qualification check
-over durable App Platform state, independent from the one-time Finance owner lifecycle. Slice 4 has
-not exited: there is no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
+Platform registration/status readback, but its Terraform-disabled Cloud Run target URIs made both
+attachments unavailable to Shared Edge. A bounded live test confirmed that retaining the internal,
+IAM-protected provider URI restores routing. No owner bootstrap ran, and r24 cannot satisfy the
+Candidate gate. Registration verification remains a read-only Candidate-qualification check over
+durable App Platform state, independent from the one-time Finance owner lifecycle. Slice 4 has not
+exited: a successor has no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
 revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -119,10 +121,10 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
 - After App Platform activates the candidate route, Finance may run the read-only
   `make app-platform-registration-verify` Candidate-qualification check against durable artifacts
   that remain in the App Platform repository. The check writes no Finance record and is not an
-  owner-bootstrap prerequisite. `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`
-  independently runs the dedicated Finance job against deployed Cloud SQL, destroys the temporary
-  challenge-secret version, opens the logout/login journey, and creates the initial owner from the
-  independently verified assertion.
+  owner-bootstrap prerequisite. `make bootstrap-owner` independently obtains a temporary operator
+  database capability, validates and arms the existing singleton state, opens the logout/login
+  journey, creates the initial owner from the independently verified assertion, and removes the
+  temporary capability. It has no deployment-record or App Platform repository input.
   Only its short-lived one-use challenge may enter the bootstrap route; ordinary runtime requests
   never bootstrap a Principal. Unknown later subjects remain denied until Finance explicitly
   provisions them.
@@ -188,8 +190,8 @@ latest exact revision; work-branch evidence does not transfer to a later integra
 The App Platform operator retains its produced handoff, registration, generation, and provider
 artifacts in App Platform state. Finance runs `make app-platform-registration-verify` as a
 read-only Candidate-qualification step and separately runs
-`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` to complete the logout/login journey
-through the deployed database job. Neither operation creates or copies Platform-owned artifacts,
+`make bootstrap-owner` to complete the standalone logout/login journey against deployed Finance
+state. Neither operation creates or copies Platform-owned artifacts,
 and owner bootstrap does not depend on the registration-verification result. Both must succeed
 before the credential-free layer of EVAL-21 can pass. The exact route
 `https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
@@ -204,7 +206,7 @@ The explicit operator handoff is:
 make app-platform-registration-verify \
   DEPLOYMENT_ID=<candidate-deployment-id> \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
-make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
+make bootstrap-owner
 ```
 
 The first command performs no provider, network, registration, generation, copy, or Finance-record
@@ -361,7 +363,7 @@ Platform Membership as application authority.
 Limitations and next permitted work: this is Compatibility Qualification only. It did not select or
 create a project, fetch live platform keys, deploy either target, register Finance, exercise the
 Shared Edge, or establish Candidate/Accepted Source evidence. Live key rotation, visitor-header
-replacement, candidate route activation followed by the M12 Slice 4 deployed-job
+replacement, candidate route activation followed by the M12 Slice 4 standalone
 `bootstrap-owner` operation and exact provenance readback, later-login resolution of that same
 owner through the real restricted route,
 direct-origin denial, and retained Principal readback remain Candidate and Accepted Source gates.
@@ -440,9 +442,9 @@ The delivered roots and interfaces are:
 - `qualification/app-platform-foundation-plan/`, composing state plus foundation without a backend
   for refresh-disabled credential-free plan qualification;
 - `contracts/deployment/app-platform-foundation.v1.json`, which pinned the 56-resource Slice 3
-  baseline and now pins the 64-resource Slice 4 foundation after adding the dedicated
-  owner-bootstrap job/identity/secret posture, while retaining the selected topology, exclusions,
-  and negative claims;
+  baseline and now pins the current Slice 4 foundation without a durable owner-bootstrap
+  job/identity/secret posture, while retaining the selected topology, exclusions, and negative
+  claims;
 - a validated bundle-to-Terraform adapter and `make app-platform-foundation-check`, which use only
   temporary expanded variables/provider data and retain a secret-free review summary; and
 - `make app-platform-infrastructure-check`, which qualifies only the current M12 roots, plan, and
@@ -492,14 +494,13 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch. Candidate r20
-(`20261204T060026Z-c5044beb2d31-r20`) reached successful App Platform registration and status
-readback for source `c5044be`; the operator did not run owner bootstrap. The subsequent review
-found that the old Make target could write local SQLite rather than deployed Cloud SQL. The
-corrected source provisions and validates a dedicated in-network job/identity, uses one ephemeral
-challenge-secret version, and records exact deployed-database bootstrap evidence. r20 cannot be
-rebound to that changed source/foundation and remains immutable registered history. A clean pushed
-successor must repeat Candidate deployment and registration before bootstrap**.
+Current delivery state: **in progress on the Slice 4 work branch. Candidate r24
+(`20261204T164159Z-9f68f2172eb2-r24`) reached successful Finance deployment, App Platform
+registration, status readback, and read-only registration verification, but its disabled Cloud Run
+target URIs made the registered attachments unroutable. The operator has not created the owner.
+The successor must retain both provider-derived HTTPS `run.app` URIs and pass Finance readback
+before handoff. ADR-034 makes owner creation a standalone one-time application operation with
+temporary Data API/IAM database access and no deployment amendment.**
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -732,8 +733,9 @@ The current continuation extends that checkpoint without claiming a live Candida
   process environments or Terraform stdout; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
-  and platform environment variable on each target; Finance plan policy and all-or-none readback
-  enforce that posture before handoff;
+  and platform environment variable on each target, plus an enabled provider-derived HTTPS
+  `run.app` target URI; Finance plan policy and all-or-none readback enforce that posture before
+  handoff, while internal ingress and exact Invoker IAM continue to deny ordinary direct access;
 - the Finance project lifecycle now includes Compute, IAM, and Cloud Run in its prerequisite set;
   `enable-platform-connect` separately confirms and repairs missing APIs, materializes the exact
   Cloud Run service identity through Service Usage, additively ensures its exact unconditional
@@ -1447,11 +1449,55 @@ Registration/owner/wizard boundary correction on 2026-12-04:
   migration readback, so they do not use the amendment. `bootstrap-owner` accepts either that
   current migration result or the legacy migration-plus-amendment chain and now reports job progress
   while checking failed execution status during the arm wait; and
-- infrastructure formatting, lint, strict typing, and all 212 tests passed; backend formatting,
+- the first amendment operation (`001-owner-bootstrap-schema-version-read`) failed safely with
+  PostgreSQL `permission denied for table schema_migrations`. Cloud SQL readback confirmed that the
+  temporary operator was a `cloudsqlsuperuser` member but neither the table owner nor a member of
+  the owning Finance migration role. Cleanup succeeded: the Data API returned to
+  `DISALLOW_DATA_API` and the temporary `CLOUD_IAM_USER` was absent. Successor amendment
+  `002-owner-bootstrap-schema-version-read-as-migration-owner` is separately approved and chained
+  to `001`; it creates the temporary identity with both database roles, verifies both memberships,
+  executes the exact grant after `SET ROLE` to the migration owner, and proves deletion of that
+  identity and Data API disablement. Normal output remains bounded, while `FA_DEBUG=1` may expose
+  the failed embedded database-status object as explicitly labeled unsanitized development output;
+  and
+- infrastructure formatting, lint, strict typing, and all 215 tests passed; backend formatting,
   lint, strict typing, and 578 tests passed with 10 documented skips and 4 deselections, including
   all 15 focused Finance-only Candidate workflow tests. No owner-bootstrap job, secret version,
   browser ceremony, Principal creation, Platform mutation, or Finance operator-record write
   occurred.
+
+Standalone initial-owner correction on 2026-12-04:
+
+- the deployment-bound job and amendment narrative immediately above is retained only as failed
+  historical evidence. It is superseded by ADR-034 and is not an operator procedure;
+- `make bootstrap-owner` now has no `DEPLOYMENT_ID`, prior Finance transaction, Platform output,
+  or App Platform task. It validates `.env/.gcp.env`, the active gcloud identity, live Finance
+  backend posture, migrated schema v6, the existing singleton bootstrap row, and the empty
+  Principal store;
+- after two explicit approvals it temporarily enables the Cloud SQL Data API, creates the active
+  operator as an IAM database user with `cloudsqlsuperuser` and Finance migration-role membership,
+  arms only the digest of a ten-minute challenge, opens Platform logout/login, and reads bounded
+  consumed-owner state. A `finally` cleanup clears the attempt's unconsumed challenge, removes the
+  temporary IAM database user, and disables the Data API;
+- the existing `principal_bootstrap_state` row is required and does not conflict. A valid consumed
+  row returns an idempotent unchanged result; an invalid consumed row, populated store, or unrelated
+  unexpired challenge refuses. A later backend deployment does not reopen ownership;
+- standalone mode-0600 approval/result records live below
+  `.operator-records/staging/owner-bootstrap/<operation-id>/` and contain no raw challenge,
+  assertion, issuer, subject, email, session material, or provider payload; and
+- future foundations no longer provision the bootstrap job, service account, Cloud SQL IAM user,
+  or challenge secret. r24's existing resources are residual managed state; this source change
+  neither reads, executes, nor deletes them. No prior deployment or registration artifact is a
+  bootstrap input; and
+- `make app-platform-infrastructure-check` passed with 208 infrastructure-package tests, all six
+  current M12 Terraform roots valid, the 56-resource foundation and seven-resource attachment
+  plans passing policy, and 86 scoped backend tests. The retained M11 staging root also validated
+  against the changed shared job module from an isolated backend-disabled Terraform data directory.
+  `make verify` passed with backend formatting/lint/typing and 574 tests (10 documented skips and
+  4 deselections), frontend formatting/lint/typing, 73 tests and production build, and
+  infrastructure formatting/lint/typing plus 208 tests. Vite retained its non-failing third-party
+  `use no memo` warning. No GCP mutation, browser ceremony, Principal creation, or operator-record
+  write occurred during implementation verification.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

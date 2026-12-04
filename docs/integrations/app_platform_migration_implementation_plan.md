@@ -24,8 +24,8 @@ adopted authority is:
 - `ADR-031` — App Platform shared edge and complete attachment set;
 - `ADR-032` — Platform Identity authentication and Finance authorization;
 - `ADR-033` — greenfield Finance Application State;
-- `ADR-034` — operator-armed, browser-authenticated Finance owner bootstrap after candidate route
-  activation;
+- `ADR-034` — standalone, operator-armed, browser-authenticated initial-owner bootstrap after
+  candidate route activation;
 - `ADR-035` — Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
   binding to exact Platform Integration Bundle network references;
 - `M12` — new-project staging adoption and qualification;
@@ -597,11 +597,11 @@ candidate/release evidence.
 7. The Platform Operator runs `application-handoff-check`, then `application-handoff`, inspects the
    compiled Version 3 attachment bundle and registration intent, and runs `platform-register`.
    Registration independently reads both targets and activates neither mapping unless both pass.
-8. Run `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`, require the dedicated job to
-   arm deployed Cloud SQL, destroy its temporary challenge-secret version, complete the Platform
-   logout/login ceremony, consume the challenge through the dedicated route, and read back the
-   atomically created owner plus immutable transaction evidence; then qualify login, restricted
-   admission, both application-side verifiers,
+8. Run standalone `make bootstrap-owner`, require the operator to validate the live backend and
+   schema-v6 singleton, use and remove its temporary Data API/IAM database capability, complete the
+   Platform logout/login ceremony, consume the challenge through the dedicated route, and read back
+   the atomically created owner plus immutable application-operation evidence; then qualify login,
+   restricted admission, both application-side verifiers,
    longest-mount routing, product parity, direct-origin denial, data isolation, provider gates,
    failure isolation, accessibility, redaction, and application permissions.
 9. Exercise whole-generation rollback and restore the reviewed predecessor. Preserve separate

@@ -21,7 +21,7 @@
       "annotations": {
         "comfforts.com/identity-audience": "urn:comfforts:app-platform:audience:finance-assistant"
       },
-      "defaultUriDisabled": true,
+      "defaultUriDisabled": false,
       "ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
       "labels": {
         "application_id": "finance-assistant",
@@ -35,6 +35,7 @@
       },
       "latestReadyRevision": "finance-backend-00001-abc",
       "name": "projects/finance-app-staging/locations/us-west1/services/finance-backend",
+      "uri": "https://finance-backend-abcdefg-uw.a.run.app",
       "template": {
         "containers": [
           {
@@ -111,7 +112,7 @@
       "annotations": {
         "comfforts.com/identity-audience": "urn:comfforts:app-platform:audience:finance-assistant"
       },
-      "defaultUriDisabled": true,
+      "defaultUriDisabled": false,
       "ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
       "labels": {
         "application_id": "finance-assistant",
@@ -125,6 +126,7 @@
       },
       "latestReadyRevision": "finance-frontend-00001-def",
       "name": "projects/finance-app-staging/locations/us-west1/services/finance-frontend",
+      "uri": "https://finance-frontend-abcdefg-uw.a.run.app",
       "template": {
         "containers": [
           {

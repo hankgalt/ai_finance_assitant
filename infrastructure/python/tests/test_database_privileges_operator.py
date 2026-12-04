@@ -27,9 +27,6 @@ def _foundation() -> dict[str, object]:
     return {
         "service_account_emails": {
             "migration": "finance-migration@finance-app-staging.iam.gserviceaccount.com",
-            "owner_bootstrap": (
-                "finance-owner-bootstrap@finance-app-staging.iam.gserviceaccount.com"
-            ),
             "runtime": "finance-backend@finance-app-staging.iam.gserviceaccount.com",
             "retention": "finance-retention@finance-app-staging.iam.gserviceaccount.com",
         },
@@ -47,7 +44,7 @@ def test_database_context_is_derived_only_from_foundation_output() -> None:
     assert context.database_name == "aifa"
     assert context.schema_name == "public"
     assert context.migration_role == "finance-migration@finance-app-staging.iam"
-    assert context.bootstrap_role == "finance-owner-bootstrap@finance-app-staging.iam"
+    assert context.bootstrap_role == "finance-backend@finance-app-staging.iam"
     assert context.runtime_role == "finance-backend@finance-app-staging.iam"
     assert context.retention_role == "finance-retention@finance-app-staging.iam"
 
@@ -97,6 +94,31 @@ def test_temporary_owner_data_api_verification_is_exact() -> None:
         ]
     }
     assert not temporary_owner_verified(unverified, account)
+
+
+def test_temporary_owner_requires_table_owner_membership_for_legacy_amendment() -> None:
+    account = "finance-operator@example.com"
+    migration_role = "finance-migration@finance-app-staging.iam"
+    required_roles = ("cloudsqlsuperuser", migration_role)
+    verified = {
+        "results": [
+            {
+                "rows": [
+                    {
+                        "values": [
+                            {"value": account},
+                            {"value": "true"},
+                            {"value": "true"},
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+
+    assert temporary_owner_verified(verified, account, required_roles=required_roles)
+    verified["results"][0]["rows"][0]["values"][2]["value"] = "false"
+    assert not temporary_owner_verified(verified, account, required_roles=required_roles)
 
 
 def test_temporary_owner_readback_retries_until_database_role_is_usable() -> None:
@@ -257,6 +279,7 @@ def test_role_policy_readback_requires_all_least_privilege_assertions() -> None:
 
 def test_sql_execution_rejects_embedded_database_error_when_gcloud_exits_zero(
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     class DatabaseErrorRunner(GcloudCommandRunner):
         def run(self, arguments: Sequence[str]) -> CommandResult:
@@ -289,3 +312,36 @@ def test_sql_execution_rejects_embedded_database_error_when_gcloud_exits_zero(
             path=sql_path,
             description="database role-policy verification",
         )
+    assert "role finance-migration@example does not exist" not in capsys.readouterr().err
+
+
+def test_sql_execution_exposes_embedded_database_error_only_in_debug(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private_error = "permission denied for table private_table"
+
+    class DatabaseErrorRunner(GcloudCommandRunner):
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            del arguments
+            return CommandResult(
+                0,
+                json.dumps({"status": {"code": 3, "message": private_error}}),
+                "",
+            )
+
+    sql_path = tmp_path / "verification.sql"
+    sql_path.write_text("SELECT 1;\n", encoding="utf-8")
+    with pytest.raises(DatabasePrivilegeOperatorError):
+        _execute_sql(
+            DatabaseErrorRunner(),
+            project="finance-app-staging",
+            context=database_context(_foundation()),
+            path=sql_path,
+            description="database role-policy verification",
+            diagnostics=OperatorDiagnostics("database-privileges", debug=True),
+        )
+
+    output = capsys.readouterr().err
+    assert "unsanitized=true" in output
+    assert private_error in output

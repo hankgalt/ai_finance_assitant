@@ -32,6 +32,12 @@ routing metadata, registration lifecycle, and Platform State. Finance destructiv
 must fail before mutation while a current Registration Generation references either target and may
 proceed only after exact detachment evidence accepted by the Finance lifecycle contract.
 
+Each Finance attachment retains its provider-derived HTTPS `run.app` URI because Shared Edge
+resolves and invokes that exact target at request time. The URI is not a public-access boundary:
+Finance keeps internal-only ingress, prohibits broad Invoker grants, and grants only the exact
+Platform edge caller the required target roles. A disabled, absent, or malformed target URI fails
+Finance readback before handoff.
+
 No external operation is authorized merely by this decision. Finance Slice 0 and the credential-free
 implementation slices require no App Platform repository change. Before Finance Candidate
 deployment or registration, Finance must pin the exact consumed platform revision, applicable

@@ -402,6 +402,8 @@ def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> 
     assert "for_each = local.edge_access" in app_platform_attachments
     assert "role   = each.value.role" in app_platform_attachments
     assert "member = var.platform_identity.edge_caller_reference" in app_platform_attachments
+    assert app_platform_attachments.count("default_uri_disabled = false") == 2
+    assert "default_uri_disabled = true" not in app_platform_attachments
     assert "allUsers" not in terraform
     assert "INGRESS_TRAFFIC_ALL" not in terraform
 
@@ -1266,19 +1268,13 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert re.search(r'value\s*=\s*"postgres"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_DSN"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"', jobs)
-    assert re.search(r'name\s*=\s*"AIFA_POSTGRES_BOOTSTRAP_ROLE"', jobs)
+    assert "AIFA_POSTGRES_BOOTSTRAP_ROLE" not in jobs
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RUNTIME_ROLE"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RETENTION_ROLE"', jobs)
     assert "value_source" not in jobs
     assert "secret_key_ref" not in jobs
-    assert re.search(
-        r'name\s*=\s*"AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"',
-        jobs,
-    )
-    assert (
-        'value = "projects/${var.project_id}/secrets/'
-        '${var.owner_bootstrap_challenge_secret_id}/versions/latest"' in jobs
-    )
+    assert "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE" not in jobs
+    assert "owner_bootstrap_challenge_secret_id" not in jobs
     assert "password" not in jobs.lower()
     assert 'strcontains(var.backend_image, "@sha256:")' in variables
     assert 'strcontains(var.cloud_sql_proxy_image, "@sha256:")' in variables

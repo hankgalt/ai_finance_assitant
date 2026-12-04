@@ -224,17 +224,13 @@ authority.
    ([Slice 7 and Slice 8](https://github.com/comfforts/apps-platform/blob/b408bdfbc496de9d992c75b1e3f983748b7d573f/docs/plans/ap_m9/w12_real_application_staging_adoption.md#L308-L370)).
 
 6. **Historical review conclusion — superseded by the current ADR-034.** This review correctly
-   placed first-owner bootstrap after route activation, but the first accepted ADR-034 wording
-   briefly moved it before handoff generation. Current Finance authority restores the post-route
-   ordering with a stricter mechanism: Finance emits a handoff request with no owner state, App
-   Platform activates the candidate route, and
-   `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` validates that generation and
-   arms deployed Cloud SQL through a dedicated Finance job using one temporary secret-backed
-   challenge. Terraform supplies only its non-secret resource path; the dedicated job retrieves and
-   integrity-checks the operator-created version at execution. The secret version is destroyed
-   before the Platform logout/login journey. Only the
-   signed assertion returned to the dedicated Finance bootstrap route supplies the immutable owner
-   issuer and subject; generation-bound operator readback then gates Candidate Qualification.
+   placed first-owner bootstrap after route activation. Current Finance authority keeps that
+   ordering but defines `make bootstrap-owner` as a standalone one-time application operation, not
+   a deployment transaction or Platform-generation operation. It temporarily arms the existing
+   schema-v6 singleton through an operator IAM database identity, removes that capability on exit,
+   and accepts the immutable owner issuer and subject only from the signed assertion returned to
+   the Finance bootstrap route. Candidate Qualification separately verifies registration and the
+   resulting application behavior.
 
 7. **The former label blocker is closed.** `environment=qualification` is required posture for the
    candidate stage and `environment=staging` for release; neither label is itself qualification
