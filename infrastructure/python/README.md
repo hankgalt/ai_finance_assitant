@@ -278,13 +278,13 @@ read-only `platform-connect-check` passes. Deterministic document validation its
 provider mutation.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
 IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
-pass together. Revision annotations are normalized from both the Cloud Run v2
-`template.annotations` shape and the Knative `spec.template.metadata.annotations` shape emitted by
-`gcloud run services describe`; the two shapes enforce the same exact audience. On an exact rerun
-the task rereads both targets, preserves the original observation time, and returns `unchanged`
-only when the complete normalized provider posture still matches. It never overwrites drift and
-reflects no provider values to the terminal. Neither command applies Terraform or contacts App
-Platform.
+pass together. Service-level annotations are normalized from both the Cloud Run v2 `annotations`
+shape and the Knative `metadata.annotations` shape emitted by `gcloud run services describe`; a
+revision-template marker is rejected. Both targets must also retain internal-only ingress. On an
+exact rerun the task rereads both targets, preserves the original observation time, and returns
+`unchanged` only when the complete normalized provider posture still matches. It never overwrites
+drift and reflects no provider values to the terminal. Neither command applies Terraform or
+contacts App Platform.
 
 After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
 Candidate, Release, or dirty-test transaction and every handoff input without additional paths or

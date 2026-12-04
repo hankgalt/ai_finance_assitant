@@ -189,6 +189,11 @@ Slice 4 adds separate attachment roots without merging their state with the foun
 2. `qualification/app-platform-attachments-plan/` composes the same module without a backend for
    credential-free, refresh-free policy review.
 
+Both Cloud Run services use internal-only ingress and carry the exact Platform assertion audience
+as a service-level `comfforts.com/identity-audience` annotation plus the literal
+`APP_PLATFORM_ASSERTION_AUDIENCE` runtime variable. Revision-template annotations and
+`internal-and-cloud-load-balancing` ingress do not satisfy App Platform target readback.
+
 Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
 global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
 preference into supported operator recipes—not verification or application test processes—with an

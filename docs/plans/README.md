@@ -16,41 +16,30 @@ Status snapshot: 2026-12-03
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
   `feat/platform-application-attachments`. Pushed implementation checkpoints include the
   qualification-aware bundle and handoff flow plus the exact-source image Make interface. A private
-  Candidate transaction has applied bootstrap, delivery, and foundation and completed exact-image
-  and knowledge qualification. Its first migration execution failed before attachments; review
-  then found that M12 had no step to initialize the required base PostgreSQL grants, the
-  high-confidence repository-side cause. Successors `f4c0a46` and `2461cb6` established direct
-  IAM-authenticated database verification as the authorization gate. Successor `c65e1fc` reached
-  the reviewed grant policy, where full service-account emails disagreed with the suffix-trimmed
-  PostgreSQL IAM role names and Cloud SQL returned an embedded failure despite a zero process exit.
-  Cleanup still removed the temporary identity and Data API access. The current correction aligns
-  role derivation, treats embedded provider status as failure, and adds exact-snapshot `dirty`
-  staging transactions for non-qualifying operator-flow testing without repeated commits. Dirty
-  now correctly denotes staging test authority rather than Git status: it accepts any branch with
-  clean or modified local source and does not require publication for preflight or intent. No
-  target, registration, active route, owner bootstrap, or Candidate evidence exists yet.
+  dirty-test transaction subsequently completed the Finance-owned layers, deployed and read back
+  both Cloud Run targets, and produced a complete Application Handoff Request. App Platform
+  compiled the matching three-document handoff family, but registration failed atomically and
+  published no generation: both Finance services used load-balancer ingress and placed the
+  identity-audience marker on the revision template rather than the Cloud Run service. The backend
+  also exposed an independent App Platform parser defect when its unrelated Qdrant variable used a
+  Secret Manager reference. The current Finance correction requires internal-only ingress and the
+  service-level audience annotation in Terraform plan policy and provider readback; App Platform is
+  correcting its environment parser separately. No active route, owner bootstrap, or Candidate
+  evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review the current correction, then use an immutable staging-only
-  `QUALIFICATION_KIND=dirty` transaction to exercise and, if necessary, refine the corrected
-  database-privilege and migration operator flow against an exact clean or modified local source
-  snapshot from the current branch. A dirty
-  transaction is testing only: it cannot qualify a Candidate or Release, satisfy the Release
-  predecessor, or include uncommitted runtime changes in published images. After the flow is
-  proven, commit, push, pass protected checks, and create a new clean Candidate transaction for
-  that exact revision. The failed `20c439e` migration and the cleaned-up `f4c0a46`, `2461cb6`, and
-  `c65e1fc` privilege operations remain immutable history. Reconcile the new Candidate's foundation
-  stages, repeat fresh knowledge qualification, establish and clean up base-grant capability, and
-  run `app-platform-migrate`; continue only after the exact schema-v6 success readback. The full delivery sequence is Platform
-  project connection/bundle → immutable intent → intent-bound source-image workflow → `bootstrap`
-  → `delivery` → provenance-verified Artifact Registry publication → `foundation` → fresh
-  knowledge → database privileges/cleanup → migration → `attachments` →
-  complete handoff/registration → owner bootstrap and credential-free EVAL-21. App Platform must
-  also expose its reviewed whole-generation rollback/restoration lifecycle through a supported
-  operator interface; its current `main` Make/CLI surface does not yet emit the evidence required
-  for the final Slice 4 gate.
+- **Immediate next step:** Review the Finance target-posture correction and the independent App
+  Platform environment-parser correction. The prior dirty transaction and handoff remain immutable
+  failed-at-registration history. Optionally exercise the corrected attachment reconciliation in a
+  fresh dirty-test transaction; then commit, push, pass protected checks, and create a new clean
+  Candidate transaction for that exact revision. Reconcile both targets, require Finance readback
+  to prove internal-only ingress plus the service-level audience, create a fresh handoff family,
+  and rerun atomic registration only with the corrected Platform parser. Continue with owner
+  bootstrap and credential-free EVAL-21 only after registration succeeds. App Platform must also
+  expose its reviewed whole-generation rollback/restoration lifecycle through a supported operator
+  interface; that evidence remains required for the final Slice 4 gate.
 - **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
   activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
   and prove credential-free restoration before the revision may proceed toward `main`.

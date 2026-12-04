@@ -8,22 +8,18 @@ Sequence: `016`
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
 revision `6aa98b2`. Slice 4 is current. Commits through `c65e1fc` on
-`feat/platform-application-attachments` are pushed implementation checkpoints. A private Candidate
-transaction now has successful bootstrap, delivery, foundation, exact-image, and knowledge-release
-evidence. Its first schema-migration execution failed before attachments and exposed the missing
-base PostgreSQL privilege initialization. The `f4c0a46` and `2461cb6` successors established that
-the temporary operator must be verified through an IAM-authenticated database query rather than
-Cloud SQL user-list metadata. The `c65e1fc` successor passed that check and submitted the reviewed
-policy, but both policy execution and verification exposed that it named full service-account
-emails while Terraform created the corresponding PostgreSQL IAM roles without the
-`.gserviceaccount.com` suffix. Cloud SQL returned embedded database status code 3 even though
-`gcloud` exited zero; no grant was established, and mandatory cleanup still removed the temporary
-user and disabled the Data API. The current continuation corrects the role derivation and
-embedded-status handling and corrects exact-snapshot dirty staging transactions to accept clean or
-modified local source from any branch for iterative, non-qualifying operator-flow testing before
-another clean successor transaction. Slice 4 has not
-exited: no Cloud Run attachment, App Platform registration, active route, owner bootstrap, or
-Candidate evidence exists. Slice 4 exits only when one exact pushed non-`main` revision is available to the owner at
+`feat/platform-application-attachments` are pushed implementation checkpoints. A later private
+dirty-test transaction completed the Finance layers, deployed and read back both Cloud Run targets,
+and produced the complete Application Handoff Request. App Platform compiled a matching integration
+bundle, attachment bundle, and registration intent, but registration failed atomically and
+published no generation. Live readback proved that both Finance services used load-balancer ingress
+and placed the identity-audience marker on revision-template metadata rather than the Cloud Run
+service; the backend additionally encountered App Platform's independent rejection of an unrelated
+secret-backed Qdrant environment entry. The current continuation corrects Finance Terraform,
+plan policy, live readback, fixtures, and authority to require internal-only ingress and the exact
+service-level audience annotation. App Platform is correcting its environment parser separately.
+Slice 4 has not exited: there is no App Platform registration, active route, owner bootstrap, or
+Candidate evidence. Slice 4 exits only when one exact pushed non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
 
@@ -618,10 +614,10 @@ Candidate exit:
   exact-plan operations;
 - `app_platform_attachments` defines exactly `finance-backend` (`api`) and `finance-frontend`
   (`web`) with digest-pinned Finance images, separate service identities, direct all-traffic Shared
-  VPC egress, shared-edge-only ingress, disabled default origins, independent App Platform
-  assertion configuration, bounded scaling/probes, and, at that checkpoint, only the exact edge
-  invoker grant; the current compatibility follow-up below adds the platform-required viewer grant
-  and readback fields before any live deployment;
+  VPC egress, internal-only ingress, disabled default origins, service-level identity-audience
+  annotations, independent App Platform assertion configuration, bounded scaling/probes, and, at
+  that checkpoint, only the exact edge invoker grant; the current compatibility follow-up below
+  adds the platform-required viewer grant and readback fields before any live deployment;
 - the backend service depends on a successful schema-v6 migration readback bound to the same
   project, region, stage, source revision, and backend image;
 - the infrastructure package validates project identity against one exact immutable transaction
@@ -1150,7 +1146,9 @@ Cloud Run Knative readback correction on 2026-12-03:
   Knative-shaped regression proves the valid pair passes and a substituted audience still rejects
   the complete set; and
 - a bounded read-only live replay of the corrected parser validated both deployed targets. It did
-  not write an operator record, change Cloud Run, apply Terraform, or contact App Platform.
+  not write an operator record, change Cloud Run, apply Terraform, or contact App Platform. This
+  was a Finance-local readback result; it did not establish that App Platform's independent target
+  adapter accepted revision-template metadata.
 
 | Check | Actual result |
 |---|---|
@@ -1160,9 +1158,42 @@ Cloud Run Knative readback correction on 2026-12-03:
 | `make app-platform-infrastructure-check` | the sandboxed first attempt passed the Python gate and then could not resolve `registry.terraform.io`; the network-enabled rerun passed 185 infrastructure-package tests, validated all six M12 Terraform roots, retained both credential-free plan assertion sets, and passed 86 scoped backend tests |
 | `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 185 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
-The correction changes Finance source, so the existing transaction remains immutable. A committed
-successor source and transaction must carry the correction before the operator creates canonical
-readback and handoff evidence. The deployed audience annotation itself requires no repair.
+The correction changed Finance source, so that transaction remained immutable. Later live App
+Platform registration proved that the local revision-template interpretation was insufficient; the
+service-level target-posture correction below supersedes the earlier conclusion that no repair was
+required.
+
+Cloud Run service-posture correction on 2026-12-03:
+
+- the first complete dirty-test handoff passed Finance readback and App Platform document-family
+  compilation, but registration activated no generation. Platform target validation reported
+  audience, identity-audience, and ingress mismatches for `web` and stopped `api` at provider
+  readback;
+- bounded live inspection confirmed both services had
+  `run.googleapis.com/ingress=internal-and-cloud-load-balancing`, no service-level
+  `comfforts.com/identity-audience`, and the expected audience only in revision-template metadata.
+  Both IAM policies contained only the exact edge-caller Invoker grant; neither target was public;
+- Finance now configures both services for internal-only ingress and puts the exact bundle audience
+  in the service-level annotation while retaining the same literal
+  `APP_PLATFORM_ASSERTION_AUDIENCE`. Plan policy and provider readback require that exact posture
+  and reject the former load-balancer ingress or template-only marker before handoff;
+- the backend retains its Secret Manager-backed Qdrant runtime key. App Platform's rejection of an
+  unrelated secret-backed environment entry is an independent platform-parser defect; Finance does
+  not replace the credential with plaintext or weaken its secret boundary; and
+- the failed handoff family and dirty transaction remain immutable non-qualifying history. A fresh
+  successor transaction must reconcile and read back both repaired targets, produce a fresh
+  application-owned request/family, and rerun atomic registration after the Platform parser fix.
+
+Verification evidence for this correction:
+
+| Check | Actual result |
+|---|---|
+| redacted live Cloud Run/IAM diagnosis | reproduced both services with `internal-and-cloud-load-balancing`, no service-level audience, the exact template/runtime audience, and only the exact edge-caller Invoker grant; the frontend contract assertion returned false without provider mutation |
+| plan-policy red/green regression | the correct service-level/internal-only synthetic plan first failed with `ingress, platform audience annotation`; it passed after the reviewer correction and now rejects both the former load-balancer ingress and template-only marker |
+| provider-readback red/green regression | the corrected v2 and Knative fixtures first failed at template annotation and ingress normalization; all 14 focused attachment tests now pass, including explicit rejection of both former postures |
+| `make app-platform-attachments-check` | passed; both Terraform roots validated, 32 infrastructure tests passed, the seven-resource attachment plan retained all assertions, and 66 scoped backend tests passed |
+| `make app-platform-infrastructure-check` | passed; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
+| `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 Artifact Registry Docker-authentication ownership correction on 2026-12-03:
 

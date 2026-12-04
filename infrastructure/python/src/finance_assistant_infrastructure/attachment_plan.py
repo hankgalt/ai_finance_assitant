@@ -254,7 +254,7 @@ def _review_service(
         raise AttachmentPlanError("Terraform attachment template is invalid")
     containers = template.get("containers")
     vpc_items = template.get("vpc_access")
-    annotations = template.get("annotations")
+    annotations = service.get("annotations")
     if not isinstance(containers, list) or not isinstance(vpc_items, list) or len(vpc_items) != 1:
         raise AttachmentPlanError("Terraform attachment runtime structure is invalid")
     named = [
@@ -273,7 +273,7 @@ def _review_service(
     vpc = vpc_items[0]
     interfaces = vpc.get("network_interfaces") if isinstance(vpc, Mapping) else None
     valid = {
-        "ingress": service.get("ingress") == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+        "ingress": service.get("ingress") == "INGRESS_TRAFFIC_INTERNAL_ONLY",
         "default URI": service.get("default_uri_disabled") is True,
         "application label": labels.get("application_id") == "finance-assistant",
         "attachment label": labels.get("attachment") == expected[0],

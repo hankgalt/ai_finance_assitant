@@ -118,17 +118,20 @@ def _knative_provider_readback() -> dict[str, Any]:
         template = cast(dict[str, Any], service["template"])
         vpc_access = cast(dict[str, Any], template["vpcAccess"])
         revision_annotations = {
-            **cast(dict[str, Any], template["annotations"]),
             "run.googleapis.com/network-interfaces": json.dumps(vpc_access["networkInterfaces"]),
             "run.googleapis.com/vpc-access-egress": vpc_access["egress"],
         }
+        service_annotations = cast(dict[str, Any], service["annotations"])
         value["service"] = {
             "apiVersion": "serving.knative.dev/v1",
             "kind": "Service",
             "metadata": {
                 "annotations": {
+                    "comfforts.com/identity-audience": service_annotations[
+                        "comfforts.com/identity-audience"
+                    ],
                     "run.googleapis.com/default-url-disabled": "true",
-                    "run.googleapis.com/ingress": "internal-and-cloud-load-balancing",
+                    "run.googleapis.com/ingress": "internal",
                 },
                 "labels": service["labels"],
                 "name": name,
@@ -165,8 +168,9 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                 "actions": ["create"],
                 "after": {
                     "name": name,
-                    "ingress": "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER",
+                    "ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY",
                     "default_uri_disabled": True,
+                    "annotations": {"comfforts.com/identity-audience": identity["audience"]},
                     "labels": {
                         "application_id": "finance-assistant",
                         "attachment": attachment,
@@ -179,9 +183,6 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                     },
                     "template": [
                         {
-                            "annotations": {
-                                "comfforts.com/identity-audience": identity["audience"]
-                            },
                             "service_account": variables[identity_key],
                             "containers": [
                                 {
@@ -536,6 +537,15 @@ def test_exact_attachment_plan_passes_and_policy_drift_fails() -> None:
     public_ingress = deepcopy(plan)
     public_ingress["resource_changes"][0]["change"]["after"]["ingress"] = "INGRESS_TRAFFIC_ALL"
     invalid_plans.append(public_ingress)
+    load_balancer_ingress = deepcopy(plan)
+    load_balancer_ingress["resource_changes"][0]["change"]["after"]["ingress"] = (
+        "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    )
+    invalid_plans.append(load_balancer_ingress)
+    template_only_audience = deepcopy(plan)
+    backend_service = template_only_audience["resource_changes"][0]["change"]["after"]
+    backend_service["template"][0]["annotations"] = backend_service.pop("annotations")
+    invalid_plans.append(template_only_audience)
     missing_web = deepcopy(plan)
     missing_web["resource_changes"].pop(1)
     invalid_plans.append(missing_web)
@@ -556,14 +566,38 @@ def test_provider_readback_emits_complete_canonical_pair_only() -> None:
 
     assert readback.model_dump(mode="json") == _object(EXPECTED_READBACK)
 
+    template_only_audience = deepcopy(_object(PROVIDER_READBACK))
+    for target in template_only_audience.values():
+        service = cast(dict[str, Any], target["service"])
+        template = cast(dict[str, Any], service["template"])
+        template["annotations"] = service["annotations"]
+        service["annotations"] = {}
+    with pytest.raises(CloudRunReadbackError, match="platform audience annotation"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(template_only_audience),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+    load_balancer_ingress = deepcopy(_object(PROVIDER_READBACK))
+    load_balancer_ingress["web"]["service"]["ingress"] = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    with pytest.raises(CloudRunReadbackError, match="not restricted to the shared edge"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(load_balancer_ingress),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
     wrong_route = _object(EXPECTED_READBACK)
     wrong_route["targets"][0]["forwarding_mode"] = "preserve"
     with pytest.raises(ValueError, match="routes do not match"):
         FinanceAttachmentReadback.model_validate(wrong_route)
 
 
-def test_provider_readback_accepts_knative_revision_metadata_audience() -> None:
-    """Read the audience from revision metadata in the shape returned by gcloud."""
+def test_provider_readback_requires_knative_service_metadata_audience() -> None:
+    """Read the audience from service metadata in the shape returned by gcloud."""
 
     document = _knative_provider_readback()
     readback = compile_attachment_readback(
@@ -575,9 +609,9 @@ def test_provider_readback_accepts_knative_revision_metadata_audience() -> None:
 
     assert readback.model_dump(mode="json") == _object(EXPECTED_READBACK)
 
-    document["api"]["service"]["spec"]["template"]["metadata"]["annotations"][
-        "comfforts.com/identity-audience"
-    ] = "urn:comfforts:app-platform:audience:another-application"
+    document["api"]["service"]["metadata"]["annotations"]["comfforts.com/identity-audience"] = (
+        "urn:comfforts:app-platform:audience:another-application"
+    )
     with pytest.raises(CloudRunReadbackError, match="platform audience annotation"):
         compile_attachment_readback(
             _configuration(),

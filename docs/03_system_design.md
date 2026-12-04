@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.29 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-02
+Version 1.30 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-03
 
 ## 1. Architecture principles
 
@@ -662,11 +662,12 @@ activates or restores them as one immutable generation. If either target is abse
 incorrectly owned, publicly invokable, on the wrong network/audience/stage, or otherwise invalid,
 neither activates. The frontend must therefore be a verifying runtime, not static Nginx alone.
 Each target carries the platform-readable `application_id=finance-assistant` and
-`state_owner=application` labels, exposes the exact assertion audience through both the
-`comfforts.com/identity-audience` template annotation and
-`APP_PLATFORM_ASSERTION_AUDIENCE` environment variable, and grants the exact edge caller both
-`roles/run.viewer` and `roles/run.invoker`. Finance's `AIFA_APP_PLATFORM_*` runtime values remain
-present independently for application verification.
+`state_owner=application` labels, permits internal ingress only with the Invoker IAM check enabled,
+exposes the exact assertion audience through both the service-level
+`comfforts.com/identity-audience` annotation and `APP_PLATFORM_ASSERTION_AUDIENCE` environment
+variable, and grants the exact edge caller both `roles/run.viewer` and `roles/run.invoker`.
+Revision-template annotations do not satisfy platform target readback. Finance's
+`AIFA_APP_PLATFORM_*` runtime values remain present independently for application verification.
 
 ### 15.2 Identity and authorization flow
 

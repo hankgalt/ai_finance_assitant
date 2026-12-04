@@ -91,10 +91,13 @@ resource "google_cloud_run_v2_service" "backend" {
   project              = var.project_id
   location             = var.region
   name                 = "finance-backend"
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   default_uri_disabled = true
   launch_stage         = "BETA"
   deletion_protection  = false
+  annotations = {
+    "comfforts.com/identity-audience" = var.platform_identity.audience
+  }
 
   lifecycle {
     ignore_changes = [launch_stage]
@@ -106,10 +109,6 @@ resource "google_cloud_run_v2_service" "backend" {
   })
 
   template {
-    annotations = {
-      "comfforts.com/identity-audience" = var.platform_identity.audience
-    }
-
     service_account                  = var.backend_service_account_email
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     timeout                          = "300s"
@@ -231,10 +230,13 @@ resource "google_cloud_run_v2_service" "frontend" {
   project              = var.project_id
   location             = var.region
   name                 = "finance-frontend"
-  ingress              = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+  ingress              = "INGRESS_TRAFFIC_INTERNAL_ONLY"
   default_uri_disabled = true
   launch_stage         = "BETA"
   deletion_protection  = false
+  annotations = {
+    "comfforts.com/identity-audience" = var.platform_identity.audience
+  }
 
   lifecycle {
     ignore_changes = [launch_stage]
@@ -246,10 +248,6 @@ resource "google_cloud_run_v2_service" "frontend" {
   })
 
   template {
-    annotations = {
-      "comfforts.com/identity-audience" = var.platform_identity.audience
-    }
-
     service_account                  = var.frontend_service_account_email
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     timeout                          = "60s"
