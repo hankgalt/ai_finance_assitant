@@ -516,12 +516,15 @@ both container builds and their High/Critical scans. After `delivery` creates th
 `make app-platform-images-publish DEPLOYMENT_ID=<id>` authenticates from the active GitHub CLI
 session, verifies both attestations against the intent's exact source revision and branch, and
 copies both manifests plus the pinned Cloud SQL proxy into the Finance Artifact Registry without
-digest change. An exact rerun requires separate revalidation approval, rereads both source
-attestations and all three target tags, and returns `unchanged` without copying or rewriting the
-immutable record only when the intent, stored record, and current provider state still agree. A
-missing or conflicting target fails closed and is not silently repaired. `make source-images-create`
-exposes the same workflow operation without a Deployment Intent for development, while
-`make container-build` remains the local-only build.
+digest change. It owns Docker credential-helper readiness: no manual `gcloud auth configure-docker`
+prerequisite exists. When a missing target requires a copy, Finance checks the active Docker
+configuration, reuses an exact regional `gcloud` helper, or separately asks before configuring and
+read-verifying it. An exact rerun requires separate revalidation approval, rereads both source
+attestations and all three target tags, and returns `unchanged` without copying, changing Docker
+configuration, or rewriting the immutable record only when the intent, stored record, and current
+provider state still agree. A missing or conflicting target fails closed and is not silently
+repaired. `make source-images-create` exposes the same workflow operation without a Deployment
+Intent for development, while `make container-build` remains the local-only build.
 
 Slice 4 emits the Application Handoff Request only when both live Candidate targets pass exact
 readback. `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves every input from that
@@ -1160,6 +1163,30 @@ Cloud Run Knative readback correction on 2026-12-03:
 The correction changes Finance source, so the existing transaction remains immutable. A committed
 successor source and transaction must carry the correction before the operator creates canonical
 readback and handoff evidence. The deployed audience annotation itself requires no repair.
+
+Artifact Registry Docker-authentication ownership correction on 2026-12-03:
+
+- `app-platform-images-publish`, its singular `app-platform-image-publish` compatibility alias, and
+  the shared `deploy-prepare-finance` flow now own the full local Docker-helper prerequisite.
+  Operators do not run `gcloud auth configure-docker` separately;
+- publication reads only Docker's selected configuration file and accepts the exact regional host
+  only when its credential helper is `gcloud`. A configured helper causes no prompt or write. If a
+  missing target requires a copy and the helper is absent, Finance identifies the registry host,
+  explains the local-only change, requests a separate `y/N` approval, runs the bounded gcloud
+  command, and requires configuration-file readback before copying;
+- denial, command failure, invalid configuration, or missing post-command readback fails closed.
+  Raw Docker configuration is never reflected. An unexpected file-boundary exception uses the
+  shared diagnostic interface, and `FA_DEBUG` reaches direct and composed publication flows; and
+- an exact publication replay with all three immutable target tags performs provenance/provider
+  revalidation without prompting for or rewriting Docker authentication.
+
+Verification evidence for this correction:
+
+| Gate | Result |
+| --- | --- |
+| focused image-publication and Make-interface tests | passed; 57 tests covered configured-helper reuse, approval-gated configuration, persisted readback, denial and invalid-readback refusal, unexpected file-boundary diagnostics, exact publication replay, and global `FA_DEBUG` propagation |
+| `make app-platform-infrastructure-check` | passed with network access to the Terraform provider registry; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
+| `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

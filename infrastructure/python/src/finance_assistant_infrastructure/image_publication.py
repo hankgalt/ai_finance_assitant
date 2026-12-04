@@ -4,17 +4,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol, TextIO, cast
 
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -63,6 +70,75 @@ class CommandRunner(Protocol):
         input_text: str | None = None,
     ) -> CommandResult:
         """Return captured output for one image/provider command."""
+
+
+@dataclass(slots=True)
+class ArtifactRegistryDockerAuthenticator:
+    """Ensure Docker delegates one Artifact Registry host to the active gcloud identity."""
+
+    runner: CommandRunner
+    configuration_path: Path
+    confirm: Callable[[str], bool]
+    output: TextIO
+    diagnostics: OperatorDiagnostics | None = None
+    _ensured_hosts: set[str] = field(default_factory=set, init=False, repr=False)
+
+    def _configured(self, registry_host: str) -> bool:
+        try:
+            document = json.loads(self.configuration_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except (OSError, json.JSONDecodeError) as error:
+            raise ImagePublicationError("Docker credential configuration is invalid") from error
+        except Exception as error:
+            if self.diagnostics is None:
+                raise
+            raise self.diagnostics.unexpected("read-configuration", error) from error
+        if not isinstance(document, Mapping):
+            raise ImagePublicationError("Docker credential configuration is invalid")
+        helpers = document.get("credHelpers", {})
+        if not isinstance(helpers, Mapping):
+            raise ImagePublicationError("Docker credential configuration is invalid")
+        return helpers.get(registry_host) == "gcloud"
+
+    def ensure(self, registry_host: str) -> Literal["configured", "unchanged"]:
+        """Reuse or explicitly configure and verify one Artifact Registry helper."""
+
+        if registry_host in self._ensured_hosts:
+            return "unchanged"
+        if self._configured(registry_host):
+            self._ensured_hosts.add(registry_host)
+            print(
+                f"Docker authentication for {registry_host} is already configured; "
+                "skipping update.",
+                file=self.output,
+            )
+            return "unchanged"
+        print("ARTIFACT REGISTRY DOCKER AUTHENTICATION", file=self.output)
+        print(f"Registry: {registry_host}", file=self.output)
+        print(
+            "Docker is not configured to use the active gcloud identity for this registry. "
+            "Approval will update local Docker configuration only.",
+            file=self.output,
+        )
+        if not self.confirm(
+            f"Configure Docker authentication for {registry_host} using gcloud? [y/N] "
+        ):
+            raise ImagePublicationError("Artifact Registry Docker authentication was not approved")
+        result = self.runner.run(
+            ["gcloud", "auth", "configure-docker", registry_host, "--quiet"],
+            timeout_seconds=120,
+        )
+        if result.returncode != 0:
+            raise ImagePublicationError("Artifact Registry Docker authentication failed")
+        if not self._configured(registry_host):
+            raise ImagePublicationError("Artifact Registry Docker authentication was not persisted")
+        self._ensured_hosts.add(registry_host)
+        print(
+            f"Docker authentication for {registry_host} is configured and verified.",
+            file=self.output,
+        )
+        return "configured"
 
 
 class SubprocessCommandRunner:
@@ -226,6 +302,7 @@ def _require_repository(runner: CommandRunner, *, project_id: str, region: str) 
 def _copy_if_needed(
     runner: CommandRunner,
     *,
+    artifact_registry_authenticator: ArtifactRegistryDockerAuthenticator,
     source: str,
     source_digest: str,
     target_repository: str,
@@ -243,6 +320,7 @@ def _copy_if_needed(
     if not copy_missing:
         raise ImagePublicationError("recorded Artifact Registry target is unavailable")
     _require_repository(runner, project_id=project_id, region=region)
+    artifact_registry_authenticator.ensure(f"{region}-docker.pkg.dev")
     result = runner.run(
         [
             "docker",
@@ -273,6 +351,7 @@ def publish_transaction_images(
     deployment_directory: Path,
     region: str,
     runner: CommandRunner,
+    artifact_registry_authenticator: ArtifactRegistryDockerAuthenticator,
     policy: Mapping[str, Any] | None = None,
     published_at: datetime | None = None,
 ) -> ImagePublicationResult:
@@ -341,16 +420,11 @@ def publish_transaction_images(
             source_branch=intent.source_branch,
         )
     registry_host = f"{region}-docker.pkg.dev"
-    auth = runner.run(
-        ["gcloud", "auth", "configure-docker", registry_host, "--quiet"],
-        timeout_seconds=120,
-    )
-    if auth.returncode != 0:
-        raise ImagePublicationError("Artifact Registry Docker authentication failed")
     target_root = f"{registry_host}/{intent.project_id}/finance-containers"
     target_images = {
         name: _copy_if_needed(
             runner,
+            artifact_registry_authenticator=artifact_registry_authenticator,
             source=source_images[name].split("@", 1)[0],
             source_digest=source_digests[name],
             target_repository=f"{target_root}/{target_names[name]}",
@@ -395,13 +469,45 @@ def publish_transaction_images(
     return ImagePublicationResult(record=record, status="created")
 
 
+def _docker_configuration_path(environment: Mapping[str, str]) -> Path:
+    """Resolve Docker's configuration file without reading or reflecting its contents."""
+
+    configured_root = environment.get("DOCKER_CONFIG", "").strip()
+    if configured_root:
+        return Path(configured_root).expanduser() / "config.json"
+    home = environment.get("HOME", "").strip()
+    if not home:
+        raise ImagePublicationError("Docker configuration location is unavailable")
+    return Path(home).expanduser() / ".docker" / "config.json"
+
+
+def _accept(prompt: str) -> bool:
+    """Accept one operator action only after an explicit affirmative response."""
+
+    try:
+        return input(prompt).strip().lower() in {"y", "yes"}
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Publish one exact transaction's attested images after explicit operator approval."""
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
     parser.add_argument("--records-root", type=Path, default=DEFAULT_OPERATOR_RECORDS_ROOT)
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="emit unsanitized development diagnostics for unexpected local failures",
+    )
     selected = parser.parse_args(arguments)
+    try:
+        debug = debug_enabled(selected.debug, os.environ)
+    except OperatorDiagnosticsError as error:
+        print(f"Finance image publication refused: {error}", file=sys.stderr)
+        return 2
+    entry_diagnostics = OperatorDiagnostics("image-publication", debug=debug)
     try:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
@@ -453,23 +559,28 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             prompt = "Publish this exact image set? [y/N] "
-        try:
-            approved = input(prompt).strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            approved = ""
-        if approved not in {"y", "yes"}:
+        if not _accept(prompt):
             raise ImagePublicationError("image publication was not approved")
         runner = SubprocessCommandRunner()
         _authenticate_source_registry(runner)
+        artifact_registry_authenticator = ArtifactRegistryDockerAuthenticator(
+            runner=runner,
+            configuration_path=_docker_configuration_path(os.environ),
+            confirm=_accept,
+            output=sys.stderr,
+            diagnostics=OperatorDiagnostics("docker-credential-config", debug=debug),
+        )
         result = publish_transaction_images(
             store=store,
             deployment_directory=directory,
             region=region,
             runner=runner,
+            artifact_registry_authenticator=artifact_registry_authenticator,
         )
         record = result.record
     except (
         ImagePublicationError,
+        OperatorDiagnosticsError,
         OperatorRecordError,
         OSError,
         json.JSONDecodeError,
@@ -477,6 +588,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     ) as error:
         print(f"Finance image publication refused: {error}", file=sys.stderr)
         return 2
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance image publication failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        unexpected = entry_diagnostics.unexpected("entry-point", error)
+        print(f"Finance image publication failed: {unexpected}", file=sys.stderr)
+        return 1
     print(
         json.dumps(
             {

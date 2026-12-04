@@ -173,13 +173,20 @@ workflow. For a deployment, use
 `make app-platform-source-images-create DEPLOYMENT_ID=<id>` instead: it additionally requires that
 branch and revision to equal the immutable Deployment Intent. Both source-image tasks wait for an
 exact successful publishing run in GHCR. After the `delivery` layer exists, run
-`make app-platform-images-publish DEPLOYMENT_ID=<id>` to verify the source revision and branch
+`make app-platform-images-publish DEPLOYMENT_ID=<id>` (also exposed through the singular
+`app-platform-image-publish` compatibility alias) to verify the source revision and branch
 attestations, copy backend/frontend/proxy manifests by digest to the intent-selected Finance
-Artifact Registry, read them back, and create the immutable publication record. Source branch and
-revision are never operator parameters. If that record already exists, the task presents a distinct
+Artifact Registry, read them back, and create the immutable publication record. No prior manual
+`gcloud auth configure-docker` command is required. Only when at least one target manifest must be
+copied, the task checks `${DOCKER_CONFIG:-$HOME/.docker}/config.json` for the exact regional
+`gcloud` credential helper. An existing helper is reused without mutation; a missing helper is
+shown to the operator, requires a separate `y/N` approval, is configured through the active gcloud
+identity, and must pass file readback before publication continues. Source branch and revision are
+never operator parameters. If the publication record already exists, the task presents a distinct
 revalidation prompt, rereads both source attestations and all three Artifact Registry tags, and
-returns `unchanged` without a copy or record write only when current state exactly matches. Missing
-or conflicting recorded targets fail closed; replay never repairs or replaces them.
+returns `unchanged` without a copy, Docker-configuration change, or record write only when current
+state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or
+replaces them.
 
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:

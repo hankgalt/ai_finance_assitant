@@ -14,7 +14,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
 	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
-	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)

@@ -319,6 +319,12 @@ make app-platform-attachment-resolution DEPLOYMENT_ID=<id>
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 ```
 
+`app-platform-images-publish`—and its singular `app-platform-image-publish` compatibility
+alias—owns Artifact Registry Docker-helper readiness. The operator does not
+run `gcloud auth configure-docker` separately: when a missing target requires a copy, the task
+reuses an exact existing regional `gcloud` helper or asks before configuring and read-verifying it.
+An exact publication replay performs no Docker-configuration mutation.
+
 Each layer invocation validates and skips exact completed stages. The individual
 input/plan/apply/output tasks use the same logic: an exact stage reports `unchanged`, an absent stage
 is created, and a partial or mismatched stage fails closed instead of being overwritten. Delivery

@@ -1449,6 +1449,7 @@ def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() 
         "app-platform-database-privileges",
         "app-platform-migrate",
         "app-platform-attachment-resolution",
+        "app-platform-images-publish",
         "app-platform-attachments-readback",
         "deploy-prepare-finance",
         "app-platform-candidate",
