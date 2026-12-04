@@ -139,13 +139,8 @@ resource "google_cloud_run_v2_job" "operator" {
         dynamic "env" {
           for_each = each.value.requires_bootstrap_secret ? [1] : []
           content {
-            name = "AIFA_OWNER_BOOTSTRAP_CHALLENGE"
-            value_source {
-              secret_key_ref {
-                secret  = var.owner_bootstrap_challenge_secret_id
-                version = "latest"
-              }
-            }
+            name  = "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"
+            value = "projects/${var.project_id}/secrets/${var.owner_bootstrap_challenge_secret_id}/versions/latest"
           }
         }
 

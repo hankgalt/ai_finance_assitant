@@ -25,6 +25,9 @@ INTEGRATION_BUNDLE_DIGEST = (
     "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03"
 )
 BOOTSTRAP_TOKEN = "bootstrap-token-0123456789abcdefghijklmnop"
+CHALLENGE_RESOURCE = (
+    "projects/finance-app-staging/secrets/finance-staging-owner-bootstrap-challenge/versions/latest"
+)
 
 
 def test_deployed_operator_arms_managed_state_and_returns_bounded_readback(
@@ -39,9 +42,14 @@ def test_deployed_operator_arms_managed_state_and_returns_bounded_readback(
     settings = DeployedPrincipalBootstrapSettings(
         storage_path=path,
         app_platform_integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
-        owner_bootstrap_challenge=SecretStr(BOOTSTRAP_TOKEN),
+        owner_bootstrap_challenge_secret_resource=CHALLENGE_RESOURCE,
     )
     armed: list[str] = []
+    accessed: list[str] = []
+
+    def load_challenge(resource: str) -> SecretStr:
+        accessed.append(resource)
+        return SecretStr(BOOTSTRAP_TOKEN)
 
     def complete_after_arm() -> None:
         armed.append("armed")
@@ -57,9 +65,11 @@ def test_deployed_operator_arms_managed_state_and_returns_bounded_readback(
         settings,
         now=NOW,
         on_armed=complete_after_arm,
+        challenge_loader=load_challenge,
     )
 
     assert armed == ["armed"]
+    assert accessed == [CHALLENGE_RESOURCE]
     assert result == {
         "backend": "sqlite",
         "bootstrap": "consumed",
@@ -98,13 +108,16 @@ def test_deployed_operator_replay_reads_consumed_owner_without_rearming(
     settings = DeployedPrincipalBootstrapSettings(
         storage_path=path,
         app_platform_integration_bundle_digest=INTEGRATION_BUNDLE_DIGEST,
-        owner_bootstrap_challenge=SecretStr("unused-replay-token-0123456789abcdefghijklmnop"),
+        owner_bootstrap_challenge_secret_resource=CHALLENGE_RESOURCE,
     )
 
     result = bootstrap_owner_deployed(
         settings,
         now=NOW + timedelta(seconds=2),
         on_armed=lambda: pytest.fail("a consumed bootstrap must not be armed again"),
+        challenge_loader=lambda _resource: pytest.fail(
+            "a consumed bootstrap must not access Secret Manager"
+        ),
     )
 
     assert result["principal_id"] == derive_principal_id(ISSUER, SUBJECT)

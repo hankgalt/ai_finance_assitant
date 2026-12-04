@@ -181,25 +181,17 @@ def validate_job_readback(
         if isinstance(item, Mapping) and isinstance(item.get("name"), str)
     }
     digest = entries.get("AIFA_APP_PLATFORM_INTEGRATION_BUNDLE_DIGEST")
-    challenge = entries.get("AIFA_OWNER_BOOTSTRAP_CHALLENGE")
+    challenge = entries.get("AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE")
     if not isinstance(digest, Mapping) or digest.get("value") != expected_bundle_digest:
         raise OwnerBootstrapOperatorError("owner-bootstrap job bundle digest is invalid")
-    if not isinstance(challenge, Mapping) or "value" in challenge:
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge is not secret-backed")
-    source = challenge.get("valueSource", challenge.get("value_source"))
-    if not isinstance(source, Mapping):
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge is not secret-backed")
-    reference = source.get("secretKeyRef", source.get("secret_key_ref"))
-    allowed_secrets = {
-        _SECRET_ID,
-        f"projects/{expected_project_id}/secrets/{_SECRET_ID}",
-    }
+    expected_resource = f"projects/{expected_project_id}/secrets/{_SECRET_ID}/versions/latest"
     if (
-        not isinstance(reference, Mapping)
-        or reference.get("secret") not in allowed_secrets
-        or reference.get("version") != "latest"
+        not isinstance(challenge, Mapping)
+        or challenge.get("value") != expected_resource
+        or "valueSource" in challenge
+        or "value_source" in challenge
     ):
-        raise OwnerBootstrapOperatorError("owner-bootstrap challenge secret reference is invalid")
+        raise OwnerBootstrapOperatorError("owner-bootstrap challenge resource is invalid")
 
 
 def _registration_evidence(directory: Path) -> tuple[int, str]:

@@ -211,16 +211,14 @@ class BootstrapRunner:
                                                 "value": BUNDLE_DIGEST,
                                             },
                                             {
-                                                "name": "AIFA_OWNER_BOOTSTRAP_CHALLENGE",
-                                                "valueSource": {
-                                                    "secretKeyRef": {
-                                                        "secret": (
-                                                            "finance-staging-owner-bootstrap-"
-                                                            "challenge"
-                                                        ),
-                                                        "version": "latest",
-                                                    }
-                                                },
+                                                "name": (
+                                                    "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"
+                                                ),
+                                                "value": (
+                                                    "projects/finance-app-staging/secrets/"
+                                                    "finance-staging-owner-bootstrap-challenge/"
+                                                    "versions/latest"
+                                                ),
                                             },
                                         ],
                                     }

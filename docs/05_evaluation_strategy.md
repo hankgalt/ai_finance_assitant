@@ -144,8 +144,10 @@ The gate contains these required groups:
 3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
    assertion/JWKS contract, strip visitor input, and fail closed; after candidate route activation,
    the deployment-bound operator validates the exact active generation, uses one temporary
-   secret-backed challenge to arm deployed Cloud SQL through its dedicated in-network job, destroys
-   that version, opens the logout/login ceremony, and reads back one owner with exact method, time,
+   secret-backed challenge to arm deployed Cloud SQL through its dedicated in-network job; the job
+   retrieves and CRC32C-verifies that version at execution rather than requiring it during
+   foundation apply. The operator destroys that version, opens the logout/login ceremony, and reads
+   back one owner with exact method, time,
    bundle-digest, identity-version, execution, and generation provenance. Ordinary runtime requests cannot bootstrap;
    later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
    unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases

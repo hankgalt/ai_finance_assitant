@@ -386,8 +386,8 @@ def test_selected_psc_topology_is_finance_owned_and_bundle_bound() -> None:
     assert 'resource "google_cloud_run_v2_service"' not in managed_state
 
 
-def test_owner_bootstrap_job_uses_managed_state_and_an_ephemeral_challenge_secret() -> None:
-    """Keep the browser token out of execution metadata while writing the deployed database."""
+def test_owner_bootstrap_job_reads_the_ephemeral_challenge_only_at_runtime() -> None:
+    """Do not require a nonexistent secret version while creating the Cloud Run job."""
 
     foundation = FOUNDATION_MODULE.read_text(encoding="utf-8")
     jobs = MANAGED_JOBS_MODULE.read_text(encoding="utf-8")
@@ -409,9 +409,17 @@ def test_owner_bootstrap_job_uses_managed_state_and_an_ephemeral_challenge_secre
     assert '"deployed-bootstrap-owner"' in jobs
     assert re.search(r'name\s*=\s*"AIFA_APP_PLATFORM_INTEGRATION_BUNDLE_DIGEST"', jobs)
     assert re.search(r'value\s*=\s*coalesce\(var\.integration_bundle_digest, ""\)', jobs)
-    assert re.search(r'name\s*=\s*"AIFA_OWNER_BOOTSTRAP_CHALLENGE"', jobs)
-    assert re.search(r"secret\s*=\s*var\.owner_bootstrap_challenge_secret_id", jobs)
-    assert re.search(r'version\s*=\s*"latest"', jobs)
+    assert re.search(
+        r'name\s*=\s*"AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"',
+        jobs,
+    )
+    assert (
+        'value = "projects/${var.project_id}/secrets/'
+        '${var.owner_bootstrap_challenge_secret_id}/versions/latest"' in jobs
+    )
+    assert 'name = "AIFA_OWNER_BOOTSTRAP_CHALLENGE"' not in jobs
+    assert "secret_key_ref" not in jobs
+    assert 'resource "google_secret_manager_secret_version"' not in foundation
     assert "owner_bootstrap_challenge_secret_id = (" in foundation
     assert re.search(r"integration_bundle_digest\s*=\s*var\.integration_bundle_digest", foundation)
     assert "bootstrap_token" not in jobs

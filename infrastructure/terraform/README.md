@@ -309,7 +309,10 @@ handoff; registers both targets atomically; and runs
 `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` plus the credential-free browser
 journey. Owner bootstrap validates the exact registered generation, launches the Finance-owned
 Cloud Run job against deployed Cloud SQL, destroys its temporary challenge-secret version before
-opening Platform login, and writes bounded immutable evidence. It captures the machine-readable
+opening Platform login, and writes bounded immutable evidence. Terraform supplies only the
+non-secret Secret Manager resource path; the job uses its dedicated identity to retrieve and
+integrity-check the temporary version at execution, so foundation deployment does not depend on a
+pre-existing challenge payload. It captures the machine-readable
 Platform handoff, registration, and active-generation results in the transaction rather than asking
 the operator to restate them. Each
 Terraform operation still presents its selected identity, project, source, layer, and effects and

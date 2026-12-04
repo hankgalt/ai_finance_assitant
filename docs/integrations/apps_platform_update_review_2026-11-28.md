@@ -230,7 +230,9 @@ authority.
    Platform activates the candidate route, and
    `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` validates that generation and
    arms deployed Cloud SQL through a dedicated Finance job using one temporary secret-backed
-   challenge. The secret version is destroyed before the Platform logout/login journey. Only the
+   challenge. Terraform supplies only its non-secret resource path; the dedicated job retrieves and
+   integrity-checks the operator-created version at execution. The secret version is destroyed
+   before the Platform logout/login journey. Only the
    signed assertion returned to the dedicated Finance bootstrap route supplies the immutable owner
    issuer and subject; generation-bound operator readback then gates Candidate Qualification.
 

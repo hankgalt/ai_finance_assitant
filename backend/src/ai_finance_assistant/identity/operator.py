@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,14 @@ from typing import Any
 
 from pydantic import Field, SecretStr
 
+from ai_finance_assistant.core.diagnostics import (
+    UnexpectedApplicationError,
+    record_unexpected,
+)
+from ai_finance_assistant.identity.challenge_secret import (
+    OwnerBootstrapChallengeError,
+    load_owner_bootstrap_challenge,
+)
 from ai_finance_assistant.identity.models import PrincipalRole, PrincipalStatus
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.persistence.cli import configured_database
@@ -26,7 +35,12 @@ class DeployedPrincipalBootstrapSettings(PersistenceOperatorSettings):
         max_length=71,
         pattern=r"^sha256:[0-9a-f]{64}$",
     )
-    owner_bootstrap_challenge: SecretStr = Field(min_length=32, max_length=512)
+    owner_bootstrap_challenge_secret_resource: str = Field(
+        pattern=(
+            r"^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/secrets/"
+            r"finance-staging-owner-bootstrap-challenge/versions/latest$"
+        )
+    )
 
 
 def _owner_readback(
@@ -68,6 +82,7 @@ def bootstrap_owner_deployed(
     *,
     now: datetime | None = None,
     on_armed: Callable[[], None] = lambda: None,
+    challenge_loader: Callable[[str], SecretStr] = load_owner_bootstrap_challenge,
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     wait_timeout_seconds: float = 600.0,
@@ -90,8 +105,11 @@ def bootstrap_owner_deployed(
         )
         if existing is not None:
             return existing
+        challenge = challenge_loader(
+            settings.owner_bootstrap_challenge_secret_resource
+        ).get_secret_value()
         repository.begin_platform_owner_bootstrap(
-            challenge=settings.owner_bootstrap_challenge.get_secret_value(),
+            challenge=challenge,
             integration_bundle_digest=expected_bundle_digest,
             expires_at=observed + timedelta(minutes=10),
             now=observed,
@@ -118,11 +136,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("command", choices=("deployed-bootstrap-owner",))
     parser.add_argument("--wait-timeout-seconds", type=float, default=600.0)
     arguments = parser.parse_args(argv)
-    result = bootstrap_owner_deployed(
-        DeployedPrincipalBootstrapSettings(),
-        wait_timeout_seconds=arguments.wait_timeout_seconds,
-        on_armed=lambda: print("FINANCE_OWNER_BOOTSTRAP_ARMED", flush=True),
-    )
+    try:
+        result = bootstrap_owner_deployed(
+            DeployedPrincipalBootstrapSettings(),
+            wait_timeout_seconds=arguments.wait_timeout_seconds,
+            on_armed=lambda: print("FINANCE_OWNER_BOOTSTRAP_ARMED", flush=True),
+        )
+    except OwnerBootstrapChallengeError as error:
+        print(f"Finance owner bootstrap refused: {error}", file=sys.stderr)
+        return 2
+    except UnexpectedApplicationError as error:
+        print(str(error), file=sys.stderr)
+        return 3
+    except Exception as error:
+        unexpected = record_unexpected(
+            error,
+            component="deployed-owner-bootstrap",
+            operation="entrypoint",
+        )
+        print(str(unexpected), file=sys.stderr)
+        return 3
     print("FINANCE_OWNER_BOOTSTRAP_RESULT " + json.dumps(result, sort_keys=True), flush=True)
     return 0
 

@@ -10,7 +10,7 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-12-03
+Status snapshot: 2026-12-04
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
@@ -21,14 +21,19 @@ Status snapshot: 2026-12-03
   deployed Cloud SQL database is PSC-only. The correction replaces that seam with a dedicated
   Finance Cloud Run job, temporary Secret Manager challenge version, exact generation/transaction
   validation, and immutable bootstrap evidence. It changes both source and foundation posture, so
-  r20 remains immutable registered history and cannot satisfy Candidate Qualification; a clean
-  pushed successor is required.
+  r20 remains immutable registered history and cannot satisfy Candidate Qualification. Candidate
+  r22 then reached foundation apply, where Cloud Run refused the owner-bootstrap job because its
+  environment referenced Secret Manager `latest` before the operator-created temporary version
+  existed. The current correction removes that apply-time dependency: Terraform supplies only a
+  non-secret resource path and the dedicated job retrieves and integrity-checks the temporary
+  version at execution. No owner was bootstrapped; r22 remains failed immutable history and another
+  clean successor is required.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review, commit, and push the deployed owner-bootstrap correction, pass
-  protected checks, and create a new clean Candidate transaction for that exact successor revision.
+- **Immediate next step:** Review, commit, and push the runtime Secret Manager retrieval correction,
+  pass protected checks, and create a new clean Candidate transaction for that exact successor revision.
   Reconcile the updated foundation/job and both targets, produce the successor handoff, and obtain
   Candidate registration/status evidence. Then run
   `make bootstrap-owner DEPLOYMENT_ID=<successor-id>` and the credential-free EVAL-21 product gate.

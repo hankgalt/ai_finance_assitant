@@ -22,8 +22,12 @@ two Principal-bootstrap tables. Only that identity may read the
 local operator adds one temporary secret version through gcloud stdin, starts the exact
 source-image-bound job, and waits for its non-secret armed marker. Finance destroys that exact
 secret version before opening the browser and also attempts destruction on every failed path. The
-job definition uses `latest`, but execution is permitted only when readback proves that no enabled
-version existed before the operator created the single transaction version.
+job definition contains only the exact non-secret Secret Manager resource path and therefore does
+not require a version to exist when Terraform creates the Cloud Run job. At execution, the job
+uses its dedicated service-account Application Default Credentials to access `latest`, verifies
+the Secret Manager CRC32C response, constrains the challenge format, and never logs or records the
+payload. Execution is permitted only when operator readback proves that no enabled version existed
+before the operator created the single transaction version.
 
 After the job has written the short-lived, one-use challenge to deployed Cloud SQL, the operator
 opens an App Platform logout journey whose validated return path is the Finance bootstrap route.

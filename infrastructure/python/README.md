@@ -222,7 +222,9 @@ This is an infrastructure operator, not the backend's local persistence CLI. It 
 Candidate intent, active gcloud account, Platform bundle and generation evidence, exact foundation
 output, backend image, and live `aifa-staging-bootstrap-owner` job. The job must use the dedicated
 `finance-owner-bootstrap` service account, exact integration-bundle digest, and secret-backed
-challenge input. After explicit approval, the operator refuses any enabled residual challenge
+challenge resource path. The job definition contains no secret-version reference; at execution the
+dedicated identity reads and integrity-checks the one operator-created Secret Manager version.
+After explicit approval, the operator refuses any enabled residual challenge
 version, sends one generated challenge to Secret Manager through gcloud stdin, starts the job, and
 waits for its non-secret armed marker. It destroys the exact version before opening the Platform
 logout/login URL and repeats cleanup on failed paths. The job uses deployed Cloud SQL through PSC;

@@ -1333,8 +1333,10 @@ Deployed owner-bootstrap correction on 2026-12-03:
   schema objects;
 - after explicit approval, the operator proves no enabled challenge version exists, adds one value
   through gcloud stdin, starts the exact in-network job, waits for a non-secret armed marker, and
-  destroys that version before opening Platform logout/login. Cleanup also runs after failure. The
-  job polls deployed Cloud SQL and emits only bounded Principal/bootstrap readback; and
+  destroys that version before opening Platform logout/login. The Terraform job carries only the
+  non-secret resource path; at execution its dedicated identity retrieves `latest`, verifies the
+  Secret Manager CRC32C response, and never logs or records the payload. Cleanup also runs after
+  failure. The job polls deployed Cloud SQL and emits only bounded Principal/bootstrap readback; and
 - success creates mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
   job execution, integration/foundation/platform document digests, active generation, Principal ID,
   method, contract version, and consumption time. The challenge, secret payload, assertion,
@@ -1347,14 +1349,22 @@ Qualification evidence. A clean pushed successor must reconcile the 64-resource 
 foundation, migrate/regrant the dedicated bootstrap database role, register the resulting complete
 generation, and then run the corrected owner ceremony.
 
+Candidate r22 (`20261204T155057Z-cac97f85e588-r22`) reached the foundation apply but Cloud Run
+correctly refused to create the owner-bootstrap job because its environment referenced Secret
+Manager `versions/latest` before any temporary version existed. No owner bootstrap ran. The
+correction keeps Terraform payload-free and removes that apply-time dependency: the job receives
+only the non-secret resource path and accesses the operator-created version at execution through
+its dedicated identity. Because that correction changes the source image and job definition, r22
+remains failed immutable history and a clean pushed successor is required.
+
 Verification evidence for this correction:
 
 | Gate | Result |
 | --- | --- |
 | red/green deployed-state regressions | passed; backend tests prove the in-network job arms and reads the managed repository, consumed state can be recovered without rearming, and the old local browser-bootstrap CLI is absent; infrastructure tests prove stdin-only secret transfer, dedicated job identity/posture, cleanup, browser URL, bounded evidence, exact replay, and refusal after evidence-document drift |
-| `make app-platform-infrastructure-check` | passed with provider-registry access; 196 infrastructure-package tests passed, all six M12 Terraform roots validated, the 64-resource foundation and seven-resource attachment plans passed every policy assertion, and 86 scoped backend tests passed |
+| `make app-platform-infrastructure-check` | passed with provider-registry access; 199 infrastructure-package tests passed, all six M12 Terraform roots validated, the 64-resource foundation and seven-resource attachment plans passed every policy assertion, and 86 scoped backend tests passed |
 | `make historical-infrastructure-check` | passed; all five retained M11 Terraform roots validated and 39 historical infrastructure tests passed with the optional M12 job-module extension absent from M11 |
-| `make verify` | passed; backend formatting/lint/typing and 574 tests passed with 10 documented skips and 4 deselections at 86% coverage, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 196 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make verify` | passed; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections at 86% coverage, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 199 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 No corrected foundation apply, job execution, Secret Manager version, browser ceremony, owner
 creation, or Candidate product qualification occurred during this implementation verification.

@@ -688,9 +688,12 @@ candidate route. Finance then runs
 `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`. The operator validates the exact
 active generation and transaction-bound job, creates one temporary challenge-secret version
 through stdin, and starts a dedicated Finance Cloud Run job on the deployed Cloud SQL/PSC path.
-The job's separate service account can read that secret and only the two Principal-bootstrap
-tables; the backend runtime cannot read the secret. After the job reports that deployed state is
-armed, the operator destroys the secret version before opening the App Platform logout journey.
+The Terraform job definition carries only the exact non-secret Secret Manager resource path, so
+foundation apply does not require a payload version. At execution the job uses its separate service
+account to access the operator-created `latest` version, verifies its CRC32C response, constrains
+the challenge, and writes only the challenge hash to the two Principal-bootstrap tables; the
+backend runtime cannot read the secret. After the job reports that deployed state is armed, the
+operator destroys the secret version before opening the App Platform logout journey.
 The intended owner completes login through the Finance bootstrap route. Finance independently
 verifies the resulting assertion, requires an empty Principal table and unused durable marker,
 atomically creates the owner, consumes the challenge and marker, and reads back the owner Principal
