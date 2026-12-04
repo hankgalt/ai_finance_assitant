@@ -1136,6 +1136,31 @@ handoff, contact App Platform, or claim Slice 4 qualification. The prior transac
 to its exact source; a fresh dirty snapshot or committed successor must bind this orchestration
 before a live retry.
 
+Cloud Run Knative readback correction on 2026-12-03:
+
+- the deployed `api` and `web` services both carried the exact expected identity-audience
+  annotation in Knative revision metadata, while every other target-posture assertion passed. The
+  readback normalizer selected `spec.template.spec` for Knative services, then incorrectly looked
+  there for the sibling `spec.template.metadata.annotations`, producing a false posture failure;
+- revision-annotation normalization now reads Cloud Run v2 `template.annotations` or Knative
+  `spec.template.metadata.annotations` without weakening the exact audience comparison. A
+  Knative-shaped regression proves the valid pair passes and a substituted audience still rejects
+  the complete set; and
+- a bounded read-only live replay of the corrected parser validated both deployed targets. It did
+  not write an operator record, change Cloud Run, apply Terraform, or contact App Platform.
+
+| Check | Actual result |
+|---|---|
+| Knative revision-metadata red/green regression | failed before the correction with `platform audience annotation`; passed afterward together with the existing v2 and complete-set negative cases |
+| infrastructure package quality gate | passed; formatting, lint, strict type checking, and all 185 infrastructure-package tests passed |
+| read-only live parser replay | passed for both exact Finance Cloud Run targets without creating or replacing an operator record |
+| `make app-platform-infrastructure-check` | the sandboxed first attempt passed the Python gate and then could not resolve `registry.terraform.io`; the network-enabled rerun passed 185 infrastructure-package tests, validated all six M12 Terraform roots, retained both credential-free plan assertion sets, and passed 86 scoped backend tests |
+| `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 185 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+The correction changes Finance source, so the existing transaction remains immutable. A committed
+successor source and transaction must carry the correction before the operator creates canonical
+readback and handoff evidence. The deployed audience annotation itself requires no repair.
+
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
 and detachment, but its public operator Make/CLI command registry does not expose a

@@ -108,6 +108,48 @@ def _provider_documents(
     }
 
 
+def _knative_provider_readback() -> dict[str, Any]:
+    """Project the v2 fixture into the Knative shape returned by ``gcloud run describe``."""
+
+    selected = deepcopy(_object(PROVIDER_READBACK))
+    for value in selected.values():
+        service = cast(dict[str, Any], value["service"])
+        name = cast(str, service["name"]).rsplit("/", maxsplit=1)[-1]
+        template = cast(dict[str, Any], service["template"])
+        vpc_access = cast(dict[str, Any], template["vpcAccess"])
+        revision_annotations = {
+            **cast(dict[str, Any], template["annotations"]),
+            "run.googleapis.com/network-interfaces": json.dumps(vpc_access["networkInterfaces"]),
+            "run.googleapis.com/vpc-access-egress": vpc_access["egress"],
+        }
+        value["service"] = {
+            "apiVersion": "serving.knative.dev/v1",
+            "kind": "Service",
+            "metadata": {
+                "annotations": {
+                    "run.googleapis.com/default-url-disabled": "true",
+                    "run.googleapis.com/ingress": "internal-and-cloud-load-balancing",
+                },
+                "labels": service["labels"],
+                "name": name,
+            },
+            "spec": {
+                "template": {
+                    "metadata": {"annotations": revision_annotations},
+                    "spec": {
+                        "containers": template["containers"],
+                        "serviceAccountName": template["serviceAccount"],
+                    },
+                }
+            },
+            "status": {
+                "conditions": [{"status": "True", "type": "Ready"}],
+                "latestReadyRevisionName": service["latestReadyRevision"],
+            },
+        }
+    return selected
+
+
 def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
     """Build the minimal exact Terraform JSON shape consumed by the plan reviewer."""
 
@@ -518,6 +560,31 @@ def test_provider_readback_emits_complete_canonical_pair_only() -> None:
     wrong_route["targets"][0]["forwarding_mode"] = "preserve"
     with pytest.raises(ValueError, match="routes do not match"):
         FinanceAttachmentReadback.model_validate(wrong_route)
+
+
+def test_provider_readback_accepts_knative_revision_metadata_audience() -> None:
+    """Read the audience from revision metadata in the shape returned by gcloud."""
+
+    document = _knative_provider_readback()
+    readback = compile_attachment_readback(
+        _configuration(),
+        _integration(),
+        _provider_documents(document),
+        observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+    )
+
+    assert readback.model_dump(mode="json") == _object(EXPECTED_READBACK)
+
+    document["api"]["service"]["spec"]["template"]["metadata"]["annotations"][
+        "comfforts.com/identity-audience"
+    ] = "urn:comfforts:app-platform:audience:another-application"
+    with pytest.raises(CloudRunReadbackError, match="platform audience annotation"):
+        compile_attachment_readback(
+            _configuration(),
+            _integration(),
+            _provider_documents(document),
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
 
 
 def test_cloud_run_provider_failure_is_raw_only_in_development_debug(

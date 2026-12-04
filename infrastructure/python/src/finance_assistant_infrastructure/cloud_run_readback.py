@@ -153,6 +153,20 @@ def _service_template(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return _mapping(template.get("spec"), "Cloud Run service template spec")
 
 
+def _revision_annotations(
+    document: Mapping[str, Any],
+    template: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    """Return v2 template or Knative revision-metadata annotations."""
+
+    if isinstance(document.get("template"), Mapping):
+        return _mapping(template.get("annotations"), "Cloud Run template annotations")
+    spec = _mapping(document.get("spec"), "Cloud Run service spec")
+    template_wrapper = _mapping(spec.get("template"), "Cloud Run service template")
+    metadata = _mapping(template_wrapper.get("metadata"), "Cloud Run template metadata")
+    return _mapping(metadata.get("annotations"), "Cloud Run template annotations")
+
+
 def _service_labels(document: Mapping[str, Any]) -> Mapping[str, Any]:
     """Return v2 or Knative service labels."""
 
@@ -383,6 +397,7 @@ def _compile_target(
     service = documents.service
     labels = _service_labels(service)
     template = _service_template(service)
+    revision_annotations = _revision_annotations(service, template)
     service_account, full_name = _service_identity(service, template)
     container = _container(template, expected["container"])
     environment = _environment(container)
@@ -425,8 +440,7 @@ def _compile_target(
         "audience": environment.get("AIFA_APP_PLATFORM_AUDIENCE") == integration.identity.audience,
         "platform audience environment": environment.get("APP_PLATFORM_ASSERTION_AUDIENCE")
         == integration.identity.audience,
-        "platform audience annotation": isinstance(template.get("annotations"), Mapping)
-        and cast(Mapping[str, Any], template["annotations"]).get("comfforts.com/identity-audience")
+        "platform audience annotation": revision_annotations.get("comfforts.com/identity-audience")
         == integration.identity.audience,
         "JWKS URI": environment.get("AIFA_APP_PLATFORM_JWKS_URI") == integration.identity.jwks_uri,
     }
