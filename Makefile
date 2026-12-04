@@ -5,6 +5,7 @@ INTEGRATION_BUNDLE_DIGEST ?=
 QUALIFICATION_KIND ?= candidate
 TARGET_ENVIRONMENT ?= staging
 DEPLOYMENT_ID ?=
+APPS_PLATFORM_REPOSITORY ?=
 
 # Persist the one non-secret operator debug preference in the ignored project environment file.
 # An explicitly exported FA_DEBUG value takes precedence. The value is never evaluated as shell.
@@ -16,7 +17,8 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
-	bootstrap-owner app-platform-candidate-preflight app-platform-candidate
+	app-platform-registration-verify bootstrap-owner \
+	app-platform-candidate-preflight app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
 .PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
@@ -42,6 +44,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create \
 	app-platform-handoff-create \
+	app-platform-registration-verify \
 	deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
@@ -276,14 +279,12 @@ rotate-qdrant-runtime-key-staging:
 
 ### Finance deployment & platform handoff runs preflight
 app-platform-candidate-runs-preflight:
-	@echo "Running App Platform preflight checks...\n"
+	@echo "Running Finance handoff-preparation preflight checks...\n"
 	@echo "\n Running verification...\n"
 	$(MAKE) verify
-	@echo "\n Running infrastructure check...\n"
-	$(MAKE) app-platform-infrastructure-check
 	@echo "\n Running GCP project check...\n"
 	$(MAKE) gcp-project-check
-	@echo "\n Running App Platform candidate preflight for $(QUALIFICATION_KIND)...\n"
+	@echo "\n Running Finance $(QUALIFICATION_KIND) source/project preflight...\n"
 	$(MAKE) app-platform-candidate-preflight QUALIFICATION_KIND="$(QUALIFICATION_KIND)"
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
@@ -375,6 +376,14 @@ platform-connect-check: gcp-project-check
 ## Inspect and explicitly repair Finance-owned prerequisites for platform-connect-project.
 enable-platform-connect:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli enable-platform-connect
+
+## Verify exact active Candidate registration from durable App Platform-owned state.
+app-platform-registration-verify:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.registration_verification \
+		--deployment-id "$(DEPLOYMENT_ID)" \
+		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
@@ -489,11 +498,18 @@ app-platform-handoff-create:
 app-platform-candidate-preflight:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight --qualification-kind "$(QUALIFICATION_KIND)"
 	$(MAKE) app-platform-infrastructure-check
-	@echo "App Platform $(QUALIFICATION_KIND) preflight passed."
+	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
 
-## Run the repeatable owner-driven M12 staging Candidate transaction.
+## Prepare one Finance-owned deployment and stop at the App Platform handoff boundary.
 app-platform-candidate:
-	./infrastructure/terraform/scripts/app-platform-candidate.sh
+	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
+	@test -f "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE must identify a regular file" >&2; exit 2)
+	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
+	./infrastructure/terraform/scripts/app-platform-candidate.sh \
+		"$(QUALIFICATION_KIND)" \
+		"$(TARGET_ENVIRONMENT)" \
+		"$(abspath $(INTEGRATION_BUNDLE))" \
+		"$(INTEGRATION_BUNDLE_DIGEST)"
 
 
 

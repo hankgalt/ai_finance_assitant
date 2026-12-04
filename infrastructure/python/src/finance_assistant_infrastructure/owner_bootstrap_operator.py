@@ -32,11 +32,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OWNER_BOOTSTRAP_RELATIVE_PATH,
-    PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
-    PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
-    PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
-    PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
     OperatorRecordError,
     OperatorRecordStore,
     OwnerBootstrapRecord,
@@ -192,44 +188,6 @@ def validate_job_readback(
         or "value_source" in challenge
     ):
         raise OwnerBootstrapOperatorError("owner-bootstrap challenge resource is invalid")
-
-
-def _registration_evidence(directory: Path) -> tuple[int, str]:
-    registration = read_private_json(
-        directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
-        "Platform registration result",
-    )
-    generation_status = read_private_json(
-        directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
-        "Platform generation status",
-    )
-    generation = registration.get("generation")
-    digest = registration.get("generation_digest")
-    if (
-        registration.get("outcome") not in {"activated", "unchanged"}
-        or not isinstance(generation, int)
-        or isinstance(generation, bool)
-        or generation < 1
-        or not isinstance(digest, str)
-        or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None
-        or registration.get("blockers", []) != []
-        or registration.get("target_violations", []) != []
-    ):
-        raise OwnerBootstrapOperatorError("Platform registration evidence is invalid")
-    if (
-        generation_status.get("outcome") != "read"
-        or generation_status.get("current_generation") != generation
-        or generation_status.get("blockers", []) != []
-    ):
-        raise OwnerBootstrapOperatorError("active Platform generation disagrees with registration")
-    for relative, description in (
-        (PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH, "Platform Application Attachment Bundle"),
-        (PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH, "Platform Registration Intent"),
-    ):
-        document = read_private_json(directory / relative, description)
-        if document.get("application_id") != "finance-assistant":
-            raise OwnerBootstrapOperatorError(f"{description} is invalid")
-    return generation, digest
 
 
 def _foundation_job(directory: Path, expected_bundle_digest: str) -> str:
@@ -440,7 +398,6 @@ def execute_owner_bootstrap(
         return OwnerBootstrapExecutionResult("unchanged", store.load_owner_bootstrap(directory))
     integration = store.load_platform_integration(directory)
     images = store.load_image_publication(directory)
-    generation, generation_digest = _registration_evidence(directory)
     job = _foundation_job(directory, integration.integration_bundle_digest)
     bundle = read_private_json(
         directory / PLATFORM_BUNDLE_RELATIVE_PATH, "Platform Integration Bundle"
@@ -472,7 +429,6 @@ def execute_owner_bootstrap(
     print(f"Deployment: {intent.deployment_id}", file=output)
     print(f"Source revision: {intent.application_source_revision}", file=output)
     print(f"Project: {intent.project_id} ({intent.project_number})", file=output)
-    print(f"Platform generation: {generation} ({generation_digest})", file=output)
     print(f"Job: {job}", file=output)
     print(
         "Temporary owner-bootstrap challenge: Secret Manager version destroyed before login.",
@@ -609,28 +565,10 @@ def execute_owner_bootstrap(
         project_id=intent.project_id,
         region=images.region,
         integration_bundle_digest=integration.integration_bundle_digest,
-        attachment_bundle_digest=file_digest(
-            directory / PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
-            "Platform Application Attachment Bundle",
-        ),
-        registration_intent_digest=file_digest(
-            directory / PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
-            "Platform Registration Intent",
-        ),
-        platform_registration_result_digest=file_digest(
-            directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
-            "Platform registration result",
-        ),
-        platform_generation_status_digest=file_digest(
-            directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
-            "Platform generation status",
-        ),
         foundation_output_digest=file_digest(
             directory / "terraform/foundation/output.json",
             "foundation Terraform output",
         ),
-        platform_generation=generation,
-        platform_generation_digest=generation_digest,
         execution_name=execution,
         principal_id=principal_id,
         display_email_present=cast(bool, result_document["display_email_present"]),
@@ -682,7 +620,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
             {
                 "deployment_id": result.record.deployment_id,
                 "execution_name": result.record.execution_name,
-                "platform_generation": result.record.platform_generation,
                 "principal_id": result.record.principal_id,
                 "role": result.record.role,
                 "status": result.status,

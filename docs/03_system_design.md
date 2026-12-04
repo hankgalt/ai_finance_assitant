@@ -784,17 +784,22 @@ qualified. It may also consume stronger Platform posture, but records the exact 
 promotion. A Release Deployment Intent requires `accepted` plus `qualified`. Bundle import derives
 this rule from the immutable Deployment Intent, retains both Platform values in the Finance
 infrastructure projection and Platform-integration record, and rechecks Release admission at the
-infrastructure persistence seam. The pre-intent Candidate wizard may state `candidate` only for
-read-only bundle validation; it cannot create Release authority.
+infrastructure persistence seam. The Finance handoff-preparation wizard accepts the qualification
+kind when it performs source/project preflight and creates the immutable Deployment Intent. Bundle
+import then derives its admissible Platform posture from that intent; an operator parameter cannot
+create or promote Release authority.
 
 Registration is not rollback evidence. Finance requires the active complete generation to be
 rolled back through App Platform's reviewed whole-generation lifecycle, read back, and restored,
 with exact Platform source and generation digests recorded by the canonical Platform operator
 interface. Finance stops if that interface is unavailable; it does not import or call App Platform
 internal modules to bypass the public ownership boundary, and it does not accept an arbitrary
-operator-supplied file as rollback evidence. Platform bundle, handoff, registration, and active-
-generation machine results are retained directly; an independently returned Platform bundle
-digest must match the received bundle before Finance projects or imports it.
+operator-supplied file as rollback evidence. Finance retains the exact prerequisite Platform
+Integration Bundle and its independently returned digest as transaction input. Platform handoff,
+registration, and active-generation results remain authoritative in the App Platform repository;
+Finance reads them in place through the separate registration-verification surface when that gate
+is required. The bundle digest must match the received bytes before Finance projects or imports
+the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
@@ -901,9 +906,10 @@ remain separate internal operations with separate approval; apply consumes the d
 digest without replanning, and output readback follows only a successful apply. Delivery requires
 validated bootstrap output. Foundation additionally requires the source-bound immutable image
 publication and validated delivery output before creating input. Attachments require completed
-foundation, migration and knowledge resolution, and the complete two-target input contract. The
-Candidate wizard calls this same interface once for each layer. The individual input, plan, apply,
-and output tasks—and the specialized attachment input tasks—use the same idempotent stage
+foundation, migration and knowledge resolution, and the complete two-target input contract.
+`deploy-prepare-finance`, which is also the Candidate wizard's sole Finance-preparation delegate,
+calls this same interface once for each layer. The individual input, plan, apply, and output
+tasks—and the specialized attachment input tasks—use the same idempotent stage
 implementation: create only when absent, return unchanged after exact validation, and fail closed
 on partial or mismatched evidence. Normal failures retain a bounded redacted provider diagnostic;
 development debug mode additionally reports redacted command/root/timing context without process

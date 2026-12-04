@@ -72,10 +72,6 @@ KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 OWNER_BOOTSTRAP_RELATIVE_PATH = Path("qualification/owner-bootstrap.v1.json")
-PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH = Path("qualification/platform-registration-result.json")
-PLATFORM_GENERATION_STATUS_RELATIVE_PATH = Path("qualification/platform-generation-status.json")
-PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH = Path("handoff/application-attachment-bundle.v3.json")
-PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH = Path("handoff/registration-intent.v3.json")
 BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
 BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
     "terraform/bootstrap/local-apply-checkpoint.v1.json"
@@ -434,13 +430,7 @@ class OwnerBootstrapRecord(_ClosedModel):
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
     integration_bundle_digest: Digest
-    attachment_bundle_digest: Digest
-    registration_intent_digest: Digest
-    platform_registration_result_digest: Digest
-    platform_generation_status_digest: Digest
     foundation_output_digest: Digest
-    platform_generation: StrictInt = Field(ge=1, le=2_147_483_647)
-    platform_generation_digest: Digest
     job_name: Literal["aifa-staging-bootstrap-owner"] = "aifa-staging-bootstrap-owner"
     execution_name: str = Field(pattern=r"^aifa-staging-bootstrap-owner-[a-z0-9-]{1,40}$")
     principal_id: str = Field(pattern=r"^principal-[0-9a-f]{64}$")
@@ -1159,26 +1149,6 @@ class OperatorRecordStore:
             "project": record.project_id == intent.project_id,
             "region": record.region == images.region,
             "bundle": record.integration_bundle_digest == integration.integration_bundle_digest,
-            "attachment bundle": record.attachment_bundle_digest
-            == file_digest(
-                directory / PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
-                "Platform Application Attachment Bundle",
-            ),
-            "registration intent": record.registration_intent_digest
-            == file_digest(
-                directory / PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
-                "Platform Registration Intent",
-            ),
-            "registration result": record.platform_registration_result_digest
-            == file_digest(
-                directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
-                "Platform registration result",
-            ),
-            "generation status": record.platform_generation_status_digest
-            == file_digest(
-                directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
-                "Platform generation status",
-            ),
             "foundation output": record.foundation_output_digest
             == file_digest(
                 directory / "terraform/foundation/output.json",
@@ -1214,26 +1184,6 @@ class OperatorRecordStore:
             or record.project_id != intent.project_id
             or record.region != images.region
             or record.integration_bundle_digest != integration.integration_bundle_digest
-            or record.attachment_bundle_digest
-            != file_digest(
-                directory / PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
-                "Platform Application Attachment Bundle",
-            )
-            or record.registration_intent_digest
-            != file_digest(
-                directory / PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
-                "Platform Registration Intent",
-            )
-            or record.platform_registration_result_digest
-            != file_digest(
-                directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
-                "Platform registration result",
-            )
-            or record.platform_generation_status_digest
-            != file_digest(
-                directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
-                "Platform generation status",
-            )
             or record.foundation_output_digest
             != file_digest(
                 directory / "terraform/foundation/output.json",

@@ -211,16 +211,48 @@ conflicting evidence fails closed. The complete Candidate wizard delegates this 
 phase to the same Make target rather than maintaining a second sequence. All individual Make tasks
 remain available for stepwise operation and troubleshooting.
 
-After App Platform registers the complete Candidate generation and its status is copied into the
-same transaction, bootstrap the initial owner with:
+The end-to-end Finance-owned preparation wizard composes those same surfaces without assuming an
+App Platform operator identity:
+
+```bash
+make app-platform-candidate \
+  QUALIFICATION_KIND=candidate \
+  TARGET_ENVIRONMENT=staging \
+  INTEGRATION_BUNDLE=/absolute/path/to/platform-integration-bundle.v3.json \
+  INTEGRATION_BUNDLE_DIGEST=sha256:<64-lowercase-hex-characters>
+```
+
+The Platform-produced Integration Bundle and its independently returned digest are prerequisites.
+The wizard runs Finance preflight, creates the immutable Deployment Intent, imports the bundle,
+creates exact-source images, delegates Finance asset preparation once, and creates the Application
+Handoff Request. It invokes no App Platform repository task and stops with the deployment, imported
+bundle, and handoff-request paths. The operator must then switch manually to the App Platform
+operator identity and repository for Platform-owned handoff compilation and registration.
+
+Verify the complete Candidate registration in place, without copying Platform-owned artifacts or
+writing a Finance record:
+
+```bash
+make app-platform-registration-verify \
+  DEPLOYMENT_ID=<candidate-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+This read-only qualification check binds the Finance request to the durable current handoff family,
+registration record, compiled generation, provider readback, and stable active-generation pointer.
+It is independent of owner bootstrap.
+
+After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
 ```bash
 make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
 ```
 
 This is an infrastructure operator, not the backend's local persistence CLI. It validates the
-Candidate intent, active gcloud account, Platform bundle and generation evidence, exact foundation
-output, backend image, and live `aifa-staging-bootstrap-owner` job. The job must use the dedicated
+Candidate intent, active gcloud account, Platform Integration Bundle, exact foundation output,
+backend image, and live `aifa-staging-bootstrap-owner` job. It does not consume or copy Platform
+registration artifacts; registration verification is a separate Candidate-qualification check.
+The job must use the dedicated
 `finance-owner-bootstrap` service account, exact integration-bundle digest, and secret-backed
 challenge resource path. The job definition contains no secret-version reference; at execution the
 dedicated identity reads and integrity-checks the one operator-created Secret Manager version.
@@ -231,8 +263,8 @@ logout/login URL and repeats cleanup on failed paths. The job uses deployed Clou
 the operator laptop never opens or writes a local SQLite database.
 
 Success writes mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
-image/foundation, platform-owned attachment and intent documents, registration result, active
-generation, Cloud Run execution, Principal ID, and bounded database readback. It records no
+image/foundation, Platform Integration Bundle, Cloud Run execution, Principal ID, and bounded
+database readback. It records no
 challenge, secret value, assertion, issuer, subject, email, session material, or database
 configuration. An exact local record returns `unchanged`; if only that local record was lost after
 database consumption, the deployed job may recover the bounded durable result without rearming the

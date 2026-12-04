@@ -7,11 +7,11 @@ status: accepted
 For greenfield App Platform Application State, create the initial Finance owner only after the
 candidate route is registered. The public operator interface is
 `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`. It resolves the exact source,
-project, Platform Integration Bundle, applied foundation, platform-owned attachment/registration
-documents, successful registration result, and active generation from one immutable Candidate
-transaction. It refuses a dirty or Release transaction, a different active gcloud account, stale
-or incomplete Platform evidence, a mismatched image or job, or an already enabled challenge-secret
-version.
+project, Platform Integration Bundle, applied foundation, backend image, and bootstrap job from one
+immutable Candidate transaction. It refuses a dirty or Release transaction, a different active
+gcloud account, a mismatched image or job, or an already enabled challenge-secret version. Exact
+registration verification is an independent Candidate-qualification gate and is not an input to
+the one-time owner lifecycle.
 
 The operator laptop cannot reach the PSC-only Cloud SQL database and must not fall back to local
 SQLite. Finance therefore provisions a dedicated `aifa-staging-bootstrap-owner` Cloud Run job on
@@ -35,7 +35,7 @@ The intended owner then completes App Platform login. Finance independently veri
 application-bound assertion and atomically stores its issuer and subject as the immutable owner
 identity while consuming the challenge and durable bootstrap marker. The in-network job polls the
 same database and emits only bounded result fields; the local operator binds those fields and the
-exact execution/generation/document digests into mode-0600
+exact Finance execution, source, integration-bundle, and foundation digests into mode-0600
 `qualification/owner-bootstrap.v1.json` evidence. The challenge, assertion, issuer, subject,
 email, session material, database configuration, and secret version payload are not recorded.
 
@@ -44,21 +44,23 @@ identity-lookup API. The expected issuer, audience, and JWKS URI remain bundle-d
 configuration; the presented issuer and subject arrive only through the verified assertion. Email
 is optional display metadata. The durable database record links the resulting Principal to its
 consumption time, `app_platform_authenticated_login` method, exact integration-bundle digest, and
-identity-contract version. The operator record additionally binds the Platform generation and
-transaction evidence, records only whether display email exists, and proves that the challenge
-version was destroyed. It does not copy current Platform Membership, retain the assertion, or
-store OAuth/session material.
+identity-contract version. The operator record binds the Finance deployment and job execution,
+records only whether display email exists, and proves that the challenge version was destroyed. It
+does not bind the durable owner to a transient Platform generation, copy current Platform
+Membership, retain the assertion, or store OAuth/session material.
 
 The Application Handoff Request therefore precedes owner bootstrap and excludes bootstrap state.
 Candidate Qualification cannot pass until the deployed job and browser ceremony complete, the
 immutable owner-bootstrap evidence is included in the prior-evidence set, and subsequent
-restricted-route requests resolve the same owner. An exact rerun returns existing local evidence;
+restricted-route requests resolve the same owner. App Platform registration verification
+separately proves the Candidate route and complete attachment generation without becoming an
+owner-bootstrap prerequisite. An exact bootstrap rerun returns existing local evidence;
 if the local record was lost after database consumption, the in-network job may recover bounded
 durable readback without rearming ownership. Ordinary application requests remain resolution-only:
 only the exact bootstrap route with an unexpired operator-created challenge can create the initial
 owner. Replay, a wrong or expired challenge, a populated store, a consumed marker, incompatible
-schema, invalid assertion, collision, stale registration, residual enabled secret version, or
-failed readback refuses without reopening ownership.
+schema, invalid assertion, collision, residual enabled secret version, or failed readback refuses
+without reopening ownership.
 
 This supersedes ADR-032's request-driven bootstrap lifecycle and ADR-034's earlier pre-handoff
 configuration-driven form while preserving their Platform Identity and Finance authorization

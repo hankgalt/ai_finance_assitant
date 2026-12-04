@@ -7,15 +7,12 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. The operator reports that Candidate r20
-(`20261204T060026Z-c5044beb2d31-r20`, source `c5044be`) completed deployment and App Platform
-registration/status readback; no owner bootstrap ran. Review then found that the prior Make target
-invoked a local persistence CLI and could arm SQLite instead of the PSC-only deployed Cloud SQL
-database. The correction introduces a dedicated in-network owner-bootstrap job and identity,
-temporary challenge-secret version, generation-bound validation, and immutable operator evidence.
-Because that correction changes source and foundation posture, r20 remains immutable registered
-history and a clean pushed successor must repeat the Candidate transaction. Slice 4 has not exited:
-there is no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
+revision `6aa98b2`. Slice 4 is current. Candidate r24
+(`20261204T164159Z-9f68f2172eb2-r24`, source `9f68f21`) completed Finance deployment and App
+Platform registration/status readback after the deployed-database owner-bootstrap corrections; no
+owner bootstrap ran. Registration verification is now a read-only Candidate-qualification check
+over durable App Platform state, independent from the one-time Finance owner lifecycle. Slice 4 has
+not exited: there is no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
 revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -119,13 +116,16 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
   assertion. Both attachments independently verify it using the exact issuer, audience, time,
   algorithm, contract-version, key, and JWKS rules in ADR-032.
 - The frontend is a verifying runtime; static Nginx alone is not a valid protected attachment.
-- After App Platform activates the candidate route,
-  `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` validates the exact registered
-  transaction, runs a dedicated Finance job against deployed Cloud SQL, destroys the temporary
-  challenge-secret version, opens a logout/login journey, and creates the initial owner from the
-  independently verified assertion. Only its short-lived one-use challenge may enter the bootstrap
-  route; ordinary runtime requests never bootstrap a Principal. Unknown later subjects remain
-  denied until Finance explicitly provisions them.
+- After App Platform activates the candidate route, Finance may run the read-only
+  `make app-platform-registration-verify` Candidate-qualification check against durable artifacts
+  that remain in the App Platform repository. The check writes no Finance record and is not an
+  owner-bootstrap prerequisite. `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`
+  independently runs the dedicated Finance job against deployed Cloud SQL, destroys the temporary
+  challenge-secret version, opens the logout/login journey, and creates the initial owner from the
+  independently verified assertion.
+  Only its short-lived one-use challenge may enter the bootstrap route; ordinary runtime requests
+  never bootstrap a Principal. Unknown later subjects remain denied until Finance explicitly
+  provisions them.
 - The Candidate-created owner Principal is retained into Accepted Source staging while
   qualification-created product data is deleted.
 - M12 provisions and qualifies no additional Finance Principal. An ordinary Google account gains
@@ -185,14 +185,33 @@ Finance-owned.
 Under separately approved joint operator authority, App Platform compiles and registers the exact
 Candidate request at the staging route. Any clean, pushed non-`main` branch may qualify only its
 latest exact revision; work-branch evidence does not transfer to a later integration revision.
-Finance then runs `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`, completes the
-logout/login journey through the deployed database job, and requires its generation-bound immutable
-provenance readback before the credential-free layer of EVAL-21 can pass. The exact route
+The App Platform operator retains its produced handoff, registration, generation, and provider
+artifacts in App Platform state. Finance runs `make app-platform-registration-verify` as a
+read-only Candidate-qualification step and separately runs
+`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` to complete the logout/login journey
+through the deployed database job. Neither operation creates or copies Platform-owned artifacts,
+and owner bootstrap does not depend on the registration-verification result. Both must succeed
+before the credential-free layer of EVAL-21 can pass. The exact route
 `https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
 real Platform login/session/membership, assertion/JWKS verification, Shared VPC and caller IAM,
 longest-mount routing, direct-origin denial, product journeys, failure isolation, complete-
 generation rollback, and restoration. Model and data-provider modes remain `credential_free` and
 no live provider secret is present. This is the Slice 4 exit gate.
+
+The explicit operator handoff is:
+
+```sh
+make app-platform-registration-verify \
+  DEPLOYMENT_ID=<candidate-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
+```
+
+The first command performs no provider, network, registration, generation, copy, or Finance-record
+operation. It verifies the exact Finance request, current handoff family, attachment bundle,
+registration intent, registration record, compiled generation, provider readback, and stable active
+generation directly from durable App Platform-owned state. The two commands are independent after
+the candidate route is active; the displayed ordering is convenient, not a bootstrap dependency.
 
 ### Live-provider Candidate Source Qualification
 
@@ -478,7 +497,7 @@ Current delivery state: **in progress on the Slice 4 work branch. Candidate r20
 readback for source `c5044be`; the operator did not run owner bootstrap. The subsequent review
 found that the old Make target could write local SQLite rather than deployed Cloud SQL. The
 corrected source provisions and validates a dedicated in-network job/identity, uses one ephemeral
-challenge-secret version, and records exact generation-bound bootstrap evidence. r20 cannot be
+challenge-secret version, and records exact deployed-database bootstrap evidence. r20 cannot be
 rebound to that changed source/foundation and remains immutable registered history. A clean pushed
 successor must repeat Candidate deployment and registration before bootstrap**.
 
@@ -722,14 +741,16 @@ The current continuation extends that checkpoint without claiming a live Candida
   connection. It does not directly inspect the Google-managed agent through the customer-project
   IAM service-account API. Later live transaction commands consume the same strict validation
   while credential-free compatibility gates remain provider-independent;
-- `make app-platform-candidate` now owns the repeatable eight-stage transaction: exact-source
-  preflight, Platform connection/bundle, immutable intent, intent-bound exact-revision source-image
-  workflow, one delegation to the shared Finance preparation surface, handoff creation, complete
-  registration, and owner bootstrap/product qualification. It contains no duplicate layer,
-  image-publication, knowledge, migration, resolution, attachment, or target-readback sequence;
-- the wizard consumes the `platform-outputs` path and independent digest as one machine result,
-  checks the received bytes against that digest, and retains the App Platform handoff,
-  registration, and active-generation results instead of accepting operator-restated values;
+- `make app-platform-candidate` now owns one repeatable six-stage Finance-only handoff-preparation
+  transaction: exact-source/project preflight, immutable Deployment Intent creation, prerequisite
+  Platform Integration Bundle import, intent-bound exact-revision source-image creation, one
+  delegation to the shared Finance preparation surface, and Application Handoff Request creation.
+  `INTEGRATION_BUNDLE` and its independently supplied `INTEGRATION_BUNDLE_DIGEST` are required
+  inputs from a completed Platform-owned bundle-generation step. The wizard validates and copies
+  that prerequisite into the Finance transaction, but never runs a task in the App Platform
+  repository, changes to a Platform operator identity, compiles Platform attachment/registration
+  documents, registers the application, verifies registration, bootstraps the owner, or qualifies
+  the product. It stops at the handoff boundary with the exact deployment and document paths;
 - bundle import no longer exposes the deterministic Finance infrastructure-projection path as an
   operator input; the operator wrapper creates that least-data document privately, passes it only
   across the application/infrastructure package seam, persists its canonical transaction copy, and
@@ -1120,9 +1141,11 @@ Finance handoff-readiness orchestration on 2026-12-03:
   It does not create an Application Handoff Request, call App Platform registration, bootstrap an
   owner, or claim Candidate qualification. Every individual layer, image, knowledge, privilege,
   migration, resolution, attachment, readback, and handoff Make target remains available;
-- the eight-stage Candidate wizard delegates the complete Finance-owned preparation phase to that
-  target exactly once, then separately creates the handoff and continues through Platform and
-  product gates. It has no second layer/image/knowledge/migration/attachment sequence;
+- the six-stage Candidate wizard delegates the complete Finance-owned preparation phase to that
+  target exactly once, then creates the Finance handoff and stops. Platform handoff compilation,
+  registration, registration verification, owner bootstrap, and product qualification remain
+  separately invoked operations on their respective side of the ownership boundary. The wizard
+  has no second layer/image/knowledge/migration/attachment sequence;
 - existing attachment resolution and target readback records are now resumable without weakening
   immutability. A rerun rereads the transaction-bound Qdrant secret or both Cloud Run targets,
   preserves the original observation time, and returns `unchanged` only when the exact record still
@@ -1321,10 +1344,14 @@ Deployed owner-bootstrap correction on 2026-12-03:
   laptop. With no managed database configuration, that command selected its SQLite default; the
   laptop also cannot reach the PSC-only Cloud SQL address. A successful local command therefore
   could not prove or create the deployed owner;
-- `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` now accepts only an exact Candidate
-  transaction containing the platform-owned attachment bundle/registration intent, successful
-  registration result, matching active-generation status, applied foundation, and exact backend
-  image. It also requires the active gcloud account frozen in the Deployment Intent;
+- `make app-platform-registration-verify` is a read-only Candidate-qualification check. Given the
+  exact Finance deployment and App Platform checkout, it verifies durable Platform-owned handoff,
+  registration, compiled-generation, provider, and stable active-generation state. It copies no
+  artifact, writes no Finance record, invokes no provider, and is not an owner-bootstrap input;
+- `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` accepts an exact Candidate
+  transaction with its validated Platform Integration Bundle, applied foundation, and exact backend
+  image. It also requires the active gcloud account frozen in the Deployment Intent, but no
+  Platform registration artifact or generation record;
 - the foundation adds `aifa-staging-bootstrap-owner`, a dedicated
   `finance-owner-bootstrap` service account and Cloud SQL IAM user, Cloud SQL client/instance-user
   roles, and a standard-replication Secret Manager container. Only that identity can access the
@@ -1338,8 +1365,8 @@ Deployed owner-bootstrap correction on 2026-12-03:
   Secret Manager CRC32C response, and never logs or records the payload. Cleanup also runs after
   failure. The job polls deployed Cloud SQL and emits only bounded Principal/bootstrap readback; and
 - success creates mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
-  job execution, integration/foundation/platform document digests, active generation, Principal ID,
-  method, contract version, and consumption time. The challenge, secret payload, assertion,
+  job execution, integration bundle, foundation output, Principal ID, method, contract version, and
+  consumption time. The challenge, secret payload, assertion,
   issuer, subject, email, session material, and database configuration are absent. Candidate product
   qualification now requires this record in its prior-evidence set.
 
@@ -1384,15 +1411,37 @@ creation, or Candidate product qualification occurred during this implementation
 Those remain external successor-Candidate evidence. Trivy is not installed in the local workspace;
 the required repository scan remains a protected PR check rather than an asserted local result.
 
+Registration/owner/wizard boundary correction on 2026-12-04:
+
+- registration verification no longer copies Platform-owned artifacts or creates a Finance
+  operator record. `make app-platform-registration-verify` reads the exact deployment request,
+  current and immutable handoff family, attachment bundle, registration intent, registration
+  record, compiled generation, provider readback, and stable active pointer in the App Platform
+  repository;
+- owner bootstrap no longer consumes or records attachment, registration, or active-generation
+  artifacts. Its immutable evidence remains bound to the Finance source/project, accepted
+  integration contract, image/foundation, job execution, and deployed-database Principal result;
+- `make app-platform-candidate` now performs only the six Finance-owned stages through Application
+  Handoff Request creation. It requires an independently generated Platform Integration Bundle and
+  digest, invokes no App Platform repository task, and stops before Platform handoff compilation,
+  registration, registration verification, owner bootstrap, and product qualification;
+- the read-only verifier passed against actual Candidate r24: attachment revision 24, generation 30,
+  generation digest `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`,
+  and active revision `app-platform-edge-g30-a4eac891e397`; and
+- infrastructure formatting, lint, strict typing, and all 204 tests passed; backend formatting,
+  lint, strict typing, and 578 tests passed with 10 documented skips and 4 deselections, including
+  all 15 focused Finance-only Candidate workflow tests. No owner-bootstrap job, secret version,
+  browser ceremony, Principal creation, Platform mutation, or Finance operator-record write
+  occurred.
+
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
 and detachment, but its public operator Make/CLI command registry does not expose a
 whole-generation rollback/restoration operation for application adoption. Finance does not invoke
-an internal Platform module or accept a handwritten assertion in its place. The Candidate wizard
-therefore requires an explicit preflight acknowledgement, stops at this gate, and refuses an
-arbitrary evidence file while requiring exact Platform-produced rollback/restoration evidence.
-This limitation does not block committing or pushing the Finance implementation, creating earlier
-transaction records, or running the pre-rollback Candidate stages; it does block Slice 4 exit.
+an internal Platform module or accept a handwritten assertion in its place. The separate Candidate
+qualification flow therefore refuses an arbitrary evidence file and requires exact
+Platform-produced rollback/restoration evidence. This limitation does not block Finance handoff
+preparation or the Platform-owned registration stages; it does block Slice 4 exit.
 
 Slice 4 exits only when the exact pushed Candidate SHA has a private immutable transaction with
 reviewed applies and readbacks; both live targets are atomically registered; the owner bootstrap,

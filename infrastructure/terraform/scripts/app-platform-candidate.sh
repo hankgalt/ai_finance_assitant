@@ -200,11 +200,10 @@ finish() {
 
 run_wizard() {
 
-TOTAL_STAGES=8
+TOTAL_STAGES=6
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
-ENV_FILE="$REPO_ROOT/.env/.gcp.env"
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/aifa-app-platform-candidate.XXXXXX")
 
 candidate_cleanup() {
@@ -212,115 +211,60 @@ candidate_cleanup() {
 }
 trap candidate_cleanup EXIT
 
-project_value() {
-  local key="$1"
-  sed -n -E "s/^${key}=['\"]?([^'\"]*)['\"]?$/\\1/p" "$ENV_FILE" | tail -n 1
+if [[ $# -ne 4 ]]; then
+  warn "usage: app-platform-candidate.sh QUALIFICATION_KIND TARGET_ENVIRONMENT INTEGRATION_BUNDLE INTEGRATION_BUNDLE_DIGEST"
+  exit 2
+fi
+QUALIFICATION_KIND=$1
+TARGET_ENVIRONMENT=$2
+INTEGRATION_BUNDLE=$3
+INTEGRATION_BUNDLE_DIGEST=$4
+[[ "$QUALIFICATION_KIND" =~ ^(candidate|release|dirty)$ ]] || {
+  warn "qualification kind must be candidate, release, or dirty"
+  exit 2
+}
+[[ "$TARGET_ENVIRONMENT" == "staging" ]] || {
+  warn "M12 application preparation supports only staging"
+  exit 2
+}
+[[ "$INTEGRATION_BUNDLE" == /* && -f "$INTEGRATION_BUNDLE" ]] || {
+  warn "the prerequisite Platform Integration Bundle must be an absolute regular-file path"
+  exit 2
+}
+[[ "$INTEGRATION_BUNDLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+  warn "the prerequisite Platform Integration Bundle digest is invalid"
+  exit 2
 }
 
-sha256_file() {
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
-  else
-    sha256sum "$1" | awk '{print $1}'
-  fi
-}
+banner "Finance Assistant App Platform Handoff Preparation"
 
-banner "Finance Assistant App Platform Candidate"
-
-stage "Preflight the exact Candidate source"
-for tool in git gh gcloud jq terraform docker sed awk; do
+stage "Preflight the exact Finance source and project"
+for tool in git gh gcloud jq terraform docker; do
   command -v "$tool" >/dev/null 2>&1 || { warn "$tool is required"; exit 1; }
 done
-if ! command -v shasum >/dev/null 2>&1 && ! command -v sha256sum >/dev/null 2>&1; then
-  warn "shasum or sha256sum is required"
-  exit 1
-fi
 cd "$REPO_ROOT"
-make verify
-make app-platform-candidate-preflight QUALIFICATION_KIND=candidate
-SOURCE_BRANCH=$(git branch --show-current)
-SOURCE_REVISION=$(git rev-parse HEAD)
-PROJECT_ID=$(project_value FA_GCP_PROJECT_ID)
-PROJECT_NUMBER=$(project_value FA_GCP_PROJECT_NUMBER)
-[[ -n "$PROJECT_ID" && "$PROJECT_NUMBER" =~ ^[1-9][0-9]+$ ]] || {
-  warn ".env/.gcp.env must contain the verified project ID and number"
-  exit 1
-}
-warn "The current App Platform public operator surface has no reviewed whole-generation rollback/restoration command."
-confirm "Proceed through Candidate activation and product qualification knowing Slice 4 cannot exit at that final gate yet?" || exit 1
-say "Preflight passed for $SOURCE_BRANCH at $SOURCE_REVISION."
+make app-platform-candidate-runs-preflight QUALIFICATION_KIND="$QUALIFICATION_KIND"
+say "Finance preflight passed for $QUALIFICATION_KIND preparation."
 
-stage "Connect the project and receive the Platform bundle"
-say "This stage runs only in the canonical App Platform checkout."
-ask APPS_PLATFORM_REPOSITORY "Absolute path to the apps-platform checkout:"
-[[ -f "$APPS_PLATFORM_REPOSITORY/Makefile" ]] || {
-  warn "apps-platform Makefile is unavailable"
-  exit 1
-}
-make -C "$APPS_PLATFORM_REPOSITORY" platform-connect-project \
-  ENVIRONMENT=staging APPLICATION_PROJECT_ID="$PROJECT_ID"
-make -C "$APPS_PLATFORM_REPOSITORY" platform-status ENVIRONMENT=staging
-make -C "$APPS_PLATFORM_REPOSITORY" platform-generation-status ENVIRONMENT=staging
-ask PLATFORM_SOURCE_REVISION "Paste the active 40-character Platform source revision:"
-ask PLATFORM_GENERATION "Paste the active Platform registration generation number:"
-[[ "$PLATFORM_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]] || {
-  warn "Platform source revision is invalid"
-  exit 1
-}
-[[ "$PLATFORM_GENERATION" =~ ^[1-9][0-9]*$ ]] || {
-  warn "Platform generation is invalid"
-  exit 1
-}
-make -C "$APPS_PLATFORM_REPOSITORY" application-integration-check \
-  ENVIRONMENT=staging APPLICATION_PROJECT_ID="$PROJECT_ID" \
-  APPLICATION_ID=finance-assistant ACCESS_MODE=restricted IDENTITY_DELIVERY=required \
-  HANDOFF_VERSION=3 ROUTE_INTENT=/finance_assistant \
-  PLATFORM_SOURCE_REVISION="$PLATFORM_SOURCE_REVISION" \
-  PLATFORM_GENERATION="$PLATFORM_GENERATION"
-PLATFORM_OUTPUT_RESULT="$TEMP_DIR/platform-outputs-result.json"
-make -s -C "$APPS_PLATFORM_REPOSITORY" platform-outputs \
-  ENVIRONMENT=staging APPLICATION_PROJECT_ID="$PROJECT_ID" \
-  APPLICATION_ID=finance-assistant ACCESS_MODE=restricted IDENTITY_DELIVERY=required \
-  HANDOFF_VERSION=3 ROUTE_INTENT=/finance_assistant \
-  PLATFORM_SOURCE_REVISION="$PLATFORM_SOURCE_REVISION" \
-  PLATFORM_GENERATION="$PLATFORM_GENERATION" | tee "$PLATFORM_OUTPUT_RESULT"
-PLATFORM_BUNDLE_PATH=$(jq -er 'select(.outcome == "generated") | .bundle_path' \
-  "$PLATFORM_OUTPUT_RESULT")
-PLATFORM_BUNDLE_DIGEST=$(jq -er 'select(.outcome == "generated") | .bundle_digest' \
-  "$PLATFORM_OUTPUT_RESULT")
-[[ -f "$PLATFORM_BUNDLE_PATH" ]] || { warn "Platform bundle is unavailable"; exit 1; }
-[[ "$PLATFORM_BUNDLE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-  warn "Platform did not return a valid independent bundle digest"
-  exit 1
-}
-OBSERVED_BUNDLE_DIGEST=$(cd "$REPO_ROOT/backend" && uv run python -m \
-  ai_finance_assistant.platform_integration.operator_cli document-digest \
-  --document "$PLATFORM_BUNDLE_PATH")
-[[ "$OBSERVED_BUNDLE_DIGEST" == "$PLATFORM_BUNDLE_DIGEST" ]] || {
-  warn "received Platform bundle does not match the Platform-produced digest"
-  exit 1
-}
-cd "$REPO_ROOT/backend"
-uv run python -m ai_finance_assistant.platform_integration.operator_cli project-bundle \
-  --bundle "$PLATFORM_BUNDLE_PATH" --bundle-digest "$PLATFORM_BUNDLE_DIGEST" \
-  --qualification-kind candidate >/dev/null
-say "The application validated the bundle; import will generate its private projection."
-
-stage "Create the immutable Candidate transaction"
+stage "Create the immutable Finance deployment intent"
 INTENT_RESULT="$TEMP_DIR/intent-result.json"
 make -C "$REPO_ROOT" app-platform-deployment-intent \
-  QUALIFICATION_KIND=candidate TARGET_ENVIRONMENT=staging | tee "$INTENT_RESULT"
+  QUALIFICATION_KIND="$QUALIFICATION_KIND" \
+  TARGET_ENVIRONMENT="$TARGET_ENVIRONMENT" | tee "$INTENT_RESULT"
 DEPLOYMENT_ID=$(jq -er '.deployment_id' "$INTENT_RESULT")
 RECORD_DIRECTORY=$(jq -er '.record_directory' "$INTENT_RESULT")
 TRANSACTION="$REPO_ROOT/.operator-records/$RECORD_DIRECTORY"
 [[ -d "$TRANSACTION" ]] || { warn "immutable transaction is unavailable"; exit 1; }
+say "Created private Finance transaction $DEPLOYMENT_ID."
+
+stage "Import the prerequisite Platform Integration Bundle"
 make -C "$REPO_ROOT" app-platform-bundle-import \
   DEPLOYMENT_ID="$DEPLOYMENT_ID" \
-  INTEGRATION_BUNDLE="$PLATFORM_BUNDLE_PATH" \
-  INTEGRATION_BUNDLE_DIGEST="$PLATFORM_BUNDLE_DIGEST"
-say "Created private transaction $DEPLOYMENT_ID."
+  INTEGRATION_BUNDLE="$INTEGRATION_BUNDLE" \
+  INTEGRATION_BUNDLE_DIGEST="$INTEGRATION_BUNDLE_DIGEST"
+say "Finance validated and projected the provided Platform Integration Bundle."
 
-stage "Create the exact Candidate source images"
+stage "Create the exact Finance source images"
 make -C "$REPO_ROOT" app-platform-source-images-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
 say "GitHub built, scanned, published, and attested both exact source revision tags."
 
@@ -331,124 +275,12 @@ say "Finance reconciled the exact images, foundation, knowledge, migration, comp
 stage "Compile the Finance handoff"
 HANDOFF_REQUEST="$TRANSACTION/handoff/application-handoff-request.v1.json"
 make -C "$REPO_ROOT" app-platform-handoff-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
+[[ -f "$HANDOFF_REQUEST" ]] || { warn "Finance handoff request is unavailable"; exit 1; }
 say "Finance emitted one complete api/web handoff request from exact provider readback."
-
-stage "Compile and register the complete Platform generation"
-make -C "$APPS_PLATFORM_REPOSITORY" application-handoff-check \
-  ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE="$TRANSACTION/inputs/platform-integration-bundle.v3.json" \
-  APPLICATION_HANDOFF_REQUEST="$HANDOFF_REQUEST"
-PLATFORM_HANDOFF_RESULT="$TEMP_DIR/application-handoff-result.json"
-make -s -C "$APPS_PLATFORM_REPOSITORY" application-handoff \
-  ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE="$TRANSACTION/inputs/platform-integration-bundle.v3.json" \
-  APPLICATION_HANDOFF_REQUEST="$HANDOFF_REQUEST" | tee "$PLATFORM_HANDOFF_RESULT"
-ATTACHMENT_BUNDLE=$(jq -er 'select(.outcome == "prepared") | .attachment_bundle_path' \
-  "$PLATFORM_HANDOFF_RESULT")
-REGISTRATION_INTENT=$(jq -er 'select(.outcome == "prepared") | .registration_intent_path' \
-  "$PLATFORM_HANDOFF_RESULT")
-[[ -f "$ATTACHMENT_BUNDLE" && -f "$REGISTRATION_INTENT" ]] || {
-  warn "both compiled Platform documents are required"
-  exit 1
-}
-PLATFORM_REGISTER_RESULT="$TEMP_DIR/platform-register-result.json"
-make -s -C "$APPS_PLATFORM_REPOSITORY" platform-register \
-  ENVIRONMENT=staging \
-  INTEGRATION_BUNDLE="$TRANSACTION/inputs/platform-integration-bundle.v3.json" \
-  ATTACHMENT_BUNDLE="$ATTACHMENT_BUNDLE" REGISTRATION_INTENT="$REGISTRATION_INTENT" \
-  | tee "$PLATFORM_REGISTER_RESULT"
-REGISTERED_GENERATION=$(jq -er \
-  'select(.outcome == "activated" or .outcome == "unchanged") | .generation' \
-  "$PLATFORM_REGISTER_RESULT")
-REGISTERED_GENERATION_DIGEST=$(jq -er \
-  'select(.outcome == "activated" or .outcome == "unchanged") | .generation_digest' \
-  "$PLATFORM_REGISTER_RESULT")
-[[ "$REGISTERED_GENERATION" =~ ^[1-9][0-9]*$ \
-  && "$REGISTERED_GENERATION_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-  warn "Platform registration did not return an exact active generation"
-  exit 1
-}
-install -m 0600 "$ATTACHMENT_BUNDLE" "$TRANSACTION/handoff/application-attachment-bundle.v3.json"
-install -m 0600 "$REGISTRATION_INTENT" "$TRANSACTION/handoff/registration-intent.v3.json"
-install -m 0600 "$PLATFORM_HANDOFF_RESULT" \
-  "$TRANSACTION/handoff/app-platform-handoff-result.json"
-install -m 0600 "$PLATFORM_REGISTER_RESULT" \
-  "$TRANSACTION/qualification/platform-registration-result.json"
-PLATFORM_GENERATION_RESULT="$TEMP_DIR/platform-generation-status.json"
-make -s -C "$APPS_PLATFORM_REPOSITORY" platform-generation-status ENVIRONMENT=staging \
-  | tee "$PLATFORM_GENERATION_RESULT"
-jq -e --argjson generation "$REGISTERED_GENERATION" '
-  .outcome == "read" and .current_generation == $generation
-' "$PLATFORM_GENERATION_RESULT" >/dev/null || {
-  warn "Platform active-generation readback does not match registration"
-  exit 1
-}
-install -m 0600 "$PLATFORM_GENERATION_RESULT" \
-  "$TRANSACTION/qualification/platform-generation-status.json"
-make -C "$APPS_PLATFORM_REPOSITORY" platform-status ENVIRONMENT=staging
-say "App Platform activated the complete immutable api/web generation."
-
-stage "Bootstrap, qualify, and enforce the rollback gate"
-make -C "$REPO_ROOT" bootstrap-owner \
-  DEPLOYMENT_ID="$DEPLOYMENT_ID"
-ask OWNER_EMAIL "Paste the email displayed for the bootstrapped Finance owner:"
-PRIOR_EVIDENCE="$TEMP_DIR/prior-evidence.json"
-PRIOR_EVIDENCE_ITEMS="$TEMP_DIR/prior-evidence-items.jsonl"
-for relative in \
-  records/deployment-intent.v1.json \
-  records/runtime-profile.v1.json \
-  records/platform-integration.v1.json \
-  records/image-publication.v1.json \
-  records/foundation-apply-result.v1.json \
-  knowledge/release-evidence.v1.json \
-  migration/readback.v1.json \
-  records/attachment-resolution.v1.json \
-  records/attachments-apply-result.v1.json \
-  attachments/readback.v1.json \
-  handoff/application-handoff-request.v1.json \
-  handoff/app-platform-handoff-result.json \
-  qualification/platform-registration-result.json \
-  qualification/platform-generation-status.json \
-  qualification/owner-bootstrap.v1.json; do
-  selected="$TRANSACTION/$relative"
-  [[ -f "$selected" ]] || { warn "required Candidate evidence is missing: $relative"; exit 1; }
-  jq -cn --arg path "$relative" --arg sha256 "$(sha256_file "$selected")" \
-    '{path:$path,sha256:$sha256}' >> "$PRIOR_EVIDENCE_ITEMS"
-done
-jq -s '.' "$PRIOR_EVIDENCE_ITEMS" > "$PRIOR_EVIDENCE"
-PRIOR_EVIDENCE_COUNT=$(jq -er 'length' "$PRIOR_EVIDENCE")
-PRODUCT_EVIDENCE="$TRANSACTION/qualification/credential-free-product.v1.json"
-BACKEND_IMAGE=$(jq -er '.backend_image' "$TRANSACTION/records/image-publication.v1.json")
-FRONTEND_IMAGE=$(jq -er '.frontend_image' "$TRANSACTION/records/image-publication.v1.json")
-confirm "Open Chrome for the owner-authenticated credential-free product qualification?" || exit 1
-cd "$REPO_ROOT/frontend"
-AIFA_RUN_DEPLOYED_QUALIFICATION=true \
-AIFA_DEPLOYMENT_REVISION="$SOURCE_REVISION" \
-AIFA_DEPLOYMENT_EVIDENCE_TEMP="$PRODUCT_EVIDENCE" \
-AIFA_PRIOR_EVIDENCE_FILE="$PRIOR_EVIDENCE" \
-AIFA_PRIOR_EVIDENCE_COUNT="$PRIOR_EVIDENCE_COUNT" \
-AIFA_DEPLOYED_BACKEND_IMAGE="$BACKEND_IMAGE" \
-AIFA_DEPLOYED_FRONTEND_IMAGE="$FRONTEND_IMAGE" \
-AIFA_DEPLOYMENT_TARGET_ORIGIN="https://apps-staging.comfforts.com" \
-AIFA_DEPLOYMENT_OWNER_EMAIL="$OWNER_EMAIL" \
-AIFA_DEPLOYMENT_IDENTITY_MODE=app_platform \
-  pnpm exec playwright test --config playwright.deployment.config.ts
-jq -e --arg revision "$SOURCE_REVISION" '
-  .status == "qualified" and
-  .qualification_revision == $revision and
-  .target == "https://apps-staging.comfforts.com/finance_assistant" and
-  .access.identity_mode == "app_platform" and
-  .provider_boundary.provider_mode == "credential_free" and
-  .provider_boundary.model_mode == "credential_free" and
-  .secret_payloads_recorded == false and
-  all(.journeys[]; startswith("passed"))
-' "$PRODUCT_EVIDENCE" >/dev/null || { warn "Candidate product evidence is invalid"; exit 1; }
-warn "App Platform main currently publishes register/detach but no operator Make/CLI command for reviewed whole-generation rollback and restoration."
-say "Do not claim Slice 4 completion from product evidence alone."
-say "Finance refuses an unverified rollback evidence file or direct use of App Platform internal modules."
-step "After App Platform publishes a supported rollback/restoration command and evidence contract, update this workflow to invoke and validate that public interface."
-warn "Slice 4 remains blocked at the external rollback/restoration gate."
-exit 2
+say "Deployment ID: $DEPLOYMENT_ID"
+say "Platform Integration Bundle: $TRANSACTION/inputs/platform-integration-bundle.v3.json"
+say "Application Handoff Request: $HANDOFF_REQUEST"
+step "Stop here. Switch manually to the App Platform operator identity and perform Platform-owned handoff compilation and registration in the App Platform repository."
 
 finish
 }

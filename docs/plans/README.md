@@ -30,17 +30,21 @@ Status snapshot: 2026-12-04
   correctly marked the failed, never-executed r22 owner-bootstrap job tainted while Finance plan
   policy rejected every replacement indiscriminately. The bounded correction permits only that
   exact stable-identity, zero-execution tainted-job recovery and retains explicit saved-plan apply
-  approval. No owner was bootstrapped; r22 and r23 remain failed immutable history and another
-  clean successor is required.
+  approval. Candidate r24 (`20261204T164159Z-9f68f2172eb2-r24`) subsequently reached successful
+  App Platform registration and application-status readback. No owner was bootstrapped. Registration
+  verification is a read-only Candidate-qualification check over durable App Platform-owned state;
+  owner bootstrap independently uses the already imported Platform Integration Bundle and durable
+  Finance database.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review, commit, and push the bounded tainted owner-bootstrap job recovery,
-  pass protected checks, and create a new clean Candidate transaction for that exact successor
-  revision. Reconcile the updated foundation/job and both targets, produce the successor handoff,
-  and obtain Candidate registration/status evidence. Then run
-  `make bootstrap-owner DEPLOYMENT_ID=<successor-id>` and the credential-free EVAL-21 product gate.
+- **Immediate next step:** Review and commit the standalone read-only Platform registration
+  verifier and corrected owner-bootstrap boundary. For r24, run
+  `make app-platform-registration-verify DEPLOYMENT_ID=<r24-id>
+  APPS_PLATFORM_REPOSITORY=<absolute-checkout>` as Candidate qualification and independently run
+  `make bootstrap-owner DEPLOYMENT_ID=<r24-id>`, followed by the credential-free EVAL-21 product
+  gate.
   App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
   through a supported operator interface; that evidence remains required for the final Slice 4
   gate.

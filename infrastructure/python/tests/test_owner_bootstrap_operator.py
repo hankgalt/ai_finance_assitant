@@ -34,7 +34,6 @@ PROJECT_ID = "finance-app-staging"
 PROJECT_NUMBER = "123456789012"
 ACCOUNT = "finance-operator@example.com"
 BUNDLE_DIGEST = "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03"
-GENERATION_DIGEST = "sha256:" + "9" * 64
 PRINCIPAL_ID = "principal-" + "8" * 64
 CHALLENGE = "bootstrap-token-0123456789abcdefghijklmnop"
 NOW = datetime(2026, 12, 4, 7, 0, tzinfo=UTC)
@@ -130,33 +129,6 @@ def _transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path]:
                     },
                 },
             }
-        },
-    )
-    _private_json(
-        directory / "handoff/application-attachment-bundle.v3.json",
-        {"contract_version": 3, "application_id": "finance-assistant"},
-    )
-    _private_json(
-        directory / "handoff/registration-intent.v3.json",
-        {"contract_version": 3, "application_id": "finance-assistant"},
-    )
-    _private_json(
-        directory / "qualification/platform-registration-result.json",
-        {
-            "outcome": "activated",
-            "generation": 24,
-            "generation_digest": GENERATION_DIGEST,
-            "blockers": [],
-            "target_violations": [],
-        },
-    )
-    _private_json(
-        directory / "qualification/platform-generation-status.json",
-        {
-            "outcome": "read",
-            "current_progress_generation": 7,
-            "current_generation": 24,
-            "blockers": [],
         },
     )
     return store, directory
@@ -304,7 +276,7 @@ class BootstrapRunner:
         raise AssertionError(f"unexpected command: {command}")
 
 
-def test_operator_bootstraps_the_exact_active_candidate_in_deployed_state(tmp_path: Path) -> None:
+def test_operator_bootstraps_the_exact_candidate_in_deployed_state(tmp_path: Path) -> None:
     """The Make-level flow keeps the challenge secret and records exact consumed-owner evidence."""
 
     store, directory = _transaction(tmp_path)
@@ -331,12 +303,12 @@ def test_operator_bootstraps_the_exact_active_candidate_in_deployed_state(tmp_pa
 
     assert result.status == "created"
     assert result.record.principal_id == PRINCIPAL_ID
-    assert result.record.platform_generation == 24
-    assert result.record.platform_generation_digest == GENERATION_DIGEST
     assert result.record.challenge_secret_version_destroyed is True
     assert runner.secret_value == CHALLENGE
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", result.record.integration_bundle_digest)
     assert len(opened) == 1
+    assert not (directory / "handoff/application-attachment-bundle.v3.json").exists()
+    assert not (directory / "qualification/platform-registration-result.json").exists()
     logout = urlsplit(opened[0])
     assert f"{logout.scheme}://{logout.netloc}{logout.path}" == (
         "https://apps-staging.comfforts.com/_platform/logout"
@@ -369,7 +341,7 @@ def test_make_interface_requires_only_the_exact_deployment_id() -> None:
     assert "INTEGRATION_BUNDLE_DIGEST" not in target
 
 
-def test_existing_bootstrap_evidence_rebinds_every_platform_document(tmp_path: Path) -> None:
+def test_existing_bootstrap_evidence_rebinds_finance_deployment_inputs(tmp_path: Path) -> None:
     store, directory = _transaction(tmp_path)
     runner = BootstrapRunner(store.load_image_publication(directory).backend_image)
     deployment_id = store.load_intent(directory).deployment_id
@@ -394,10 +366,12 @@ def test_existing_bootstrap_evidence_rebinds_every_platform_document(tmp_path: P
 
     assert replay.status == "unchanged"
     assert replay_runner.calls == []
-    status_path = directory / "qualification/platform-generation-status.json"
-    status = json.loads(status_path.read_text(encoding="utf-8"))
-    status["current_generation"] = 25
-    _private_json(status_path, status)
+    foundation_path = directory / "terraform/foundation/output.json"
+    foundation = json.loads(foundation_path.read_text(encoding="utf-8"))
+    foundation["foundation"]["value"]["managed_state"]["operator_jobs"]["owner_bootstrap"] = (
+        "another-job"
+    )
+    _private_json(foundation_path, foundation)
     with pytest.raises(OperatorRecordError, match="disagrees with transaction"):
         execute_owner_bootstrap(
             store=store,

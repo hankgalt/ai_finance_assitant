@@ -19,13 +19,13 @@ def _library(document: str) -> str:
     return document.split("# STAGES:", maxsplit=1)[0]
 
 
-def test_candidate_wizard_uses_the_unchanged_shared_library_and_eight_stages() -> None:
+def test_candidate_wizard_uses_the_unchanged_shared_library_and_six_stages() -> None:
     wizard = WIZARD.read_text(encoding="utf-8")
     reference = REFERENCE_WIZARD.read_text(encoding="utf-8")
 
     assert _library(wizard) == _library(reference)
-    assert "TOTAL_STAGES=8" in wizard
-    assert wizard.count('\nstage "') == 8
+    assert "TOTAL_STAGES=6" in wizard
+    assert wizard.count('\nstage "') == 6
     assert os.access(WIZARD, os.X_OK)
     syntax = subprocess.run(
         ["bash", "-n", str(WIZARD)],
@@ -55,39 +55,46 @@ def test_finance_knowledge_wizard_uses_the_shared_library_and_eight_stages() -> 
     assert syntax.returncode == 0, syntax.stderr
 
 
-def test_candidate_wizard_orders_exact_finance_and_platform_transactions() -> None:
+def test_candidate_wizard_orders_only_finance_owned_handoff_preparation() -> None:
     wizard = WIZARD.read_text(encoding="utf-8")
     ordered = [
-        'stage "Preflight the exact Candidate source"',
-        'stage "Connect the project and receive the Platform bundle"',
-        'stage "Create the immutable Candidate transaction"',
-        'stage "Create the exact Candidate source images"',
+        'stage "Preflight the exact Finance source and project"',
+        'stage "Create the immutable Finance deployment intent"',
+        'stage "Import the prerequisite Platform Integration Bundle"',
+        'stage "Create the exact Finance source images"',
         'stage "Prepare Finance application assets for handoff"',
         'stage "Compile the Finance handoff"',
-        'stage "Compile and register the complete Platform generation"',
-        'stage "Bootstrap, qualify, and enforce the rollback gate"',
     ]
     positions = [wizard.index(value) for value in ordered]
     assert positions == sorted(positions)
     for command in (
-        "platform-connect-project",
-        "application-integration-check",
-        "platform-outputs",
+        "app-platform-candidate-runs-preflight",
         "app-platform-deployment-intent",
+        "app-platform-bundle-import",
         "app-platform-source-images-create",
         "deploy-prepare-finance",
         "app-platform-handoff-create",
-        "application-handoff-check",
-        "application-handoff",
-        "platform-register",
-        "bootstrap-owner",
     ):
         assert command in wizard
+    for platform_command in (
+        "platform-connect-project",
+        "application-integration-check",
+        "platform-outputs",
+        "application-handoff-check",
+        "platform-register",
+        "platform-generation-status",
+        "platform-status",
+        "bootstrap-owner",
+        "app-platform-registration-verify",
+    ):
+        assert platform_command not in wizard
+    assert 'make -C "$APPS_PLATFORM_REPOSITORY"' not in wizard
+    assert "APPS_PLATFORM_REPOSITORY" not in wizard
     assert "gh workflow run" not in wizard
     assert "gh auth token" not in wizard
-    assert "OBSERVED_BUNDLE_DIGEST" in wizard
-    assert "PLATFORM_BUNDLE_DIGEST=$(jq -er" in wizard
-    assert "--qualification-kind candidate" in wizard
+    assert "INTEGRATION_BUNDLE=$3" in wizard
+    assert "INTEGRATION_BUNDLE_DIGEST=$4" in wizard
+    assert 'QUALIFICATION_KIND="$QUALIFICATION_KIND"' in wizard
     assert "INTEGRATION_INPUT=" not in wizard
     assert "PROJECTION=" not in wizard
     assert "operator_cli compile-handoff" not in wizard
@@ -146,7 +153,10 @@ def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:
         "\n\n", maxsplit=1
     )[0]
 
-    assert "make app-platform-candidate-preflight QUALIFICATION_KIND=candidate" in wizard
+    assert (
+        'make app-platform-candidate-runs-preflight QUALIFICATION_KIND="$QUALIFICATION_KIND"'
+        in wizard
+    )
     assert "finance_assistant_infrastructure.candidate_preflight" in target
     assert '--qualification-kind "$(QUALIFICATION_KIND)"' in target
     assert "$(MAKE) app-platform-infrastructure-check" in target
@@ -323,12 +333,24 @@ def test_finance_knowledge_wizard_reuses_digest_qualified_release_without_rebuil
     assert 'if [[ "$CURRENT_EVIDENCE_STATUS" == "absent" ]]' in stages
 
 
-def test_candidate_wizard_retains_the_external_rollback_stop() -> None:
+def test_candidate_wizard_stops_at_the_platform_handoff_boundary() -> None:
     stages = WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
 
-    assert (
-        "App Platform main currently publishes register/detach but no operator Make/CLI" in stages
-    )
-    assert "Do not claim Slice 4 completion" in stages
-    assert "PLATFORM_ROLLBACK_EVIDENCE" not in stages
-    assert "unverified rollback evidence" in stages
+    assert "Stop here. Switch manually to the App Platform operator identity" in stages
+    assert 'say "Application Handoff Request: $HANDOFF_REQUEST"' in stages
+    assert "platform-register" not in stages
+    assert "bootstrap-owner" not in stages
+    assert "playwright.deployment.config.ts" not in stages
+
+
+def test_candidate_make_target_requires_the_prerequisite_platform_bundle() -> None:
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-candidate:\n", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
+
+    assert 'test -n "$(INTEGRATION_BUNDLE)"' in target
+    assert 'test -f "$(INTEGRATION_BUNDLE)"' in target
+    assert 'test -n "$(INTEGRATION_BUNDLE_DIGEST)"' in target
+    assert '"$(QUALIFICATION_KIND)"' in target
+    assert '"$(TARGET_ENVIRONMENT)"' in target
+    assert '"$(abspath $(INTEGRATION_BUNDLE))"' in target
+    assert '"$(INTEGRATION_BUNDLE_DIGEST)"' in target
