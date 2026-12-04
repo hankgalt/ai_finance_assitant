@@ -304,6 +304,25 @@ def test_finance_knowledge_wizard_never_accepts_or_persists_key_payloads() -> No
     ) in stages
 
 
+def test_finance_knowledge_wizard_reuses_digest_qualified_release_without_rebuilding() -> None:
+    """Prefer verified shared knowledge while retaining the complete fresh-release fallback."""
+
+    stages = KNOWLEDGE_WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
+    discover = stages.index("ai_finance_assistant.knowledge.release_reuse discover")
+    bind = stages.index("ai_finance_assistant.knowledge.release_reuse bind")
+    build = stages.index('make -C "$REPO_ROOT" knowledge-finance')
+    release = stages.index("ai_finance_assistant.knowledge.release \\\n")
+
+    assert discover < bind < build < release
+    assert "Reuse this digest-qualified knowledge release for the current deployment?" in stages
+    assert 'REUSE_SELECTED="true"' in stages
+    assert '--runtime-api-key-file <(gcloud secrets versions access "$RUNTIME_VERSION"' in stages
+    bind_command = stages[bind : stages.index('stage "Build and validate', bind)]
+    assert "--release-api-key-file" not in bind_command
+    assert 'if [[ "$REUSE_SELECTED" == "true" ]]' in stages
+    assert 'if [[ "$CURRENT_EVIDENCE_STATUS" == "absent" ]]' in stages
+
+
 def test_candidate_wizard_retains_the_external_rollback_stop() -> None:
     stages = WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
 

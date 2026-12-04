@@ -349,6 +349,16 @@ class SecretVersionBinding(_ClosedModel):
     version: str = Field(pattern=r"^[1-9][0-9]*$")
 
 
+class QualifiedKnowledgeReleaseSource(_ClosedModel):
+    """Immutable origin of a digest-qualified knowledge release reused by a deployment."""
+
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    knowledge_contract_sha256: Digest
+    knowledge_evidence_sha256: Digest
+    qualified_at: AwareDatetime
+
+
 class KnowledgeReleaseOperationRecord(_ClosedModel):
     """Transaction binding for a resumable Finance knowledge release."""
 
@@ -362,6 +372,9 @@ class KnowledgeReleaseOperationRecord(_ClosedModel):
     application_source_revision: SourceRevision
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     knowledge_contract_sha256: Digest
+    knowledge_artifact_digest: Digest | None = None
+    release_mode: Literal["published", "reused"] | None = None
+    source_release: QualifiedKnowledgeReleaseSource | None = None
     runtime_secret: SecretVersionBinding
     release_secret: SecretVersionBinding
     created_at: AwareDatetime
@@ -374,6 +387,12 @@ class KnowledgeReleaseOperationRecord(_ClosedModel):
         expected = _deployment_stage(self.qualification_kind)
         if self.deployment_stage != expected:
             raise ValueError("knowledge release stage does not match qualification kind")
+        if self.release_mode is not None and self.knowledge_artifact_digest is None:
+            raise ValueError("knowledge release mode requires an artifact digest")
+        if self.release_mode == "reused" and self.source_release is None:
+            raise ValueError("reused knowledge release requires its qualified source")
+        if self.release_mode != "reused" and self.source_release is not None:
+            raise ValueError("only reused knowledge release may name a qualified source")
         return self
 
 

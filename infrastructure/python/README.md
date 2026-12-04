@@ -219,6 +219,12 @@ Deployment Intent revision. After knowledge release, only its generated
 untracked change fails before provider access. A source-changing remediation therefore requires a
 new successor transaction rather than rebinding an older Candidate.
 
+Attachment resolution accepts a newly published or explicitly reused knowledge result. Both modes
+must bind the same stable knowledge-artifact digest across the private contract, operation, and
+evidence. Reuse additionally requires a direct qualified publication source, its immutable contract
+and evidence digests, complete prior release-key cleanup, and current live readback marked passed;
+a reuse-of-reuse chain or digest mismatch fails before attachment input can be compiled.
+
 The first task derives the Cloud SQL instance, database, and migration/runtime/retention identities
 from exact foundation output and requires the active gcloud account frozen in the Deployment
 Intent. The repository-level operator wrapper asks the application package to render the reviewed

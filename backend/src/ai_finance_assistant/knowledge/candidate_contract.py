@@ -12,6 +12,15 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+from ai_finance_assistant.core.diagnostics import (
+    UnexpectedApplicationError,
+    record_unexpected,
+)
+from ai_finance_assistant.knowledge.release_identity import (
+    KnowledgeArtifactIdentityError,
+    compile_knowledge_artifact_digest,
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 BASE_CONTRACT = REPO_ROOT / "contracts/deployment/knowledge-release.v1.json"
 CLUSTER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$")
@@ -28,6 +37,7 @@ def compile_candidate_contract(
     endpoint: str,
     cluster_id: str,
     qdrant_version: str,
+    repo_root: Path = REPO_ROOT,
 ) -> dict[str, Any]:
     """Return the current qualified collection contract with a fresh M12 destination."""
 
@@ -63,16 +73,29 @@ def compile_candidate_contract(
         raise CandidateKnowledgeContractError("base knowledge-release contract is invalid")
     runtime["secret_id"] = "finance-staging-qdrant-runtime-api-key"
     release["secret_id"] = "finance-staging-qdrant-release-api-key"
+    try:
+        selected["knowledge_artifact_digest"] = compile_knowledge_artifact_digest(
+            selected, repo_root
+        )
+    except KnowledgeArtifactIdentityError as error:
+        raise CandidateKnowledgeContractError("knowledge artifact identity is invalid") from error
     return cast(dict[str, Any], selected)
 
 
 def _read(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (FileNotFoundError, json.JSONDecodeError) as error:
         raise CandidateKnowledgeContractError(
             "base knowledge-release contract is unavailable"
         ) from error
+    except Exception as error:
+        unexpected = record_unexpected(
+            error,
+            component="candidate-knowledge-contract",
+            operation="read-base-contract",
+        )
+        raise unexpected from error
     if not isinstance(value, dict):
         raise CandidateKnowledgeContractError("base knowledge-release contract is invalid")
     return cast(dict[str, Any], value)
@@ -108,6 +131,17 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except CandidateKnowledgeContractError as error:
         print(f"Finance knowledge contract refused: {error}", file=sys.stderr)
         return 2
+    except UnexpectedApplicationError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except Exception as error:
+        unexpected = record_unexpected(
+            error,
+            component="candidate-knowledge-contract",
+            operation="entrypoint",
+        )
+        print(str(unexpected), file=sys.stderr)
+        return 1
     print(json.dumps({"operation": "knowledge-contract", "status": "created"}))
     return 0
 

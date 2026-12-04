@@ -414,7 +414,7 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
             "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0"
         ),
         "deployment_operator_records_v1": (
-            "sha256:07f19b22965b7ddd3e0dca8ce7064ecc886ed10b5a511e666e25540bccad377d"
+            "sha256:a435997d2074b157823b0ba9856042a1684ede34c1ba086efae4d5d02183eb5f"
         ),
         "detachment_evidence_v1": (
             "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3"

@@ -14,3 +14,11 @@ run, `deployment/` contains revision-scoped, secret-free snapshot transfer, fixe
 activation/rollback, runtime read-only, and temporary release-key cleanup evidence. The presence of
 the workflow alone does not mean Qdrant Cloud has been populated; only a `qualified` live record
 supports that claim.
+
+M12 deployment transactions identify reusable knowledge independently from the application source
+revision. The stable `knowledge_artifact_digest` covers the ordered collection contract, current
+and rollback manifests, qrels, baseline evaluation result, and qualification policy. It deliberately
+excludes `evaluated_at`, so an unchanged validation rerun does not force another collection build
+or remote publication. Reuse is permitted only by private operator records that directly reference
+a fully qualified publication, retain its exact evidence digest and cleaned temporary-key posture,
+and pass fresh runtime-key-only collection and alias readback.

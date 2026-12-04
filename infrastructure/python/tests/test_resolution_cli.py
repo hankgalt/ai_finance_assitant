@@ -25,6 +25,7 @@ from finance_assistant_infrastructure.operator_records import (
     KnowledgeReleaseOperationRecord,
     OperatorRecordStore,
     PlatformIntegrationRecord,
+    QualifiedKnowledgeReleaseSource,
     RepositoryState,
     SecretVersionBinding,
     build_deployment_intent,
@@ -157,6 +158,7 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
         },
     )
     contract = {
+        "knowledge_artifact_digest": f"sha256:{'e' * 64}",
         "target": {"endpoint": "https://fresh.us-west1-0.gcp.cloud.qdrant.io"},
         "credentials": {
             "runtime": {"secret_id": "finance-staging-qdrant-runtime-api-key"},
@@ -172,6 +174,8 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
         application_source_revision=intent.application_source_revision,
         project_id=intent.project_id,
         knowledge_contract_sha256=f"sha256:{hashlib.sha256(contract_path.read_bytes()).hexdigest()}",
+        knowledge_artifact_digest=f"sha256:{'e' * 64}",
+        release_mode="published",
         runtime_secret=SecretVersionBinding(
             id="finance-staging-qdrant-runtime-api-key",
             version="3",
@@ -190,6 +194,8 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
         "status": "qualified",
         "revision": REVISION,
         "contract_sha256": hashlib.sha256(contract_path.read_bytes()).hexdigest(),
+        "knowledge_artifact_digest": f"sha256:{'e' * 64}",
+        "release_mode": "published",
         "target": {"endpoint": "https://fresh.us-west1-0.gcp.cloud.qdrant.io"},
         "runtime_permission": {"passed": True},
         "release_key": {"qdrant_revoked": True, "secret_version_destroyed": True},
@@ -245,6 +251,39 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
     )
     assert exit_code == 0
     assert json.loads(capsys.readouterr().out)["status"] == "unchanged"
+
+    source_release = QualifiedKnowledgeReleaseSource(
+        deployment_id="20261130T200000Z-111111111111-r1",
+        application_source_revision="4" * 40,
+        knowledge_contract_sha256=f"sha256:{'a' * 64}",
+        knowledge_evidence_sha256=f"sha256:{'b' * 64}",
+        qualified_at=datetime(2026, 11, 30, 20, 30, tzinfo=UTC),
+    )
+    reused_operation = operation.model_copy(
+        update={"release_mode": "reused", "source_release": source_release}
+    )
+    _write(
+        directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
+        reused_operation.model_dump(mode="json"),
+    )
+    reused_evidence = {
+        **evidence,
+        "release_mode": "reused",
+        "reuse_validation": {"passed": True},
+        "source_release": source_release.model_dump(mode="json"),
+    }
+    _write(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, reused_evidence)
+
+    reused_resolution = build_resolution(store=store, directory=directory)
+    assert reused_resolution.qdrant_secret_version == "3"
+
+    _write(
+        directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+        {**reused_evidence, "knowledge_artifact_digest": f"sha256:{'f' * 64}"},
+    )
+    with pytest.raises(ResolutionError, match="artifact digest"):
+        build_resolution(store=store, directory=directory)
+    _write(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, reused_evidence)
 
     _write(
         directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,

@@ -34,6 +34,7 @@ from ai_finance_assistant.knowledge.release import (
     KnowledgeRelease,
     KnowledgeReleaseContract,
     ProviderBoundaryContract,
+    QualifiedKnowledgeReleaseVerifier,
     ReleaseKeyRevocationProbe,
     SnapshotDescription,
     _deployed_provider_boundary,
@@ -367,6 +368,37 @@ def test_release_reuses_exact_remote_collections_without_snapshot_writes(tmp_pat
     assert {item["action"] for item in evidence["transfers"]} == {"validated_existing"}
     assert source_snapshots.created == []
     assert source_snapshots.deleted == []
+
+
+def test_qualified_release_reuse_requires_exact_live_collections_and_aliases(
+    tmp_path: Path,
+) -> None:
+    """Read back reusable knowledge without rebuilding or mutating Qdrant."""
+
+    contract, manifests = _contract(tmp_path)
+    runtime = FakeReleaseStore()
+    runtime.manifests.update(manifests)
+    for spec in contract.collections:
+        runtime.aliases[spec.alias] = spec.current_collection
+    verifier = QualifiedKnowledgeReleaseVerifier(
+        contract=contract,
+        repo_root=tmp_path,
+        runtime_store=runtime,
+        target_snapshots=FakeSourceSnapshots(),
+    )
+
+    result = verifier.verify()
+
+    assert result["passed"] is True
+    assert result["target_qdrant_version"] == "1.20.0"
+    assert len(result["collections"]) == 4
+    assert len(result["aliases"]) == 2
+    assert all(item["passed"] for item in result["collections"])
+    assert all(item["passed"] for item in result["aliases"])
+
+    runtime.aliases[contract.collections[0].alias] = contract.collections[0].rollback_collection
+    with pytest.raises(ValueError, match="active alias differs"):
+        verifier.verify()
 
 
 def test_release_accepts_only_the_approved_milestone_artifact_path_relocation(

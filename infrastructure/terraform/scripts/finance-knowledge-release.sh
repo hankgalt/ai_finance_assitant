@@ -220,6 +220,9 @@ RELEASE_SECRET_ID="finance-staging-qdrant-release-api-key"
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/aifa-finance-knowledge-release.XXXXXX")
 RUNTIME_VERSION=""
 RELEASE_VERSION=""
+KNOWLEDGE_DIGEST=""
+REUSE_REFERENCE="$TEMP_DIR/reuse-reference.json"
+REUSE_SELECTED="false"
 RESULT_STATUS="unchanged"
 
 knowledge_cleanup() {
@@ -379,24 +382,58 @@ if [[ -f "$CONTRACT" ]]; then
   validate_contract
   say "Reused the exact transaction knowledge contract."
 else
-  open_url "$QDRANT_CONSOLE_URL"
-  step "For Candidate qualification, create a fresh Qdrant Cloud cluster."
-  step "For Release qualification, select the reviewed staging destination."
-  step "Open Cluster Details and copy only the credential-free endpoint, cluster ID, and server version."
-  ask QDRANT_ENDPOINT "Paste the credential-free HTTPS cluster endpoint:"
-  ask QDRANT_CLUSTER_ID "Paste the Qdrant cluster ID:"
-  ask QDRANT_VERSION "Paste the server version:"
-  (
+  if (
     cd "$REPO_ROOT/backend"
-    uv run python -m ai_finance_assistant.knowledge.candidate_contract \
-      --endpoint "$QDRANT_ENDPOINT" --cluster-id "$QDRANT_CLUSTER_ID" \
-      --qdrant-version "$QDRANT_VERSION" --output "$CONTRACT"
-  )
-  validate_contract
-  RESULT_STATUS="created"
-  say "Created the private, credential-free destination contract."
+    uv run python -m ai_finance_assistant.knowledge.release_reuse discover \
+      --repo-root "$REPO_ROOT" --records-root "$REPO_ROOT/.operator-records" \
+      --deployment-id "$DEPLOYMENT_ID" --project-id "$PROJECT_ID" \
+      --base-contract "$REPO_ROOT/contracts/deployment/knowledge-release.v1.json" \
+      --output "$REUSE_REFERENCE"
+  ); then
+    say "Found a fully qualified release with the current knowledge-artifact digest."
+    say "Knowledge digest: $(jq -er '.knowledge_artifact_digest' "$REUSE_REFERENCE")"
+    say "Qualified source deployment: $(jq -er '.source_deployment_id' "$REUSE_REFERENCE")"
+    say "Qdrant target: $(jq -er '.target_endpoint' "$REUSE_REFERENCE")"
+    say "Runtime Secret Manager version: $(jq -er '.runtime_secret_version' "$REUSE_REFERENCE")"
+    if confirm "Reuse this digest-qualified knowledge release for the current deployment?"; then
+      REUSE_SELECTED="true"
+      RUNTIME_VERSION=$(jq -er '.runtime_secret_version' "$REUSE_REFERENCE")
+      RELEASE_VERSION=$(jq -er '.release_secret_version' "$REUSE_REFERENCE")
+      KNOWLEDGE_DIGEST=$(jq -er '.knowledge_artifact_digest' "$REUSE_REFERENCE")
+    fi
+  else
+    discovery_status=$?
+    if [[ "$discovery_status" -ne 3 ]]; then
+      warn "qualified knowledge-release discovery failed"
+      exit "$discovery_status"
+    fi
+    say "No reusable qualified release has the current knowledge-artifact digest."
+  fi
+  if [[ "$REUSE_SELECTED" != "true" ]]; then
+    open_url "$QDRANT_CONSOLE_URL"
+    step "For Candidate qualification, create a fresh Qdrant Cloud cluster."
+    step "For Release qualification, select the reviewed staging destination."
+    step "Open Cluster Details and copy only the credential-free endpoint, cluster ID, and server version."
+    ask QDRANT_ENDPOINT "Paste the credential-free HTTPS cluster endpoint:"
+    ask QDRANT_CLUSTER_ID "Paste the Qdrant cluster ID:"
+    ask QDRANT_VERSION "Paste the server version:"
+    (
+      cd "$REPO_ROOT/backend"
+      uv run python -m ai_finance_assistant.knowledge.candidate_contract \
+        --endpoint "$QDRANT_ENDPOINT" --cluster-id "$QDRANT_CLUSTER_ID" \
+        --qdrant-version "$QDRANT_VERSION" --output "$CONTRACT"
+    )
+    validate_contract
+    RESULT_STATUS="created"
+    say "Created the private, credential-free destination contract."
+  fi
 fi
-CONTRACT_SHA256=$(sha256_file "$CONTRACT")
+if [[ -f "$CONTRACT" ]]; then
+  CONTRACT_SHA256=$(sha256_file "$CONTRACT")
+  KNOWLEDGE_DIGEST=$(jq -er '.knowledge_artifact_digest' "$CONTRACT")
+else
+  CONTRACT_SHA256=""
+fi
 
 stage "Select the Qdrant Secret Manager versions"
 say "Runtime Qdrant API key name: $RUNTIME_SECRET_ID"
@@ -405,7 +442,8 @@ say "The same static names identify their matching GCP Secret Manager resources.
 if [[ -f "$OPERATION_RECORD" ]]; then
   jq -e --arg deployment_id "$DEPLOYMENT_ID" --arg revision "$SOURCE_REVISION" \
     --arg qualification "$QUALIFICATION_KIND" --arg stage "$DEPLOYMENT_STAGE" \
-    --arg project_id "$PROJECT_ID" --arg contract_sha256 "sha256:$CONTRACT_SHA256" '
+    --arg project_id "$PROJECT_ID" --arg contract_sha256 "sha256:$CONTRACT_SHA256" \
+    --arg knowledge_digest "$KNOWLEDGE_DIGEST" '
     .contract_version == 1 and
     .document_kind == "finance-knowledge-release-operation" and
     .deployment_id == $deployment_id and
@@ -413,6 +451,8 @@ if [[ -f "$OPERATION_RECORD" ]]; then
     .application_source_revision == $revision and
     .project_id == $project_id and
     .knowledge_contract_sha256 == $contract_sha256 and
+    .knowledge_artifact_digest == $knowledge_digest and
+    (.release_mode == "published" or .release_mode == "reused") and
     .runtime_secret.id == "finance-staging-qdrant-runtime-api-key" and
     (.runtime_secret.version | test("^[1-9][0-9]*$")) and
     .release_secret.id == "finance-staging-qdrant-release-api-key" and
@@ -425,6 +465,8 @@ if [[ -f "$OPERATION_RECORD" ]]; then
   RUNTIME_VERSION=$(jq -er '.runtime_secret.version' "$OPERATION_RECORD")
   RELEASE_VERSION=$(jq -er '.release_secret.version' "$OPERATION_RECORD")
   say "Reused transaction-bound numeric Secret Manager versions."
+elif [[ "$REUSE_SELECTED" == "true" ]]; then
+  say "Selected the previously qualified runtime and destroyed release-key versions."
 else
   gcloud secrets describe "$RUNTIME_SECRET_ID" --project="$PROJECT_ID" >/dev/null
   gcloud secrets describe "$RELEASE_SECRET_ID" --project="$PROJECT_ID" >/dev/null
@@ -446,7 +488,30 @@ RUNTIME_STATE=$(gcloud secrets versions describe "$RUNTIME_VERSION" \
 CURRENT_EVIDENCE_STATUS=$(evidence_status)
 RELEASE_STATE=$(gcloud secrets versions describe "$RELEASE_VERSION" \
   --secret="$RELEASE_SECRET_ID" --project="$PROJECT_ID" --format='value(state)')
-if [[ "$CURRENT_EVIDENCE_STATUS" == "absent" ||
+if [[ "$REUSE_SELECTED" == "true" ]]; then
+  [[ "$RELEASE_STATE" == "DESTROYED" ]] || {
+    warn "reused release-key version $RELEASE_VERSION is not destroyed"
+    exit 1
+  }
+  confirm "Access runtime key version $RUNTIME_VERSION in-memory and read-verify the qualified knowledge release?" || exit 1
+  (
+    cd "$REPO_ROOT/backend"
+    uv run python -m ai_finance_assistant.knowledge.release_reuse bind \
+      --repo-root "$REPO_ROOT" --records-root "$REPO_ROOT/.operator-records" \
+      --reference "$REUSE_REFERENCE" --intent "$INTENT" \
+      --runtime-profile "$RUNTIME_PROFILE" \
+      --runtime-api-key-file <(gcloud secrets versions access "$RUNTIME_VERSION" \
+        --secret="$RUNTIME_SECRET_ID" --project="$PROJECT_ID") \
+      --contract-output "$CONTRACT" --evidence-output "$EVIDENCE" \
+      --operation-output "$OPERATION_RECORD"
+  )
+  validate_contract
+  CONTRACT_SHA256=$(sha256_file "$CONTRACT")
+  KNOWLEDGE_DIGEST=$(jq -er '.knowledge_artifact_digest' "$CONTRACT")
+  CURRENT_EVIDENCE_STATUS=$(evidence_status)
+  RESULT_STATUS="reused"
+  say "Bound the live-verified qualified knowledge release without rebuilding collections."
+elif [[ "$CURRENT_EVIDENCE_STATUS" == "absent" ||
       "$CURRENT_EVIDENCE_STATUS" == "qualified_release_key_revocation_pending" ]]; then
   [[ "$RELEASE_STATE" == "ENABLED" ]] || {
     warn "release secret version $RELEASE_VERSION must still be enabled"
@@ -459,6 +524,7 @@ if [[ ! -f "$OPERATION_RECORD" ]]; then
     --arg qualification "$QUALIFICATION_KIND" --arg stage "$DEPLOYMENT_STAGE" \
     --arg revision "$SOURCE_REVISION" --arg project_id "$PROJECT_ID" \
     --arg contract_sha256 "sha256:$CONTRACT_SHA256" \
+    --arg knowledge_digest "$KNOWLEDGE_DIGEST" \
     --arg runtime_id "$RUNTIME_SECRET_ID" --arg runtime_version "$RUNTIME_VERSION" \
     --arg release_id "$RELEASE_SECRET_ID" --arg release_version "$RELEASE_VERSION" \
     --arg created_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
@@ -470,6 +536,8 @@ if [[ ! -f "$OPERATION_RECORD" ]]; then
       application_source_revision: $revision,
       project_id: $project_id,
       knowledge_contract_sha256: $contract_sha256,
+      knowledge_artifact_digest: $knowledge_digest,
+      release_mode: "published",
       runtime_secret: {id: $runtime_id, version: $runtime_version},
       release_secret: {id: $release_id, version: $release_version},
       created_at: $created_at,
@@ -488,7 +556,9 @@ if [[ "$CURRENT_EVIDENCE_STATUS" == "absent" ]]; then
   make -C "$REPO_ROOT" knowledge-validate QDRANT_URL="$LOCAL_QDRANT_URL"
   say "Finance and Tax current collections and aliases passed local validation."
 else
-  RESULT_STATUS="resumed"
+  if [[ "$REUSE_SELECTED" != "true" ]]; then
+    RESULT_STATUS="resumed"
+  fi
   say "Knowledge evidence already exists at status $CURRENT_EVIDENCE_STATUS; skipped rebuilding source collections."
 fi
 
@@ -511,7 +581,9 @@ case "$CURRENT_EVIDENCE_STATUS" in
     ;;
   qualified_release_key_revocation_pending|qualified_release_secret_cleanup_pending|qualified)
     if [[ "$CURRENT_EVIDENCE_STATUS" == "qualified" ]]; then
-      RESULT_STATUS="unchanged"
+      if [[ "$REUSE_SELECTED" != "true" ]]; then
+        RESULT_STATUS="unchanged"
+      fi
     else
       RESULT_STATUS="resumed"
     fi
@@ -558,7 +630,7 @@ fi
   warn "knowledge release did not reach qualified status"
   exit 1
 }
-say "The release key is revoked in Qdrant and its Secret Manager version is destroyed."
+say "The release key is verified revoked in Qdrant and its Secret Manager version is destroyed."
 
 stage "Verify the resumable knowledge result"
 RUNTIME_STATE=$(gcloud secrets versions describe "$RUNTIME_VERSION" \
@@ -569,10 +641,15 @@ RELEASE_STATE=$(gcloud secrets versions describe "$RELEASE_VERSION" \
   warn "final Secret Manager version posture is invalid"
   exit 1
 }
-jq -e --arg revision "$SOURCE_REVISION" --arg contract_sha256 "$CONTRACT_SHA256" '
+jq -e --arg revision "$SOURCE_REVISION" --arg contract_sha256 "$CONTRACT_SHA256" \
+  --arg knowledge_digest "$KNOWLEDGE_DIGEST" '
   .status == "qualified" and
   .revision == $revision and
   .contract_sha256 == $contract_sha256 and
+  .knowledge_artifact_digest == $knowledge_digest and
+  (.release_mode == "published" or
+    (.release_mode == "reused" and .reuse_validation.passed == true and
+      (.source_release.knowledge_evidence_sha256 | test("^sha256:[0-9a-f]{64}$")))) and
   .runtime_permission.passed == true and
   (.rollback_proofs | length) == 2 and
   all(.rollback_proofs[]; .passed == true) and

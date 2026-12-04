@@ -105,6 +105,19 @@ def _knowledge_binding(
     runtime_permission = evidence.get("runtime_permission")
     provider_boundary = evidence.get("provider_boundary")
     approved_boundary = evidence.get("approved_provider_boundary")
+    knowledge_artifact_digest = contract.get("knowledge_artifact_digest")
+    evidence_release_mode = evidence.get("release_mode")
+    evidence_source_release = evidence.get("source_release")
+    reuse_validation = evidence.get("reuse_validation")
+    legacy_release = operation.release_mode is None
+    reused_release = operation.release_mode == "reused"
+    reuse_source_matches = not reused_release or (
+        operation.source_release is not None
+        and isinstance(evidence_source_release, Mapping)
+        and evidence_source_release == operation.source_release.model_dump(mode="json")
+        and isinstance(reuse_validation, Mapping)
+        and reuse_validation.get("passed") is True
+    )
     checks = {
         "operation deployment": operation.deployment_id == intent.deployment_id,
         "operation qualification": operation.qualification_kind == intent.qualification_kind
@@ -113,6 +126,19 @@ def _knowledge_binding(
         == intent.application_source_revision,
         "operation project": operation.project_id == intent.project_id,
         "operation contract": operation.knowledge_contract_sha256 == f"sha256:{contract_digest}",
+        "artifact digest": (
+            legacy_release
+            and operation.knowledge_artifact_digest is None
+            and knowledge_artifact_digest is None
+            and evidence.get("knowledge_artifact_digest") is None
+        )
+        or (
+            isinstance(knowledge_artifact_digest, str)
+            and operation.knowledge_artifact_digest == knowledge_artifact_digest
+            and evidence.get("knowledge_artifact_digest") == knowledge_artifact_digest
+        ),
+        "release mode": legacy_release or evidence_release_mode == operation.release_mode,
+        "reuse source": reuse_source_matches,
         "operation runtime secret": operation.runtime_secret.id == RUNTIME_SECRET_ID,
         "operation release secret": operation.release_secret.id == RELEASE_SECRET_ID,
         "status": evidence.get("status") == "qualified",

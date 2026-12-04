@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.30 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-03
+Version 1.31 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-03
 
 ## 1. Architecture principles
 
@@ -728,20 +728,34 @@ qualification kind. It never persists Qdrant or provider credential payloads.
 
 Knowledge release has one resumable staged/end-to-end operator interface:
 `make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate, Release, or dirty-test
-posture,
-deployment stage, source revision, project, runtime profile, and completed foundation from the
-immutable transaction. The operator creates the read-only runtime key and short-lived manage/write
+posture, deployment stage, source revision, project, runtime profile, and completed foundation from
+the immutable transaction. Application revision is release provenance, not knowledge identity. A
+stable knowledge-artifact digest covers the ordered collection contract, current and rollback
+manifests, qrels, baseline evaluation result, and qualification policy while excluding the
+evaluation rerun timestamp. Before building, the wizard searches only the same Finance project for
+a directly published release with that digest and complete rollback, runtime-write-denial,
+release-key-revocation, and Secret Manager destruction evidence. It never chains reuse records.
+
+When the operator approves reuse, Finance requires the exact recorded runtime Secret Manager
+version to remain enabled and the prior release-key version to remain destroyed. Runtime-key-only
+readback then verifies the target Qdrant version, both current and rollback collection manifests,
+point counts and compatibility, and every active alias. The current transaction records the live
+readback and the source contract/evidence digests; it does not rebuild collections, access a
+release-key payload, or claim that the prior transfer and rollback operations ran again. A missing,
+declined, stale, drifted, partially cleaned, or differently digested release falls back to the full
+publication flow.
+
+For full publication, the operator creates the read-only runtime key and short-lived manage/write
 release key in Qdrant, then pastes each payload directly into its separate GCP Secret Manager
 resource; the wizard displays and requires approval for the static names
 `finance-staging-qdrant-runtime-api-key` and `finance-staging-qdrant-release-api-key` rather than
 asking the operator to provide names. Finance never asks for either payload in the terminal. The
-transaction binds only exact positive numeric versions and those non-secret identifiers.
-Qualification accesses those versions only through process substitution, runs the existing local
-Finance/Tax build and validation interfaces, transfers and evaluates the collections, proves alias
-rollback/restoration and runtime write denial, then requires Qdrant release-key revocation and
-Secret Manager version destruction. A rerun resumes from the bound versions and evidence status or
-returns `unchanged` after exact live readback. Database migration remains a separate, subsequently
-approved operator action. The Candidate wizard delegates to this same interface.
+transaction binds only exact positive numeric versions and non-secret identifiers, runs the local
+Finance/Tax build and validation interfaces, transfers and evaluates collections, proves alias
+rollback/restoration and runtime write denial, and immediately requires Qdrant release-key
+revocation plus Secret Manager version destruction. Final application qualification verifies that
+cleanup evidence; it does not defer or perform the cleanup. Database migration remains a separate,
+subsequently approved operator action. The Candidate wizard delegates to this same interface.
 
 Handoff construction has one operator interface for staged and end-to-end operation:
 `make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact

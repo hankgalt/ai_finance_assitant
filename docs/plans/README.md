@@ -24,8 +24,11 @@ Status snapshot: 2026-12-03
   also exposed an independent App Platform parser defect when its unrelated Qdrant variable used a
   Secret Manager reference. The current Finance correction requires internal-only ingress and the
   service-level audience annotation in Terraform plan policy and provider readback; App Platform is
-  correcting its environment parser separately. No active route, owner bootstrap, or Candidate
-  evidence exists yet.
+  correcting its environment parser separately. Finance knowledge preparation now also uses a
+  stable collection-artifact digest: a fresh transaction may read-verify and bind the prior fully
+  qualified publication instead of rebuilding unchanged collections, while every actual
+  publication still revokes and destroys its temporary release-key version immediately. No active
+  route, owner bootstrap, or Candidate evidence exists yet.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at

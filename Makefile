@@ -316,7 +316,7 @@ app-platform-layer-deploy:
 ## Compatibility alias for the former singular image-publication task name.
 app-platform-image-publish: app-platform-images-publish
 
-## Release and qualify transaction-bound Finance/Tax knowledge without terminal secret entry.
+## Reuse or publish transaction-bound Finance/Tax knowledge without terminal secret entry.
 finance-knowledge-release:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

@@ -299,6 +299,26 @@
           "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
         },
         "knowledge_contract_sha256": { "$ref": "#/$defs/digest" },
+        "knowledge_artifact_digest": { "$ref": "#/$defs/digest" },
+        "release_mode": { "enum": ["published", "reused"] },
+        "source_release": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deployment_id",
+            "application_source_revision",
+            "knowledge_contract_sha256",
+            "knowledge_evidence_sha256",
+            "qualified_at"
+          ],
+          "properties": {
+            "deployment_id": { "$ref": "#/$defs/deployment_id" },
+            "application_source_revision": { "$ref": "#/$defs/source_revision" },
+            "knowledge_contract_sha256": { "$ref": "#/$defs/digest" },
+            "knowledge_evidence_sha256": { "$ref": "#/$defs/digest" },
+            "qualified_at": { "type": "string", "format": "date-time" }
+          }
+        },
         "runtime_secret": { "$ref": "#/$defs/secret_version_binding" },
         "release_secret": { "$ref": "#/$defs/secret_version_binding" },
         "created_at": { "type": "string", "format": "date-time" },

@@ -733,17 +733,23 @@ The current continuation extends that checkpoint without claiming a live Candida
   Intent, accepts candidate/unqualified Platform posture only for Candidate work, requires
   accepted/qualified posture for Release work, and binds the exact observed posture into the
   projection and Platform-integration record;
-- the knowledge stage generates a transaction-private fresh-destination contract from the existing
-  qualified collection artifacts; `make finance-knowledge-release DEPLOYMENT_ID=<id>` derives the
-  immutable Candidate/Release posture and makes the staged and end-to-end paths use one resumable
-  flow. The operator creates each key in Qdrant and enters its payload directly into the separate
-  GCP Secret Manager resource. The wizard displays and requires approval for the static names
+- the knowledge stage derives a stable digest from the qualified collection contract, manifests,
+  qrels, baseline evaluation result, and qualification policy independently from application
+  revision and evaluation rerun time. `make finance-knowledge-release DEPLOYMENT_ID=<id>` first
+  offers a same-project directly published qualified match, then uses the exact enabled runtime-key
+  version to read-verify target version, current and rollback collections, and active aliases. An
+  approved match creates an explicit current-transaction binding to the source evidence digest and
+  skips collection generation, transfer, mutation, and release-key access. Missing, declined,
+  drifted, partially cleaned, or differently digested matches use the existing full resumable flow.
+  For that full flow, the operator creates each key in Qdrant and enters its payload directly into
+  the separate GCP Secret Manager resource. The wizard displays and requires approval for the names
   `finance-staging-qdrant-runtime-api-key` and `finance-staging-qdrant-release-api-key`; the
   operator does not supply a name. Finance binds only positive numeric versions and those
   non-secret identifiers and accesses payloads through process substitution during qualification.
   The task runs the existing local Finance/Tax build and validation targets, proves runtime
   read-only access and alias rollback/restoration, and requires Qdrant revocation plus destruction
-  of the temporary release version before migration and attachment resolution;
+  of the temporary release version before migration and attachment resolution. Application release
+  qualification verifies that cleanup and never defers it;
 - `make app-platform-database-privileges DEPLOYMENT_ID=<id>` is the explicit, separately approved
   bridge between knowledge and migration. It derives the exact Cloud SQL/database/service roles
   from foundation output; the repository-level wrapper invokes the application-owned SQL renderer
@@ -1194,6 +1200,39 @@ Verification evidence for this correction:
 | `make app-platform-attachments-check` | passed; both Terraform roots validated, 32 infrastructure tests passed, the seven-resource attachment plan retained all assertions, and 66 scoped backend tests passed |
 | `make app-platform-infrastructure-check` | passed; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
 | `make verify` | passed; backend formatting/lint/typing and 568 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+Knowledge-release identity reuse correction on 2026-12-03:
+
+- Finance now separates knowledge identity from application-deployment identity. The stable
+  `knowledge_artifact_digest` covers the ordered collection contract, current and rollback
+  manifests, qrels, normalized baseline evaluations, and qualification policy. Volatile
+  evaluation timestamps and the application source revision do not change that digest;
+- `finance-knowledge-release` discovers only a directly published, fully qualified release from
+  the same Finance project with the exact digest. It does not follow reuse chains. Before binding
+  that release to a new deployment, it requires the original temporary release-key version to be
+  destroyed, the runtime-key version to remain enabled, and a fresh runtime-key-only readback of
+  the target version, aliases, manifests, counts, and compatibility;
+- an approved reuse writes a new immutable deployment-local contract, evidence record, and
+  operation record that identify the original publication and its contract/evidence digests. It
+  neither rebuilds local collections nor requests a release key, transfers data, mutates Qdrant,
+  or repeats the release-key revocation ceremony;
+- absence, operator denial, stale secrets, live drift, incomplete qualification, a different
+  digest, or an invalid source record falls back to the existing full publication flow. A full
+  publication still proves runtime-key write denial and rollback, revokes the temporary Qdrant
+  release key, and destroys that exact Secret Manager version before database migration or
+  attachment resolution; and
+- private-record I/O uses the application diagnostic boundary. Normal output redacts unexpected
+  provider details; `FA_DEBUG=1` emits the raw exception and traceback for development without
+  adding secret payloads to immutable records.
+
+Verification evidence for this correction:
+
+| Gate | Result |
+| --- | --- |
+| focused identity/reuse/release/workflow/handoff regressions | passed; 67 backend tests covered stable identity, direct-source discovery, live runtime readback, private current-deployment bindings, fresh-publication fallback, cleanup invariants, and rejection of reuse chains; 2 infrastructure resolution tests covered downstream binding validation |
+| read-only discovery against local operator records | selected the existing direct published `20261204T012656Z-9eb1f47bfa20-r15` origin for the current digest without contacting Qdrant, changing a secret, or writing inside the repository |
+| `make app-platform-infrastructure-check` | passed before the final reporting-only shell adjustment; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
+| `make verify` | passed after the final adjustment; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 Artifact Registry Docker-authentication ownership correction on 2026-12-03:
 
