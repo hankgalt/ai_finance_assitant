@@ -266,16 +266,33 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
         directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
         reused_operation.model_dump(mode="json"),
     )
+    reused_source_release: dict[str, Any] = {
+        **source_release.model_dump(mode="json"),
+        "qualified_at": "2026-11-30T20:30:00+00:00",
+    }
     reused_evidence = {
         **evidence,
         "release_mode": "reused",
         "reuse_validation": {"passed": True},
-        "source_release": source_release.model_dump(mode="json"),
+        "source_release": reused_source_release,
     }
     _write(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, reused_evidence)
 
     reused_resolution = build_resolution(store=store, directory=directory)
     assert reused_resolution.qdrant_secret_version == "3"
+
+    _write(
+        directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+        {
+            **reused_evidence,
+            "source_release": {
+                **reused_source_release,
+                "qualified_at": "2026-11-30T20:30:01+00:00",
+            },
+        },
+    )
+    with pytest.raises(ResolutionError, match="reuse source"):
+        build_resolution(store=store, directory=directory)
 
     _write(
         directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,

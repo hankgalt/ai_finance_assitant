@@ -1234,6 +1234,25 @@ Verification evidence for this correction:
 | `make app-platform-infrastructure-check` | passed before the final reporting-only shell adjustment; 189 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
 | `make verify` | passed after the final adjustment; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 189 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
+Reuse-source timestamp canonicalization correction on 2026-12-03:
+
+- the first deployment-local reuse binding encoded the qualified source timestamp as an equivalent
+  `+00:00` UTC value. Attachment resolution parsed the operation record into a typed model, which
+  rendered the same instant as `Z`, then incorrectly compared that normalized document to the raw
+  evidence mapping and rejected `reuse source`;
+- attachment resolution now validates both copies through the same closed
+  `QualifiedKnowledgeReleaseSource` model and compares their typed values. Equivalent UTC
+  spellings pass, while a genuinely different instant or any other source field still fails; and
+- the existing transaction records remain immutable. A read-only replay of deployment
+  `20261204T035750Z-7be2c904878a-r16` resolved successfully without provider access or record
+  mutation.
+
+| Gate | Result |
+| --- | --- |
+| exact regression | failed before the correction with `knowledge-release evidence disagrees: reuse source`; passed afterward for equivalent `Z` and `+00:00` timestamps and retained rejection of a one-second source mismatch |
+| read-only real-record replay | passed for the existing r16 transaction without invoking gcloud or writing an attachment-resolution record |
+| infrastructure package quality gate | passed; formatting, lint, strict type checking, and all 189 infrastructure-package tests passed |
+
 Artifact Registry Docker-authentication ownership correction on 2026-12-03:
 
 - `app-platform-images-publish`, its singular `app-platform-image-publish` compatibility alias, and

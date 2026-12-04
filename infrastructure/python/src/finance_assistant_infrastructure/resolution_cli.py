@@ -43,6 +43,7 @@ from finance_assistant_infrastructure.operator_records import (
     OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
+    QualifiedKnowledgeReleaseSource,
     read_attachment_resolution,
     read_private_json,
 )
@@ -111,10 +112,17 @@ def _knowledge_binding(
     reuse_validation = evidence.get("reuse_validation")
     legacy_release = operation.release_mode is None
     reused_release = operation.release_mode == "reused"
+    parsed_evidence_source = None
+    if isinstance(evidence_source_release, Mapping):
+        try:
+            parsed_evidence_source = QualifiedKnowledgeReleaseSource.model_validate(
+                evidence_source_release
+            )
+        except ValueError:
+            parsed_evidence_source = None
     reuse_source_matches = not reused_release or (
         operation.source_release is not None
-        and isinstance(evidence_source_release, Mapping)
-        and evidence_source_release == operation.source_release.model_dump(mode="json")
+        and parsed_evidence_source == operation.source_release
         and isinstance(reuse_validation, Mapping)
         and reuse_validation.get("passed") is True
     )
