@@ -727,11 +727,15 @@ The current continuation extends that checkpoint without claiming a live Candida
   transactions plan directly against the exact existing `bootstrap` prefix, while a bucket-only or
   foreign/malformed state posture is rejected;
 - delivery, foundation, and attachments plan against their remote state and accept only creates,
-  no-ops, and resource-specific safe in-place updates. The only delete exception is one complete
+  no-ops, and resource-specific safe in-place updates. The only delete exception is the exact
   eight-resource retirement of r24's superseded durable owner-bootstrap infrastructure: it cannot
-  accompany creates, planning and exact-plan apply require separate approvals, and apply verifies
-  state absence. A partial, unrelated, or repeated retirement, every replacement, unsafe update,
-  and resource-family drift fail policy review. Terraform failures include bounded redacted
+  accompany creates, and planning and exact-plan apply require separate approvals. Apply first
+  proves that the legacy database role owns no object or cross-database dependency, removes its
+  obsolete grants/settings through temporary cleanup-verified Data API access, then verifies state
+  absence after Terraform. Because provider apply is not atomic, an exact identity-validated
+  surviving subset is accepted only for recovery after a partial apply. An unrelated or repeated
+  retirement, every replacement, unsafe update, and resource-family drift fail policy review.
+  Terraform failures include bounded redacted
   provider detail, and opt-in global `FA_DEBUG=1` adds redacted command/root/timing context without
   process environments or Terraform stdout; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
@@ -1503,6 +1507,29 @@ Standalone initial-owner correction on 2026-12-04:
   infrastructure formatting/lint/typing plus 208 tests. Vite retained its non-failing third-party
   `use no memo` warning. No GCP mutation, browser ceremony, Principal creation, or operator-record
   write occurred during implementation verification.
+
+Legacy owner-bootstrap retirement recovery correction on 2026-12-04:
+
+- r26's separately approved complete retirement plan partially applied six deletes, then Cloud SQL
+  correctly refused to delete `finance-owner-bootstrap` because the former privilege workflow had
+  left direct database/schema/table dependencies on that PostgreSQL role. Terraform consequently
+  invalidated the saved plan after its state serial advanced; retrying that exact plan was neither
+  valid nor attempted again;
+- live read-only Terraform and Cloud SQL inventory bounded the residual state to the exact
+  `finance-owner-bootstrap` service account and Cloud SQL IAM user. A fresh read-only recovery plan
+  contains only those two deletes, the three already reviewed operator-job updates, and 30 no-ops;
+- successor apply now temporarily gives the authenticated operator the cloud administrator,
+  migration-owner, and legacy database-role memberships, refuses object ownership or dependencies
+  in another database, removes the obsolete grants and per-database role settings, verifies zero
+  remaining dependency/settings rows, and removes the temporary IAM database user plus Data API
+  access before Terraform runs;
+- the composite layer task forwards both the distinct plan-retirement approval and pre-apply
+  database cleanup. Plan policy accepts only the complete exact initial set or an exact
+  identity-validated surviving subset after a non-atomic provider apply; unrelated deletes,
+  creates, replacements, unsafe updates, and identity drift remain refused; and
+- the read-only live recovery plan passed policy as
+  `{create: 0, delete: 2, no-op: 30, update: 3}`. No recovery SQL or Terraform apply occurred while
+  implementing or validating this correction.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

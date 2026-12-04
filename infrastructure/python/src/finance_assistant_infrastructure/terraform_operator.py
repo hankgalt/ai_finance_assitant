@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     CommandRunner as GcloudRunner,
 )
@@ -31,7 +32,15 @@ from finance_assistant_infrastructure.gcp_project import (
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.layer_inputs import build_layer_variables
-from finance_assistant_infrastructure.operator_diagnostics import debug_enabled
+from finance_assistant_infrastructure.legacy_owner_bootstrap_retirement import (
+    LegacyOwnerBootstrapRetirementError,
+    prepare_legacy_owner_bootstrap_database_retirement,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
 from finance_assistant_infrastructure.operator_records import (
     BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
     BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH,
@@ -549,12 +558,6 @@ def review_layer_plan(
         ):
             raise TerraformOperatorError("Terraform plan contains a non-Finance resource project")
         type_counts[resource_type] += 1
-    if retirement_addresses and retirement_addresses != set(
-        LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES
-    ):
-        raise TerraformOperatorError(
-            "Terraform plan contains an incomplete legacy owner-bootstrap retirement"
-        )
     if retirement_addresses and action_counts["create"]:
         raise TerraformOperatorError(
             "Terraform plan mixes legacy owner-bootstrap retirement with resource creation"
@@ -1094,7 +1097,14 @@ def create_layer_plan(
             expected_project_id=intent.project_id,
         )
         if resource_counts["delete"]:
-            resources = tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES))
+            resources = tuple(
+                sorted(
+                    cast(str, change.get("address"))
+                    for change in cast(list[Mapping[str, Any]], plan_document["resource_changes"])
+                    if isinstance(change.get("change"), Mapping)
+                    and change["change"].get("actions") == ["delete"]
+                )
+            )
             if approve_legacy_retirement is None or not approve_legacy_retirement(resources):
                 raise TerraformOperatorError("legacy owner-bootstrap retirement was not approved")
         _private_write(
@@ -1145,6 +1155,7 @@ def apply_layer_plan(
     layer: TerraformLayer,
     runner: CommandRunner,
     bootstrap_inspector: BootstrapStateInspector | None = None,
+    prepare_legacy_retirement: Callable[[ValidatedTerraformPlanRecord], None] | None = None,
 ) -> TerraformApplyRecord:
     """Apply or reuse only the previously validated exact saved plan."""
 
@@ -1166,6 +1177,12 @@ def apply_layer_plan(
     plan_path = deployment_directory / "terraform" / layer / "plan.tfplan"
     if plan_record.saved_plan_digest != file_digest(plan_path, "saved Terraform plan"):
         raise TerraformOperatorError("saved Terraform plan no longer matches its review")
+    if plan_record.resource_action_counts.get("delete"):
+        if prepare_legacy_retirement is None:
+            raise TerraformOperatorError(
+                "legacy owner-bootstrap database retirement was not prepared"
+            )
+        prepare_legacy_retirement(plan_record)
     environment = _terraform_environment(deployment_directory / "terraform" / layer)
     selection: TerraformBootstrapBackendSelection | None = None
     if layer == "bootstrap":
@@ -1350,10 +1367,10 @@ def _accept(prompt: str) -> bool:
     return answer.strip().lower() in {"y", "yes"}
 
 
-def _approve_legacy_owner_bootstrap_retirement(resources: tuple[str, ...]) -> bool:
+def approve_legacy_owner_bootstrap_retirement(resources: tuple[str, ...]) -> bool:
     """Display and separately approve the one exact legacy foundation retirement."""
 
-    if resources != tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES)):
+    if not resources or not set(resources).issubset(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES):
         raise TerraformOperatorError("legacy owner-bootstrap retirement set is invalid")
     print("LEGACY OWNER-BOOTSTRAP RETIREMENT", file=sys.stderr)
     print(
@@ -1462,6 +1479,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 layer=layer,
             )
         debug = debug_enabled(selected.debug, os.environ)
+        diagnostics = OperatorDiagnostics("terraform", debug=debug)
         status: dict[str, object]
         print("FINANCE TERRAFORM OPERATION", file=sys.stderr)
         print(f"Operation: {selected.operation.title()}", file=sys.stderr)
@@ -1504,7 +1522,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "Inspect the active gcloud identity, ADC, project, and Terraform state? [y/N] "
             ):
                 raise TerraformOperatorError("Terraform provider inspection was not approved")
-            gcloud = GcloudCommandRunner()
+            gcloud = GcloudCommandRunner(diagnostics=diagnostics)
             account = active_account_and_adc(gcloud)
             GcpProjectLifecycle(gcloud).check(project)
             print(f"Authenticated account: {account}", file=sys.stderr)
@@ -1544,7 +1562,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     layer=layer,
                     runner=runner,
                     bootstrap_inspector=bootstrap_inspector,
-                    approve_legacy_retirement=_approve_legacy_owner_bootstrap_retirement,
+                    approve_legacy_retirement=approve_legacy_owner_bootstrap_retirement,
                 )
                 status = {
                     "plan_digest": plan_record.saved_plan_digest,
@@ -1559,6 +1577,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     layer=layer,
                     runner=runner,
                     bootstrap_inspector=bootstrap_inspector,
+                    prepare_legacy_retirement=(
+                        lambda _record: prepare_legacy_owner_bootstrap_database_retirement(
+                            project_id=intent.project_id,
+                            project_number=intent.project_number,
+                            operator_account=account,
+                            runner=gcloud,
+                            diagnostics=diagnostics,
+                        )
+                    ),
                 )
                 status = {
                     "applied": apply_record.status == "succeeded",
@@ -1586,8 +1613,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
             selection = store.load_bootstrap_backend_selection(deployment_directory)
             status["bootstrap_backend_mode"] = selection.backend_mode
             status["bootstrap_state_prefix"] = selection.state_prefix
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance Terraform operation failed: {error}", file=sys.stderr)
+        return 3
     except (
+        LegacyOwnerBootstrapRetirementError,
         OperatorRecordError,
+        OperatorDiagnosticsError,
         ProjectConfigurationError,
         ProjectOperationError,
         TerraformOperatorError,

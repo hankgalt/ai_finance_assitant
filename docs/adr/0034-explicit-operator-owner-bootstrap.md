@@ -61,11 +61,17 @@ an unrelated unexpired challenge is never overwritten.
 The durable foundation no longer provisions `finance-owner-bootstrap`, a bootstrap Cloud SQL IAM
 user, `finance-staging-owner-bootstrap-challenge`, or `aifa-staging-bootstrap-owner`. The standalone
 operator neither reads nor executes those existing r24 resources. They are residual managed
-resources removed only by one exact successor-foundation retirement: all eight legacy state
-addresses must occur together as deletes, no resource creation may accompany them, planning names
-the complete set and requires separate approval, and applying the saved plan requires a second
-explicit approval plus state-absence readback. A partial, unrelated, repeated, or replacement
-action fails closed. New projects and later deployments never repeat that transition.
+resources removed only by one exact successor-foundation retirement. The initial plan names all
+eight legacy state addresses and requires separate approval; no resource creation may accompany
+them. Before exact-plan apply, Finance temporarily enables the Cloud SQL Data API and creates the
+active operator as an IAM database user with the cloud administrator, migration-owner, and legacy
+role memberships. It refuses any object ownership or dependency in another database, revokes the
+obsolete role's grants and database settings, proves no dependency remains, and removes the
+temporary identity and Data API access before Terraform deletes the Cloud SQL IAM user. Apply
+requires a second approval and state-absence readback. Because Terraform apply is not atomic, a
+successor recovery plan may contain the exact identity-validated surviving subset after a partial
+provider apply; unrelated deletion, creation, replacement, unsafe update, or identity drift still
+fails closed. New projects and later deployments never repeat that transition.
 
 Ordinary application requests remain resolution-only. Only the exact bootstrap route with an
 unexpired operator-armed challenge can create the first owner. Later Principal administration is

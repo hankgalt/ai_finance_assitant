@@ -10,14 +10,17 @@ from typing import Any, cast
 
 import pytest
 
+import finance_assistant_infrastructure.layer_deployment as layer_deployment_module
 from finance_assistant_infrastructure.layer_deployment import (
     LayerDeploymentError,
+    LayerProgress,
     deploy_layer,
     inspect_layer_progress,
 )
 from finance_assistant_infrastructure.operator_records import (
     OperatorRecordStore,
     RepositoryState,
+    ValidatedTerraformPlanRecord,
     build_deployment_intent,
     build_runtime_profile,
 )
@@ -294,6 +297,78 @@ def test_layer_deployment_refuses_changed_input_and_replans_unrecorded_partial_p
     assert progress.plan is False
     assert progress.apply is False
     assert progress.output is False
+
+
+def test_layer_deployment_forwards_both_legacy_retirement_hooks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise the composite seam that standalone plan/apply commands do not cover."""
+
+    store, directory = _transaction(tmp_path)
+    intent = store.load_intent(directory)
+    plan = ValidatedTerraformPlanRecord(
+        deployment_id=intent.deployment_id,
+        plan_kind="foundation",
+        intent_digest="sha256:" + "1" * 64,
+        input_record_digests={},
+        saved_plan_digest="sha256:" + "2" * 64,
+        rendered_plan_digest="sha256:" + "3" * 64,
+        terraform_version="1.17.1",
+        provider_versions={"registry.terraform.io/hashicorp/google": "8.9.0"},
+        resource_action_counts={"create": 0, "delete": 2, "no-op": 33, "update": 0},
+        validated_at=datetime(2026, 12, 4, 22, 0, tzinfo=UTC),
+    )
+    postures = iter(
+        (
+            LayerProgress(input=True, plan=False, apply=False, output=True),
+            LayerProgress(input=True, plan=True, apply=True, output=True),
+        )
+    )
+    monkeypatch.setattr(
+        layer_deployment_module,
+        "inspect_layer_progress",
+        lambda **_kwargs: next(postures),
+    )
+
+    approved: list[tuple[str, ...]] = []
+    prepared: list[str] = []
+
+    def approve_retirement(resources: tuple[str, ...]) -> bool:
+        approved.append(resources)
+        return True
+
+    def create_plan(**kwargs: object) -> ValidatedTerraformPlanRecord:
+        approval = cast(Any, kwargs["approve_legacy_retirement"])
+        resources = ("legacy.sql-user", "legacy.service-account")
+        assert approval(resources)
+        path = directory / "records/foundation-validated-plan.v1.json"
+        path.write_text(plan.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        return plan
+
+    def apply_plan(**kwargs: object) -> None:
+        preparation = cast(Any, kwargs["prepare_legacy_retirement"])
+        preparation(plan)
+
+    monkeypatch.setattr(layer_deployment_module, "create_layer_plan", create_plan)
+    monkeypatch.setattr(layer_deployment_module, "apply_layer_plan", apply_plan)
+
+    result = deploy_layer(
+        store=store,
+        deployment_directory=directory,
+        layer="foundation",
+        project_environment=_project_environment(),
+        approve_plan=lambda: True,
+        approve_apply=lambda _: True,
+        approve_legacy_retirement=approve_retirement,
+        prepare_legacy_retirement=lambda record: prepared.append(record.saved_plan_digest),
+        runner=FakeTerraformRunner(),
+    )
+
+    assert result.status == "resumed"
+    assert approved == [("legacy.sql-user", "legacy.service-account")]
+    assert prepared == [plan.saved_plan_digest]
 
 
 def test_delivery_requires_complete_exact_bootstrap_evidence(tmp_path: Path) -> None:

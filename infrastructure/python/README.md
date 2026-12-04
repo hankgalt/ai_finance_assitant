@@ -126,9 +126,12 @@ Finance registry; foundation consumes only digest-preserving image records. Ever
 checked against the exact resource family, and bound by digest before a separate apply operation may
 consume that saved plan without replanning. Plans may contain creates, no-ops, and narrowly
 allow-listed in-place updates appropriate to that layer. The sole delete exception is the
-project-scoped retirement of all eight superseded r24 owner-bootstrap resources in one foundation
-plan with no creates. Planning displays that exact set and asks separately; apply warns and asks
-again, then verifies none of those addresses remains in Terraform state. A partial or unrelated
+project-scoped retirement of the superseded r24 owner-bootstrap resources with no creates.
+Planning displays the exact current set and asks separately; the first plan contains all eight,
+while a recovery plan after a partial provider apply may contain only the exact surviving subset.
+Apply warns and asks again, temporarily proves and removes the legacy PostgreSQL role's grants and
+database settings without permitting it to own objects, cleans the temporary IAM database user and
+Data API access, and then verifies none of the legacy Terraform addresses remains. An unrelated
 delete, replacement, update of another identity/database/network/secret binding, unexpected
 resource type, or prohibited public/legacy material fails policy review. Once retired—or for a
 project that never had the legacy set—later deployments follow the ordinary path without an extra

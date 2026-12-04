@@ -329,8 +329,8 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
         )
 
 
-def test_foundation_policy_allows_only_the_complete_legacy_bootstrap_retirement() -> None:
-    """Permit one exact old-bootstrap retirement without weakening other successor plans."""
+def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery() -> None:
+    """Permit the complete retirement or its exact residual after a partial provider apply."""
 
     retirement = _legacy_owner_bootstrap_retirement_plan()
     assert review_layer_plan(
@@ -346,8 +346,16 @@ def test_foundation_policy_allows_only_the_complete_legacy_bootstrap_retirement(
 
     partial = _legacy_owner_bootstrap_retirement_plan()
     cast(list[object], partial["resource_changes"]).pop()
-    with pytest.raises(TerraformOperatorError, match="incomplete legacy"):
-        review_layer_plan(partial, "foundation", expected_project_id="finance-app-staging")
+    assert review_layer_plan(
+        partial,
+        "foundation",
+        expected_project_id="finance-app-staging",
+    ) == {
+        "create": 0,
+        "delete": 7,
+        "no-op": 33,
+        "update": 0,
+    }
 
     mixed_create = _legacy_owner_bootstrap_retirement_plan()
     cast(
@@ -424,15 +432,18 @@ def test_legacy_bootstrap_retirement_requires_separate_plan_approval_and_state_r
         runner=runner,
         approve_legacy_retirement=approve,
     )
+    prepared: list[str] = []
     applied = apply_layer_plan(
         store=store,
         deployment_directory=directory,
         layer="foundation",
         runner=runner,
+        prepare_legacy_retirement=lambda record: prepared.append(record.saved_plan_digest),
     )
 
     assert approved == [tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES))]
     assert plan.resource_action_counts["delete"] == 8
+    assert prepared == [plan.saved_plan_digest]
     assert applied.status == "succeeded"
     assert ("terraform", "state", "list") in runner.calls
 

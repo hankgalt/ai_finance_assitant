@@ -273,10 +273,14 @@ profile and then proves credential-free restoration.
 Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
 Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
 superseded resources are residual managed state. The first successor foundation may retire only
-the exact complete eight-resource set, with no creates, after a separate planning approval and a
-second saved-plan apply approval. The applied transition verifies that none of those addresses
-remains in Terraform state. A partial or unrelated deletion still fails closed. This retirement is
-not performed by `make bootstrap-owner`, and later deployments do not repeat it.
+the exact eight-resource set, with no creates, after a separate planning approval and a second
+saved-plan apply approval. Before apply, the operator path proves the legacy PostgreSQL role owns
+no objects or cross-database dependencies, removes its obsolete grants/settings through temporary
+cleanup-verified Data API access, and only then lets Terraform delete its Cloud SQL IAM user. Since
+Terraform apply is not atomic, a recovery plan may contain the exact surviving subset after a
+partial provider apply. The applied transition verifies that none of the legacy addresses remains
+in Terraform state; unrelated deletion still fails closed. This retirement is not performed by
+`make bootstrap-owner`, and later deployments do not repeat it.
 
 Bootstrap preserves that plan/apply separation while making the state bucket reusable across
 immutable deployment transactions. Before planning, Finance reads the exact bucket and
@@ -361,8 +365,8 @@ exact immutable image publication. Attachments additionally require complete fou
 the exact resolved knowledge, migration, image, identity, database, and Platform inputs for both
 targets. Plans reconcile remote state with creates, no-ops, and layer-specific allow-listed
 in-place updates; any delete, replacement, unsafe update, or resource-family drift is rejected
-before apply, except for the separately approved exact complete legacy owner-bootstrap retirement
-described above.
+before apply, except for the separately approved exact legacy owner-bootstrap retirement or its
+identity-validated residual recovery described above.
 
 On a Terraform failure, normal mode reports the failed operation, exit code, and a bounded redacted
 provider diagnostic. Development operators can add redacted command/root/timing context without

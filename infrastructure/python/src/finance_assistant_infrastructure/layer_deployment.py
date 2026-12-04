@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
 
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
@@ -24,7 +25,15 @@ from finance_assistant_infrastructure.layer_inputs import (
     build_layer_variables,
     ensure_layer_variables,
 )
-from finance_assistant_infrastructure.operator_diagnostics import debug_enabled
+from finance_assistant_infrastructure.legacy_owner_bootstrap_retirement import (
+    LegacyOwnerBootstrapRetirementError,
+    prepare_legacy_owner_bootstrap_database_retirement,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
@@ -39,6 +48,7 @@ from finance_assistant_infrastructure.terraform_operator import (
     TerraformOperatorError,
     active_account_and_adc,
     apply_layer_plan,
+    approve_legacy_owner_bootstrap_retirement,
     create_layer_plan,
     load_apply_result_if_present,
     load_output_record_if_present,
@@ -193,6 +203,8 @@ def deploy_layer(
     project_environment: Mapping[str, str],
     approve_plan: Callable[[], bool],
     approve_apply: Callable[[ValidatedTerraformPlanRecord], bool],
+    approve_legacy_retirement: Callable[[tuple[str, ...]], bool] | None = None,
+    prepare_legacy_retirement: Callable[[ValidatedTerraformPlanRecord], None] | None = None,
     runner: TerraformCommandRunner | None = None,
     bootstrap_inspector: BootstrapStateInspector | None = None,
 ) -> LayerDeploymentResult:
@@ -227,6 +239,7 @@ def deploy_layer(
             layer=layer,
             runner=selected_runner,
             bootstrap_inspector=bootstrap_inspector,
+            approve_legacy_retirement=approve_legacy_retirement,
         )
     plan_record = ValidatedTerraformPlanRecord.model_validate(
         read_private_json(
@@ -243,6 +256,7 @@ def deploy_layer(
             layer=layer,
             runner=selected_runner,
             bootstrap_inspector=bootstrap_inspector,
+            prepare_legacy_retirement=prepare_legacy_retirement,
         )
     if not progress.output:
         record_layer_output(
@@ -301,9 +315,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
     selected = parser.parse_args(arguments)
     layer = cast(DeployableLayer, selected.layer)
     try:
+        debug = debug_enabled(selected.debug, os.environ)
+        diagnostics = OperatorDiagnostics("terraform-layer-deployment", debug=debug)
         project_environment = load_project_environment(
             os.environ,
             selected.project_environment_file,
+            diagnostics=diagnostics,
         )
         project = ProjectConfiguration.from_environment(
             project_environment,
@@ -367,7 +384,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 "Inspect the active gcloud identity, ADC, project, and Terraform state? [y/N] "
             ):
                 raise LayerDeploymentError("Terraform provider inspection was not approved")
-            gcloud = GcloudCommandRunner()
+            gcloud = GcloudCommandRunner(diagnostics=diagnostics)
             account = active_account_and_adc(gcloud)
             GcpProjectLifecycle(gcloud).check(project)
             print(f"Authenticated account: {account}", file=sys.stderr)
@@ -382,7 +399,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     + json.dumps(plan.resource_action_counts, sort_keys=True),
                     file=sys.stderr,
                 )
-                return _accept("Apply this exact reviewed saved plan without replanning? [y/N] ")
+                prompt = "Apply this exact reviewed saved plan without replanning? [y/N] "
+                if plan.resource_action_counts.get("delete"):
+                    print(
+                        "Apply first revokes the obsolete database-role dependencies with "
+                        "temporary, cleanup-verified access, then retires only the exact saved "
+                        "legacy resources.",
+                        file=sys.stderr,
+                    )
+                    prompt = "Prepare the database role and apply this legacy retirement? [y/N] "
+                return _accept(prompt)
 
             result = deploy_layer(
                 store=store,
@@ -391,12 +417,27 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 project_environment=project_environment,
                 approve_plan=approve_plan,
                 approve_apply=approve_apply,
-                runner=SubprocessCommandRunner(debug=debug_enabled(selected.debug, os.environ)),
+                approve_legacy_retirement=approve_legacy_owner_bootstrap_retirement,
+                prepare_legacy_retirement=(
+                    lambda _record: prepare_legacy_owner_bootstrap_database_retirement(
+                        project_id=intent.project_id,
+                        project_number=intent.project_number,
+                        operator_account=account,
+                        runner=gcloud,
+                        diagnostics=diagnostics,
+                    )
+                ),
+                runner=SubprocessCommandRunner(debug=debug),
                 bootstrap_inspector=GcloudBootstrapStateInspector(gcloud),
             )
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance Terraform layer deployment failed: {error}", file=sys.stderr)
+        return 3
     except (
+        LegacyOwnerBootstrapRetirementError,
         LayerDeploymentError,
         OperatorRecordError,
+        OperatorDiagnosticsError,
         ProjectConfigurationError,
         ProjectOperationError,
         TerraformOperatorError,
