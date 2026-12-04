@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from io import StringIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -312,6 +313,7 @@ def test_operator_bootstraps_the_exact_active_candidate_in_deployed_state(tmp_pa
     images = store.load_image_publication(directory)
     runner = BootstrapRunner(images.backend_image)
     opened: list[str] = []
+    operator_output = StringIO()
 
     def open_browser(url: str) -> bool:
         opened.append(url)
@@ -326,6 +328,7 @@ def test_operator_bootstraps_the_exact_active_candidate_in_deployed_state(tmp_pa
         challenge_factory=lambda: CHALLENGE,
         sleep=lambda _seconds: None,
         clock=lambda: NOW,
+        output=operator_output,
     )
 
     assert result.status == "created"
@@ -349,6 +352,13 @@ def test_operator_bootstraps_the_exact_active_candidate_in_deployed_state(tmp_pa
     )
     assert all(CHALLENGE not in " ".join(command) for command in runner.calls)
     assert any("--data-file=-" in command for command in runner.calls)
+    presented = operator_output.getvalue()
+    assert (
+        "Temporary owner-bootstrap challenge: Secret Manager version destroyed before login."
+        in presented
+    )
+    assert "finance-staging-owner-bootstrap-challenge" not in presented
+    assert CHALLENGE not in presented
 
 
 def test_make_interface_requires_only_the_exact_deployment_id() -> None:

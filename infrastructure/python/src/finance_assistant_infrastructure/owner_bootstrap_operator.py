@@ -482,7 +482,10 @@ def execute_owner_bootstrap(
     print(f"Project: {intent.project_id} ({intent.project_number})", file=output)
     print(f"Platform generation: {generation} ({generation_digest})", file=output)
     print(f"Job: {job}", file=output)
-    print(f"Challenge secret: {_SECRET_ID} (temporary version)", file=output)
+    print(
+        "Temporary owner-bootstrap challenge: Secret Manager version destroyed before login.",
+        file=output,
+    )
     print("The browser login will atomically create the first Finance owner.", file=output)
     if not confirm("Arm the deployed owner bootstrap and open Platform login? [y/N] "):
         raise OwnerBootstrapOperatorError("owner bootstrap was not approved")
