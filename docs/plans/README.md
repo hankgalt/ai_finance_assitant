@@ -36,6 +36,8 @@ Status snapshot: 2026-12-04
 - **Immediate next step:** Commit and push the standalone owner-bootstrap and attachment-URI
   corrections, then produce a successor Candidate transaction whose plan and live readback retain
   both provider-derived HTTPS `run.app` targets behind internal ingress and exact Invoker IAM.
+  Its first foundation reconciliation separately approves and retires the complete eight-resource
+  legacy owner-bootstrap set; later deployments do not repeat that transition.
   Register and verify that successor before independently running `make bootstrap-owner`, followed
   by the credential-free EVAL-21 product gate. The existing unused
   `principal_bootstrap_state` singleton is the required starting posture; it is updated and

@@ -727,9 +727,12 @@ The current continuation extends that checkpoint without claiming a live Candida
   transactions plan directly against the exact existing `bootstrap` prefix, while a bucket-only or
   foreign/malformed state posture is rejected;
 - delivery, foundation, and attachments plan against their remote state and accept only creates,
-  no-ops, and resource-specific safe in-place updates. Deletes, replacements, unsafe updates, and
-  resource-family drift fail policy review. Terraform failures include bounded redacted provider
-  detail, and opt-in global `FA_DEBUG=1` adds redacted command/root/timing context without
+  no-ops, and resource-specific safe in-place updates. The only delete exception is one complete
+  eight-resource retirement of r24's superseded durable owner-bootstrap infrastructure: it cannot
+  accompany creates, planning and exact-plan apply require separate approvals, and apply verifies
+  state absence. A partial, unrelated, or repeated retirement, every replacement, unsafe update,
+  and resource-family drift fail policy review. Terraform failures include bounded redacted
+  provider detail, and opt-in global `FA_DEBUG=1` adds redacted command/root/timing context without
   process environments or Terraform stdout; and
 - current App Platform runbook compatibility requires both exact edge-caller viewer/invoker grants,
   `application_id`/`state_owner` labels, and the assertion audience in both the platform annotation
@@ -1486,9 +1489,11 @@ Standalone initial-owner correction on 2026-12-04:
   `.operator-records/staging/owner-bootstrap/<operation-id>/` and contain no raw challenge,
   assertion, issuer, subject, email, session material, or provider payload; and
 - future foundations no longer provision the bootstrap job, service account, Cloud SQL IAM user,
-  or challenge secret. r24's existing resources are residual managed state; this source change
-  neither reads, executes, nor deletes them. No prior deployment or registration artifact is a
-  bootstrap input; and
+  or challenge secret. r24's existing eight resources are residual managed state until one exact
+  successor-foundation plan retires the complete set after dedicated plan/apply approvals and
+  verifies state absence. No partial or unrelated deletion is accepted, no prior deployment or
+  registration artifact is a bootstrap input, and later foundations do not repeat the transition;
+  and
 - `make app-platform-infrastructure-check` passed with 208 infrastructure-package tests, all six
   current M12 Terraform roots valid, the 56-resource foundation and seven-resource attachment
   plans passing policy, and 86 scoped backend tests. The retained M11 staging root also validated

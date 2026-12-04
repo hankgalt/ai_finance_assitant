@@ -61,8 +61,11 @@ an unrelated unexpired challenge is never overwritten.
 The durable foundation no longer provisions `finance-owner-bootstrap`, a bootstrap Cloud SQL IAM
 user, `finance-staging-owner-bootstrap-challenge`, or `aifa-staging-bootstrap-owner`. The standalone
 operator neither reads nor executes those existing r24 resources. They are residual managed
-resources that may be removed by a reviewed later foundation reconciliation; this source change
-performs no live cleanup itself.
+resources removed only by one exact successor-foundation retirement: all eight legacy state
+addresses must occur together as deletes, no resource creation may accompany them, planning names
+the complete set and requires separate approval, and applying the saved plan requires a second
+explicit approval plus state-absence readback. A partial, unrelated, repeated, or replacement
+action fails closed. New projects and later deployments never repeat that transition.
 
 Ordinary application requests remain resolution-only. Only the exact bootstrap route with an
 unexpired operator-armed challenge can create the first owner. Later Principal administration is

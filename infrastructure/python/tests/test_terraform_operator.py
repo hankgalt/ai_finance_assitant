@@ -22,6 +22,7 @@ from finance_assistant_infrastructure.operator_records import (
 )
 from finance_assistant_infrastructure.terraform_operator import (
     EXPECTED_RESOURCE_TYPE_COUNTS,
+    LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES,
     SAFE_UPDATE_RESOURCE_TYPES,
     BootstrapStatePosture,
     GcloudBootstrapStateInspector,
@@ -79,6 +80,69 @@ def _plan(
                 }
             )
     return {"format_version": "1.2", "resource_changes": changes}
+
+
+def _legacy_owner_bootstrap_retirement_plan() -> dict[str, object]:
+    """Return one successor foundation plus its exact one-time legacy retirement."""
+
+    project_id = "finance-app-staging"
+    owner_email = f"finance-owner-bootstrap@{project_id}.iam.gserviceaccount.com"
+    owner_member = f"serviceAccount:{owner_email}"
+
+    def identity(address: str) -> dict[str, object]:
+        before: dict[str, object] = {"project": project_id}
+        if address.endswith('database_roles["owner_bootstrap_client"]'):
+            before.update(role="roles/cloudsql.client", member=owner_member)
+        elif address.endswith('database_roles["owner_bootstrap_instance_user"]'):
+            before.update(role="roles/cloudsql.instanceUser", member=owner_member)
+        elif address.endswith("google_secret_manager_secret.owner_bootstrap_challenge"):
+            before["secret_id"] = "finance-staging-owner-bootstrap-challenge"
+        elif address.endswith("secret_iam_member.owner_bootstrap_challenge"):
+            before.update(
+                secret_id=(
+                    f"projects/{project_id}/secrets/finance-staging-owner-bootstrap-challenge"
+                ),
+                role="roles/secretmanager.secretAccessor",
+                member=owner_member,
+            )
+        elif address.endswith('service_account.workload["owner_bootstrap"]'):
+            before.update(account_id="finance-owner-bootstrap", email=owner_email)
+        elif address.endswith('delivery_workload_user["owner_bootstrap"]'):
+            before.update(
+                service_account_id=f"projects/{project_id}/serviceAccounts/{owner_email}",
+                role="roles/iam.serviceAccountUser",
+                member=(
+                    f"serviceAccount:finance-staging-plan@{project_id}.iam.gserviceaccount.com"
+                ),
+            )
+        elif address.endswith("google_sql_user.owner_bootstrap"):
+            before.update(
+                instance="aifa-staging-postgres",
+                name=f"finance-owner-bootstrap@{project_id}.iam",
+                type="CLOUD_IAM_SERVICE_ACCOUNT",
+            )
+        elif address.endswith('google_cloud_run_v2_job.operator["owner_bootstrap"]'):
+            before.update(location="us-west1", name="aifa-staging-bootstrap-owner")
+        return before
+
+    plan = _plan("foundation")
+    changes = cast(list[dict[str, object]], plan["resource_changes"])
+    for change in changes:
+        cast(dict[str, object], change["change"])["actions"] = ["no-op"]
+    for address, resource_type in LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES.items():
+        changes.append(
+            {
+                "address": address,
+                "mode": "managed",
+                "type": resource_type,
+                "change": {
+                    "actions": ["delete"],
+                    "before": identity(address),
+                    "after": None,
+                },
+            }
+        )
+    return plan
 
 
 class FakeTerraformRunner:
@@ -263,6 +327,114 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
             "attachments",
             expected_project_id="finance-app-staging",
         )
+
+
+def test_foundation_policy_allows_only_the_complete_legacy_bootstrap_retirement() -> None:
+    """Permit one exact old-bootstrap retirement without weakening other successor plans."""
+
+    retirement = _legacy_owner_bootstrap_retirement_plan()
+    assert review_layer_plan(
+        retirement,
+        "foundation",
+        expected_project_id="finance-app-staging",
+    ) == {
+        "create": 0,
+        "delete": 8,
+        "no-op": 33,
+        "update": 0,
+    }
+
+    partial = _legacy_owner_bootstrap_retirement_plan()
+    cast(list[object], partial["resource_changes"]).pop()
+    with pytest.raises(TerraformOperatorError, match="incomplete legacy"):
+        review_layer_plan(partial, "foundation", expected_project_id="finance-app-staging")
+
+    mixed_create = _legacy_owner_bootstrap_retirement_plan()
+    cast(
+        dict[str, object],
+        cast(list[dict[str, object]], mixed_create["resource_changes"])[0]["change"],
+    )["actions"] = ["create"]
+    with pytest.raises(TerraformOperatorError, match="mixes legacy"):
+        review_layer_plan(mixed_create, "foundation", expected_project_id="finance-app-staging")
+
+    wrong_identity = _legacy_owner_bootstrap_retirement_plan()
+    delete = cast(list[dict[str, object]], wrong_identity["resource_changes"])[-1]
+    cast(dict[str, object], cast(dict[str, object], delete["change"])["before"])["name"] = (
+        "unrelated-job"
+    )
+    with pytest.raises(TerraformOperatorError, match="mismatched legacy"):
+        review_layer_plan(
+            wrong_identity,
+            "foundation",
+            expected_project_id="finance-app-staging",
+        )
+
+    unrelated = _plan("foundation")
+    cast(list[dict[str, object]], unrelated["resource_changes"]).append(
+        {
+            "address": "module.foundation.google_secret_manager_secret.unrelated",
+            "mode": "managed",
+            "type": "google_secret_manager_secret",
+            "change": {"actions": ["delete"], "before": {}, "after": None},
+        }
+    )
+    with pytest.raises(TerraformOperatorError, match="successor action"):
+        review_layer_plan(unrelated, "foundation")
+
+
+def test_legacy_bootstrap_retirement_requires_separate_plan_approval_and_state_readback(
+    tmp_path: Path,
+) -> None:
+    """Persist no destructive plan without approval and verify retired state after apply."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform/foundation/variables.tfvars.json"
+    variables.write_text(json.dumps({"project_id": intent.project_id}) + "\n", encoding="utf-8")
+    variables.chmod(0o600)
+    rejected_runner = FakeTerraformRunner(
+        _legacy_owner_bootstrap_retirement_plan(), output_layer="foundation"
+    )
+
+    with pytest.raises(TerraformOperatorError, match="retirement was not approved"):
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="foundation",
+            runner=rejected_runner,
+            approve_legacy_retirement=lambda resources: False,
+        )
+    assert not (directory / "terraform/foundation/plan.tfplan").exists()
+    assert not (directory / "records/foundation-validated-plan.v1.json").exists()
+
+    approved: list[tuple[str, ...]] = []
+
+    def approve(resources: tuple[str, ...]) -> bool:
+        approved.append(resources)
+        return True
+
+    runner = FakeTerraformRunner(
+        _legacy_owner_bootstrap_retirement_plan(), output_layer="foundation"
+    )
+    plan = create_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="foundation",
+        runner=runner,
+        approve_legacy_retirement=approve,
+    )
+    applied = apply_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="foundation",
+        runner=runner,
+    )
+
+    assert approved == [tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES))]
+    assert plan.resource_action_counts["delete"] == 8
+    assert applied.status == "succeeded"
+    assert ("terraform", "state", "list") in runner.calls
 
 
 def test_rejected_plan_does_not_leave_an_incomplete_retry_blocker(tmp_path: Path) -> None:

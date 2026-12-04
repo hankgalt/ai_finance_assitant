@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -122,6 +122,32 @@ SAFE_UPDATE_RESOURCE_TYPES: dict[TerraformLayer, frozenset[str]] = {
         }
     ),
 }
+LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES: dict[str, str] = {
+    'module.foundation.google_project_iam_member.database_roles["owner_bootstrap_client"]': (
+        "google_project_iam_member"
+    ),
+    'module.foundation.google_project_iam_member.database_roles["owner_bootstrap_instance_user"]': (
+        "google_project_iam_member"
+    ),
+    "module.foundation.google_secret_manager_secret.owner_bootstrap_challenge": (
+        "google_secret_manager_secret"
+    ),
+    "module.foundation.google_secret_manager_secret_iam_member.owner_bootstrap_challenge": (
+        "google_secret_manager_secret_iam_member"
+    ),
+    'module.foundation.google_service_account.workload["owner_bootstrap"]': (
+        "google_service_account"
+    ),
+    (
+        "module.foundation.google_service_account_iam_member."
+        'delivery_workload_user["owner_bootstrap"]'
+    ): ("google_service_account_iam_member"),
+    "module.foundation.module.managed_state.google_sql_user.owner_bootstrap": "google_sql_user",
+    (
+        "module.foundation.module.managed_state_jobs.google_cloud_run_v2_job."
+        'operator["owner_bootstrap"]'
+    ): ("google_cloud_run_v2_job"),
+}
 _ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _SECRET_ASSIGNMENT_PATTERN = re.compile(
     r"(?i)\b(api[_-]?key|access[_-]?token|authorization|bearer|credential|password|secret)"
@@ -134,6 +160,70 @@ _MAX_DIAGNOSTIC_CHARACTERS = 2400
 
 class TerraformOperatorError(RuntimeError):
     """Raised before or after a bounded Terraform operation without leaking provider output."""
+
+
+def _legacy_retirement_identity_matches(
+    address: str,
+    before: Mapping[str, Any],
+    project_id: str,
+) -> bool:
+    """Require the exact provider identity formerly owned by the bootstrap foundation."""
+
+    owner_email = f"finance-owner-bootstrap@{project_id}.iam.gserviceaccount.com"
+    owner_member = f"serviceAccount:{owner_email}"
+    delivery_member = f"serviceAccount:finance-staging-plan@{project_id}.iam.gserviceaccount.com"
+    owner_service_account = f"projects/{project_id}/serviceAccounts/{owner_email}"
+    common_project = before.get("project") == project_id
+    if address.endswith('database_roles["owner_bootstrap_client"]'):
+        return (
+            common_project
+            and before.get("role") == "roles/cloudsql.client"
+            and before.get("member") == owner_member
+        )
+    if address.endswith('database_roles["owner_bootstrap_instance_user"]'):
+        return (
+            common_project
+            and before.get("role") == "roles/cloudsql.instanceUser"
+            and before.get("member") == owner_member
+        )
+    if address.endswith("google_secret_manager_secret.owner_bootstrap_challenge"):
+        return common_project and before.get("secret_id") == (
+            "finance-staging-owner-bootstrap-challenge"
+        )
+    if address.endswith("secret_iam_member.owner_bootstrap_challenge"):
+        return (
+            common_project
+            and before.get("secret_id")
+            == f"projects/{project_id}/secrets/finance-staging-owner-bootstrap-challenge"
+            and before.get("role") == "roles/secretmanager.secretAccessor"
+            and before.get("member") == owner_member
+        )
+    if address.endswith('service_account.workload["owner_bootstrap"]'):
+        return (
+            common_project
+            and before.get("account_id") == "finance-owner-bootstrap"
+            and before.get("email") == owner_email
+        )
+    if address.endswith('delivery_workload_user["owner_bootstrap"]'):
+        return (
+            before.get("service_account_id") == owner_service_account
+            and before.get("role") == "roles/iam.serviceAccountUser"
+            and before.get("member") == delivery_member
+        )
+    if address.endswith("google_sql_user.owner_bootstrap"):
+        return (
+            common_project
+            and before.get("instance") == "aifa-staging-postgres"
+            and before.get("name") == f"finance-owner-bootstrap@{project_id}.iam"
+            and before.get("type") == "CLOUD_IAM_SERVICE_ACCOUNT"
+        )
+    if address.endswith('google_cloud_run_v2_job.operator["owner_bootstrap"]'):
+        return (
+            common_project
+            and before.get("location") == "us-west1"
+            and before.get("name") == "aifa-staging-bootstrap-owner"
+        )
+    return False
 
 
 class CommandRunner(Protocol):
@@ -399,6 +489,7 @@ def review_layer_plan(
         raise TerraformOperatorError("Terraform plan contains no reviewable resources")
     type_counts: Counter[str] = Counter()
     action_counts: Counter[str] = Counter({"create": 0, "delete": 0, "no-op": 0, "update": 0})
+    retirement_addresses: set[str] = set()
     for raw_change in changes:
         if not isinstance(raw_change, Mapping) or raw_change.get("mode", "managed") != "managed":
             raise TerraformOperatorError("Terraform plan contains an unsupported resource")
@@ -410,6 +501,38 @@ def review_layer_plan(
         if not isinstance(actions, list) or len(actions) != 1:
             raise TerraformOperatorError("Terraform plan contains a mutating successor action")
         action = actions[0]
+        address = raw_change.get("address")
+        if action == "delete":
+            expected_type = (
+                LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES.get(address)
+                if layer == "foundation" and isinstance(address, str)
+                else None
+            )
+            if expected_type != resource_type or change.get("after") is not None:
+                raise TerraformOperatorError("Terraform plan contains a mutating successor action")
+            before = change.get("before")
+            if not isinstance(before, Mapping):
+                raise TerraformOperatorError("Terraform plan contains malformed planned values")
+            if expected_project_id is None or not _legacy_retirement_identity_matches(
+                cast(str, address),
+                before,
+                expected_project_id,
+            ):
+                raise TerraformOperatorError(
+                    "Terraform plan contains a mismatched legacy owner-bootstrap identity"
+                )
+            resource_project = before.get("project")
+            if (
+                expected_project_id is not None
+                and resource_project is not None
+                and resource_project != expected_project_id
+            ):
+                raise TerraformOperatorError(
+                    "Terraform plan contains a non-Finance resource project"
+                )
+            retirement_addresses.add(cast(str, address))
+            action_counts[action] += 1
+            continue
         if action not in {"create", "no-op", "update"}:
             raise TerraformOperatorError("Terraform plan contains a mutating successor action")
         if action == "update" and resource_type not in SAFE_UPDATE_RESOURCE_TYPES[layer]:
@@ -426,6 +549,16 @@ def review_layer_plan(
         ):
             raise TerraformOperatorError("Terraform plan contains a non-Finance resource project")
         type_counts[resource_type] += 1
+    if retirement_addresses and retirement_addresses != set(
+        LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES
+    ):
+        raise TerraformOperatorError(
+            "Terraform plan contains an incomplete legacy owner-bootstrap retirement"
+        )
+    if retirement_addresses and action_counts["create"]:
+        raise TerraformOperatorError(
+            "Terraform plan mixes legacy owner-bootstrap retirement with resource creation"
+        )
     expected = EXPECTED_RESOURCE_TYPE_COUNTS[layer]
     if dict(type_counts) != expected:
         raise TerraformOperatorError("Terraform plan resource family does not match the layer")
@@ -882,6 +1015,7 @@ def create_layer_plan(
     layer: TerraformLayer,
     runner: CommandRunner,
     bootstrap_inspector: BootstrapStateInspector | None = None,
+    approve_legacy_retirement: Callable[[tuple[str, ...]], bool] | None = None,
 ) -> ValidatedTerraformPlanRecord:
     """Create or reuse one exact policy-reviewed saved plan without applying it."""
 
@@ -959,6 +1093,10 @@ def create_layer_plan(
             layer,
             expected_project_id=intent.project_id,
         )
+        if resource_counts["delete"]:
+            resources = tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES))
+            if approve_legacy_retirement is None or not approve_legacy_retirement(resources):
+                raise TerraformOperatorError("legacy owner-bootstrap retirement was not approved")
         _private_write(
             temporary_rendered,
             json.dumps(plan_document, indent=2, sort_keys=True),
@@ -1103,6 +1241,24 @@ def apply_layer_plan(
             environment=environment,
             timeout_seconds=1800,
         )
+    if plan_record.resource_action_counts.get("delete"):
+        state_addresses = frozenset(
+            line.strip()
+            for line in runner.run(
+                ["terraform", "state", "list"],
+                cwd=root,
+                environment=environment,
+                timeout_seconds=180,
+            ).splitlines()
+            if line.strip()
+        )
+        remaining = sorted(
+            set(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES).intersection(state_addresses)
+        )
+        if remaining:
+            raise TerraformOperatorError(
+                "legacy owner-bootstrap retirement remains in Terraform state"
+            )
     record = TerraformApplyRecord(
         deployment_id=intent.deployment_id,
         plan_kind=layer,
@@ -1192,6 +1348,26 @@ def _accept(prompt: str) -> bool:
     except (EOFError, KeyboardInterrupt):
         return False
     return answer.strip().lower() in {"y", "yes"}
+
+
+def _approve_legacy_owner_bootstrap_retirement(resources: tuple[str, ...]) -> bool:
+    """Display and separately approve the one exact legacy foundation retirement."""
+
+    if resources != tuple(sorted(LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES)):
+        raise TerraformOperatorError("legacy owner-bootstrap retirement set is invalid")
+    print("LEGACY OWNER-BOOTSTRAP RETIREMENT", file=sys.stderr)
+    print(
+        "The reviewed foundation plan will permanently remove these superseded resources:",
+        file=sys.stderr,
+    )
+    for resource in resources:
+        print(f"  - {resource}", file=sys.stderr)
+    print(
+        "This does not delete the Principal store or principal_bootstrap_state row. Future "
+        "deployments do not repeat this retirement.",
+        file=sys.stderr,
+    )
+    return _accept("Approve this exact one-time legacy retirement? [y/N] ")
 
 
 def active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
@@ -1323,6 +1499,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 status = {"output_digest": output_record.output_digest}
         else:
             outcome = "created"
+            apply_plan_record: ValidatedTerraformPlanRecord | None = None
             if not _accept(
                 "Inspect the active gcloud identity, ADC, project, and Terraform state? [y/N] "
             ):
@@ -1332,11 +1509,31 @@ def main(arguments: Sequence[str] | None = None) -> int:
             GcpProjectLifecycle(gcloud).check(project)
             print(f"Authenticated account: {account}", file=sys.stderr)
             if selected.operation == "apply":
+                apply_plan_record = load_validated_plan_if_present(
+                    store=store,
+                    deployment_directory=deployment_directory,
+                    layer=layer,
+                )
+                if apply_plan_record is None:
+                    raise TerraformOperatorError("Terraform apply requires an exact validated plan")
                 print(
                     "Apply uses the already reviewed saved plan without replanning.",
                     file=sys.stderr,
                 )
-            if not _accept(f"Proceed with exact Terraform {selected.operation}? [y/N] "):
+                if apply_plan_record.resource_action_counts.get("delete"):
+                    print(
+                        "The saved plan contains the separately approved one-time legacy "
+                        "owner-bootstrap retirement.",
+                        file=sys.stderr,
+                    )
+            prompt = f"Proceed with exact Terraform {selected.operation}? [y/N] "
+            if (
+                selected.operation == "apply"
+                and apply_plan_record is not None
+                and apply_plan_record.resource_action_counts.get("delete")
+            ):
+                prompt = "Apply the exact approved legacy retirement plan? [y/N] "
+            if not _accept(prompt):
                 raise TerraformOperatorError("Terraform operation was not approved")
             runner = SubprocessCommandRunner(debug=debug)
             bootstrap_inspector = GcloudBootstrapStateInspector(gcloud)
@@ -1347,11 +1544,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     layer=layer,
                     runner=runner,
                     bootstrap_inspector=bootstrap_inspector,
+                    approve_legacy_retirement=_approve_legacy_owner_bootstrap_retirement,
                 )
                 status = {
                     "plan_digest": plan_record.saved_plan_digest,
                     "resource_action_counts": plan_record.resource_action_counts,
                 }
+                if plan_record.resource_action_counts.get("delete"):
+                    status["legacy_owner_bootstrap_retirement"] = "approved"
             elif selected.operation == "apply":
                 apply_record = apply_layer_plan(
                     store=store,
@@ -1364,6 +1564,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     "applied": apply_record.status == "succeeded",
                     "plan_digest": apply_record.saved_plan_digest,
                 }
+                plan_record = cast(
+                    ValidatedTerraformPlanRecord,
+                    load_validated_plan_if_present(
+                        store=store,
+                        deployment_directory=deployment_directory,
+                        layer=layer,
+                    ),
+                )
+                if plan_record.resource_action_counts.get("delete"):
+                    status["legacy_owner_bootstrap_retirement"] = "completed"
             else:
                 output_record = record_layer_output(
                     store=store,

@@ -125,9 +125,14 @@ Terraform executes in four remote-state prefixes: `bootstrap`, `delivery`, `foun
 Finance registry; foundation consumes only digest-preserving image records. Every plan is rendered,
 checked against the exact resource family, and bound by digest before a separate apply operation may
 consume that saved plan without replanning. Plans may contain creates, no-ops, and narrowly
-allow-listed in-place updates appropriate to that layer. A delete, replacement, update of an
-identity/database/network/secret binding, unexpected resource type, or prohibited public/legacy
-material fails policy review.
+allow-listed in-place updates appropriate to that layer. The sole delete exception is the
+project-scoped retirement of all eight superseded r24 owner-bootstrap resources in one foundation
+plan with no creates. Planning displays that exact set and asks separately; apply warns and asks
+again, then verifies none of those addresses remains in Terraform state. A partial or unrelated
+delete, replacement, update of another identity/database/network/secret binding, unexpected
+resource type, or prohibited public/legacy material fails policy review. Once retired—or for a
+project that never had the legacy set—later deployments follow the ordinary path without an extra
+approval.
 
 For bootstrap, delivery, foundation, or attachments, use
 `make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. The package derives and
