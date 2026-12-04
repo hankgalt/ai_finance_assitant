@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -23,12 +24,20 @@ INTEGRATION_INPUT = (
 def test_infrastructure_package_has_no_backend_runtime_dependency() -> None:
     """Keep source and package metadata independent of the application dependency graph."""
 
-    source = "\n".join(
-        path.read_text(encoding="utf-8") for path in sorted((PACKAGE_ROOT / "src").rglob("*.py"))
-    )
+    imported_modules: set[str] = set()
+    for path in sorted((PACKAGE_ROOT / "src").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported_modules.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+                imported_modules.add(node.module)
     metadata = (PACKAGE_ROOT / "pyproject.toml").read_text(encoding="utf-8")
 
-    assert "ai_finance_assistant" not in source
+    assert not any(
+        module == "ai_finance_assistant" or module.startswith("ai_finance_assistant.")
+        for module in imported_modules
+    )
     assert "fastapi" not in metadata.lower()
     assert "langgraph" not in metadata.lower()
     assert "ai-finance-assistant-backend" not in metadata.lower()

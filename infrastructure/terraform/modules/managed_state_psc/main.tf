@@ -101,6 +101,7 @@ resource "google_sql_database" "application" {
   depends_on = [
     google_sql_user.runtime,
     google_sql_user.migration,
+    google_sql_user.owner_bootstrap,
     google_sql_user.retention,
   ]
 }
@@ -116,6 +117,14 @@ resource "google_sql_user" "runtime" {
 resource "google_sql_user" "migration" {
   project         = var.project_id
   name            = trimsuffix(var.service_account_emails.migration, ".gserviceaccount.com")
+  instance        = google_sql_database_instance.postgres.name
+  type            = "CLOUD_IAM_SERVICE_ACCOUNT"
+  deletion_policy = "DELETE"
+}
+
+resource "google_sql_user" "owner_bootstrap" {
+  project         = var.project_id
+  name            = trimsuffix(var.service_account_emails.owner_bootstrap, ".gserviceaccount.com")
   instance        = google_sql_database_instance.postgres.name
   type            = "CLOUD_IAM_SERVICE_ACCOUNT"
   deletion_policy = "DELETE"

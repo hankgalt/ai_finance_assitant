@@ -16,7 +16,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
-	app-platform-candidate-preflight app-platform-candidate
+	bootstrap-owner app-platform-candidate-preflight app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
 .PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
@@ -378,9 +378,8 @@ enable-platform-connect:
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
-	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
-	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
-	cd backend && uv run python -m ai_finance_assistant.identity.operator bootstrap-owner --integration-bundle "$(INTEGRATION_BUNDLE)" --expected-bundle-digest "$(INTEGRATION_BUNDLE_DIGEST)"
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.owner_bootstrap_operator --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Verify delivery workflows, release-bundle contracts, and pinned build policy.
 delivery-check:

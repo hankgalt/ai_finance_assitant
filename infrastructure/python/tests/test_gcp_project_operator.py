@@ -537,6 +537,41 @@ def test_gcloud_runner_prints_nonzero_provider_error_only_in_debug(
     assert "FAILED_PRECONDITION: billing account requires attention" in debug_output.getvalue()
 
 
+def test_gcloud_runner_sends_secret_input_without_placing_it_in_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep an ephemeral secret payload on stdin and out of command or diagnostic output."""
+
+    observed: dict[str, object] = {}
+    secret = "ephemeral-bootstrap-token-0123456789"
+
+    def successful_process(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        observed["args"] = args
+        observed["kwargs"] = kwargs
+        return subprocess.CompletedProcess(args=["gcloud"], returncode=0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        successful_process,
+    )
+    output = io.StringIO()
+    result = GcloudCommandRunner(
+        diagnostics=OperatorDiagnostics("gcloud-cli", debug=True, output=output)
+    ).run_with_input(
+        ["secrets", "versions", "add", "owner-bootstrap", "--data-file=-"],
+        secret,
+    )
+
+    assert result.returncode == 0
+    arguments = observed["args"]
+    assert isinstance(arguments, tuple)
+    assert secret not in repr(arguments)
+    kwargs = observed["kwargs"]
+    assert isinstance(kwargs, dict)
+    assert kwargs["input"] == secret
+    assert secret not in output.getvalue()
+
+
 def test_unmigrated_gcloud_runner_reraises_unforeseen_exception_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

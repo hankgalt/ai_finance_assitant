@@ -211,6 +211,31 @@ conflicting evidence fails closed. The complete Candidate wizard delegates this 
 phase to the same Make target rather than maintaining a second sequence. All individual Make tasks
 remain available for stepwise operation and troubleshooting.
 
+After App Platform registers the complete Candidate generation and its status is copied into the
+same transaction, bootstrap the initial owner with:
+
+```bash
+make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
+```
+
+This is an infrastructure operator, not the backend's local persistence CLI. It validates the
+Candidate intent, active gcloud account, Platform bundle and generation evidence, exact foundation
+output, backend image, and live `aifa-staging-bootstrap-owner` job. The job must use the dedicated
+`finance-owner-bootstrap` service account, exact integration-bundle digest, and secret-backed
+challenge input. After explicit approval, the operator refuses any enabled residual challenge
+version, sends one generated challenge to Secret Manager through gcloud stdin, starts the job, and
+waits for its non-secret armed marker. It destroys the exact version before opening the Platform
+logout/login URL and repeats cleanup on failed paths. The job uses deployed Cloud SQL through PSC;
+the operator laptop never opens or writes a local SQLite database.
+
+Success writes mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
+image/foundation, platform-owned attachment and intent documents, registration result, active
+generation, Cloud Run execution, Principal ID, and bounded database readback. It records no
+challenge, secret value, assertion, issuer, subject, email, session material, or database
+configuration. An exact local record returns `unchanged`; if only that local record was lost after
+database consumption, the deployed job may recover the bounded durable result without rearming the
+bootstrap marker. Candidate product qualification includes this record in its prior-evidence set.
+
 After foundation and knowledge qualification, run the database stages separately and in order:
 
 ```bash
@@ -230,7 +255,8 @@ evidence. Reuse additionally requires a direct qualified publication source, its
 and evidence digests, complete prior release-key cleanup, and current live readback marked passed;
 a reuse-of-reuse chain or digest mismatch fails before attachment input can be compiled.
 
-The first task derives the Cloud SQL instance, database, and migration/runtime/retention identities
+The first task derives the Cloud SQL instance, database, and
+migration/owner-bootstrap/runtime/retention identities
 from exact foundation output and requires the active gcloud account frozen in the Deployment
 Intent. The repository-level operator wrapper asks the application package to render the reviewed
 base-grant SQL and a read-only verification script into owner-private temporary files, then passes

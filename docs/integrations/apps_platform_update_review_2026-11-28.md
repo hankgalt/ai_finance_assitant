@@ -227,10 +227,12 @@ authority.
    placed first-owner bootstrap after route activation, but the first accepted ADR-034 wording
    briefly moved it before handoff generation. Current Finance authority restores the post-route
    ordering with a stricter mechanism: Finance emits a handoff request with no owner state, App
-   Platform activates the candidate route, and `make bootstrap-owner` arms a short-lived challenge
-   and opens a Platform logout/login journey. Only the signed assertion returned to the dedicated
-   Finance bootstrap route supplies the immutable owner issuer and subject; bounded readback then
-   gates Candidate Qualification.
+   Platform activates the candidate route, and
+   `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` validates that generation and
+   arms deployed Cloud SQL through a dedicated Finance job using one temporary secret-backed
+   challenge. The secret version is destroyed before the Platform logout/login journey. Only the
+   signed assertion returned to the dedicated Finance bootstrap route supplies the immutable owner
+   issuer and subject; generation-bound operator readback then gates Candidate Qualification.
 
 7. **The former label blocker is closed.** `environment=qualification` is required posture for the
    candidate stage and `environment=staging` for release; neither label is itself qualification

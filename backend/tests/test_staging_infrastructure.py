@@ -1266,10 +1266,14 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert re.search(r'value\s*=\s*"postgres"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_DSN"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"', jobs)
+    assert re.search(r'name\s*=\s*"AIFA_POSTGRES_BOOTSTRAP_ROLE"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RUNTIME_ROLE"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RETENTION_ROLE"', jobs)
-    assert "value_source" not in jobs
-    assert "secret_key_ref" not in jobs
+    assert jobs.count("value_source") == 1
+    assert jobs.count("secret_key_ref") == 1
+    assert 'name = "AIFA_OWNER_BOOTSTRAP_CHALLENGE"' in jobs
+    assert "secret  = var.owner_bootstrap_challenge_secret_id" in jobs
+    assert 'version = "latest"' in jobs
     assert "password" not in jobs.lower()
     assert 'strcontains(var.backend_image, "@sha256:")' in variables
     assert 'strcontains(var.cloud_sql_proxy_image, "@sha256:")' in variables

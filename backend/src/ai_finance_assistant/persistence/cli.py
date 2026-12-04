@@ -23,7 +23,10 @@ from ai_finance_assistant.persistence.config import (
 from ai_finance_assistant.persistence.database import MigrationError, SQLiteDatabase
 from ai_finance_assistant.persistence.ports import ApplicationDatabase
 from ai_finance_assistant.persistence.postgres import PostgresDatabase
-from ai_finance_assistant.persistence.privileges import apply_migration_default_privileges
+from ai_finance_assistant.persistence.privileges import (
+    apply_migration_default_privileges,
+    apply_owner_bootstrap_table_privileges,
+)
 from ai_finance_assistant.persistence.repositories import ApplicationRepository
 from ai_finance_assistant.providers.durable_cache import HistoricalCacheRepository
 
@@ -31,29 +34,42 @@ from ai_finance_assistant.providers.durable_cache import HistoricalCacheReposito
 def migrate(
     settings: PersistenceConfiguration,
     *,
+    bootstrap_role: str | None = None,
     runtime_role: str | None = None,
     retention_role: str | None = None,
     schema: str = "public",
 ) -> dict[str, Any]:
     if (runtime_role is None) != (retention_role is None):
         raise ValueError("Runtime and retention roles must be configured together.")
+    if bootstrap_role is not None and runtime_role is None:
+        raise ValueError("Bootstrap role requires runtime and retention roles.")
+    effective_bootstrap_role = bootstrap_role or runtime_role
     database = configured_database(settings)
     checkpoint_resource: Closeable | None = None
+    migration_connection: psycopg.Connection[Any] | None = None
     try:
         if settings.storage_backend == "postgres" and runtime_role is not None:
+            assert effective_bootstrap_role is not None
             assert retention_role is not None
             assert settings.postgres_dsn is not None
-            with psycopg.connect(
+            migration_connection = psycopg.connect(
                 settings.postgres_dsn.get_secret_value(),
                 autocommit=True,
-            ) as migration_connection:
-                apply_migration_default_privileges(
-                    migration_connection,
-                    schema=schema,
-                    runtime_role=runtime_role,
-                    retention_role=retention_role,
-                )
+            )
+            apply_migration_default_privileges(
+                migration_connection,
+                schema=schema,
+                runtime_role=runtime_role,
+                retention_role=retention_role,
+            )
         database.migrate()
+        if migration_connection is not None:
+            assert effective_bootstrap_role is not None
+            apply_owner_bootstrap_table_privileges(
+                migration_connection,
+                schema=schema,
+                bootstrap_role=effective_bootstrap_role,
+            )
         if settings.storage_backend == "sqlite":
             assert isinstance(database, SQLiteDatabase)
             _, checkpoint_resource = create_sqlite_checkpointer(database)
@@ -69,6 +85,8 @@ def migrate(
             verify_postgres_checkpoint_schema(database)
         return _status(database, settings, checkpoint_ready=True)
     finally:
+        if migration_connection is not None:
+            migration_connection.close()
         if checkpoint_resource is not None:
             checkpoint_resource.close()
         database.close()
@@ -143,6 +161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "migrate":
         result = migrate(
             settings,
+            bootstrap_role=settings.postgres_bootstrap_role,
             runtime_role=settings.postgres_runtime_role,
             retention_role=settings.postgres_retention_role,
             schema=settings.postgres_schema,

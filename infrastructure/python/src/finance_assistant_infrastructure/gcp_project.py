@@ -285,11 +285,26 @@ class GcloudCommandRunner:
         project; mutation authority is constrained by callers.
         """
 
+        return self._run(arguments, input_text=None)
+
+    def run_with_input(self, arguments: Sequence[str], input_text: str) -> CommandResult:
+        """Execute a bounded command while sending a sensitive value only through stdin.
+
+        The input is never added to the argument vector or reflected by this adapter. Provider
+        stdout and stderr retain the same failure-only debug policy as ``run``.
+        """
+
+        return self._run(arguments, input_text=input_text)
+
+    def _run(self, arguments: Sequence[str], *, input_text: str | None) -> CommandResult:
+        """Own the single subprocess boundary shared by ordinary and stdin-bearing commands."""
+
         try:
             completed = subprocess.run(
                 [self._executable, *arguments, "--quiet"],
                 check=False,
                 capture_output=True,
+                input=input_text,
                 text=True,
                 timeout=120,
             )

@@ -7,16 +7,15 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. A clean-pushed dirty-test transaction at revision
-`dc8aacc` completed the Finance layers, target readback, and handoff after the Cloud Run posture and
-App Platform environment-parser corrections. The operator reports that App Platform registered
-that non-qualifying dirty-test handoff and returned successful application status; no owner
-bootstrap ran. A subsequent Candidate transaction for the same revision stopped at image
-publication because the earlier Buildx copy placed each exact source manifest under a new
-single-child manifest-list digest. Finance now accepts only that exact legacy wrapper without
-retagging and creates future copies in carbon-copy mode with direct tag readback. This source
-change requires a fresh Candidate successor after commit and push. Slice 4 has not exited: there is
-no owner bootstrap or Candidate evidence. Slice 4 exits only when one exact pushed non-`main`
+revision `6aa98b2`. Slice 4 is current. The operator reports that Candidate r20
+(`20261204T060026Z-c5044beb2d31-r20`, source `c5044be`) completed deployment and App Platform
+registration/status readback; no owner bootstrap ran. Review then found that the prior Make target
+invoked a local persistence CLI and could arm SQLite instead of the PSC-only deployed Cloud SQL
+database. The correction introduces a dedicated in-network owner-bootstrap job and identity,
+temporary challenge-secret version, generation-bound validation, and immutable operator evidence.
+Because that correction changes source and foundation posture, r20 remains immutable registered
+history and a clean pushed successor must repeat the Candidate transaction. Slice 4 has not exited:
+there is no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
 revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -120,11 +119,13 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
   assertion. Both attachments independently verify it using the exact issuer, audience, time,
   algorithm, contract-version, key, and JWKS rules in ADR-032.
 - The frontend is a verifying runtime; static Nginx alone is not a valid protected attachment.
-- After App Platform activates the candidate route, a separate `bootstrap-owner` operator step
-  consumes the exact integration bundle and digest, opens a logout/login journey, and creates the
-  initial owner from the independently verified assertion. Only its short-lived one-use challenge
-  may enter the bootstrap route; ordinary runtime requests never bootstrap a Principal. Unknown
-  later subjects remain denied until Finance explicitly provisions them.
+- After App Platform activates the candidate route,
+  `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` validates the exact registered
+  transaction, runs a dedicated Finance job against deployed Cloud SQL, destroys the temporary
+  challenge-secret version, opens a logout/login journey, and creates the initial owner from the
+  independently verified assertion. Only its short-lived one-use challenge may enter the bootstrap
+  route; ordinary runtime requests never bootstrap a Principal. Unknown later subjects remain
+  denied until Finance explicitly provisions them.
 - The Candidate-created owner Principal is retained into Accepted Source staging while
   qualification-created product data is deleted.
 - M12 provisions and qualifies no additional Finance Principal. An ordinary Google account gains
@@ -184,9 +185,9 @@ Finance-owned.
 Under separately approved joint operator authority, App Platform compiles and registers the exact
 Candidate request at the staging route. Any clean, pushed non-`main` branch may qualify only its
 latest exact revision; work-branch evidence does not transfer to a later integration revision.
-Finance then runs `make bootstrap-owner` with the exact bundle and digest, completes the
-logout/login journey, and requires atomic provenance readback before the credential-free layer of
-EVAL-21 can pass. The exact route
+Finance then runs `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`, completes the
+logout/login journey through the deployed database job, and requires its generation-bound immutable
+provenance readback before the credential-free layer of EVAL-21 can pass. The exact route
 `https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
 real Platform login/session/membership, assertion/JWKS verification, Shared VPC and caller IAM,
 longest-mount routing, direct-origin denial, product journeys, failure isolation, complete-
@@ -290,8 +291,8 @@ Delivered in this slice:
 - independent verification at the backend and a replacement non-root frontend ASGI runtime before
   React shell or asset service, with an unauthenticated health probe and no missed-API SPA fallback;
 - Application Principal schema v6 with optional display email, immutable issuer/subject identity,
-  an explicit `make bootstrap-owner` command that consumes the exact bundle and opens a
-  logout/login ceremony, a short-lived one-use challenge, atomic empty-store creation, durable
+  an explicit owner-bootstrap application seam, a short-lived one-use challenge, atomic
+  empty-store creation, durable
   method/bundle/version provenance, resolution-only ordinary runtime requests, explicit later-
   Principal provisioning, and upgrade refusal against reopening a populated legacy store;
 - current application-access v2 and pinned Verified Identity Context v2 compatibility contracts,
@@ -341,8 +342,9 @@ Platform Membership as application authority.
 Limitations and next permitted work: this is Compatibility Qualification only. It did not select or
 create a project, fetch live platform keys, deploy either target, register Finance, exercise the
 Shared Edge, or establish Candidate/Accepted Source evidence. Live key rotation, visitor-header
-replacement, candidate route activation followed by execution of `bootstrap-owner` and exact
-provenance readback, later-login resolution of that same owner through the real restricted route,
+replacement, candidate route activation followed by the M12 Slice 4 deployed-job
+`bootstrap-owner` operation and exact provenance readback, later-login resolution of that same
+owner through the real restricted route,
 direct-origin denial, and retained Principal readback remain Candidate and Accepted Source gates.
 Slice 3 may now implement only the Finance-owned new-project foundation and its unresolved entry
 decisions.
@@ -418,8 +420,10 @@ The delivered roots and interfaces are:
   PSC/private DNS, and migration/qualification/retention jobs behind isolated foundation state;
 - `qualification/app-platform-foundation-plan/`, composing state plus foundation without a backend
   for refresh-disabled credential-free plan qualification;
-- `contracts/deployment/app-platform-foundation.v1.json`, pinning the exact 56-resource type/count
-  allow-list, selected topology, exclusions, and negative claims;
+- `contracts/deployment/app-platform-foundation.v1.json`, which pinned the 56-resource Slice 3
+  baseline and now pins the 64-resource Slice 4 foundation after adding the dedicated
+  owner-bootstrap job/identity/secret posture, while retaining the selected topology, exclusions,
+  and negative claims;
 - a validated bundle-to-Terraform adapter and `make app-platform-foundation-check`, which use only
   temporary expanded variables/provider data and retain a secret-free review summary; and
 - `make app-platform-infrastructure-check`, which qualifies only the current M12 roots, plan, and
@@ -469,13 +473,14 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch. The operator reports successful
-registration and status readback for the complete `dc8aacc` dirty-test handoff; that operation
-grants no Candidate authority and did not bootstrap an owner. Candidate transaction
-`20261204T050646Z-dc8aacccd8d4-r18` then stopped before image publication because the earlier
-digest-preserving Buildx copy had represented each source manifest with a single-child wrapper
-tag. The wrapper correction changes Finance source, so r18 remains immutable failed Candidate
-history and a clean pushed successor must repeat the Candidate transaction**.
+Current delivery state: **in progress on the Slice 4 work branch. Candidate r20
+(`20261204T060026Z-c5044beb2d31-r20`) reached successful App Platform registration and status
+readback for source `c5044be`; the operator did not run owner bootstrap. The subsequent review
+found that the old Make target could write local SQLite rather than deployed Cloud SQL. The
+corrected source provisions and validates a dedicated in-network job/identity, uses one ephemeral
+challenge-secret version, and records exact generation-bound bootstrap evidence. r20 cannot be
+rebound to that changed source/foundation and remains immutable registered history. A clean pushed
+successor must repeat Candidate deployment and registration before bootstrap**.
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -1304,6 +1309,57 @@ Verification evidence for this correction:
 | read-only provider replay | passed for the existing backend, frontend, and Cloud SQL proxy tags; each exact attested child manifest resolved without a copy, retag, delete, or operator-record write |
 | `make app-platform-infrastructure-check` | passed with network access to the Terraform provider registry; 190 infrastructure-package tests passed, all six M12 Terraform roots validated, both credential-free plan assertion sets passed, and 86 scoped backend tests passed |
 | `make verify` | passed; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 190 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+Deployed owner-bootstrap correction on 2026-12-03:
+
+- the operator reports that Candidate r20
+  (`20261204T060026Z-c5044beb2d31-r20`, source
+  `c5044beb2d31e1ebcf1adb44c4c23d4147ff6586`) reached successful App Platform registration and
+  application-status readback. No owner bootstrap ran and the private transaction contains no
+  owner-bootstrap evidence;
+- review found that the prior Make target called a backend persistence CLI from the operator
+  laptop. With no managed database configuration, that command selected its SQLite default; the
+  laptop also cannot reach the PSC-only Cloud SQL address. A successful local command therefore
+  could not prove or create the deployed owner;
+- `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` now accepts only an exact Candidate
+  transaction containing the platform-owned attachment bundle/registration intent, successful
+  registration result, matching active-generation status, applied foundation, and exact backend
+  image. It also requires the active gcloud account frozen in the Deployment Intent;
+- the foundation adds `aifa-staging-bootstrap-owner`, a dedicated
+  `finance-owner-bootstrap` service account and Cloud SQL IAM user, Cloud SQL client/instance-user
+  roles, and a standard-replication Secret Manager container. Only that identity can access the
+  challenge secret. PostgreSQL grants it CONNECT/schema usage and DML only on
+  `application_principals` and `principal_bootstrap_state`; it cannot read Sessions or create
+  schema objects;
+- after explicit approval, the operator proves no enabled challenge version exists, adds one value
+  through gcloud stdin, starts the exact in-network job, waits for a non-secret armed marker, and
+  destroys that version before opening Platform logout/login. Cleanup also runs after failure. The
+  job polls deployed Cloud SQL and emits only bounded Principal/bootstrap readback; and
+- success creates mode-0600 `qualification/owner-bootstrap.v1.json` bound to the source, project,
+  job execution, integration/foundation/platform document digests, active generation, Principal ID,
+  method, contract version, and consumption time. The challenge, secret payload, assertion,
+  issuer, subject, email, session material, and database configuration are absent. Candidate product
+  qualification now requires this record in its prior-evidence set.
+
+This correction changes the source image and the applied foundation, so it cannot be attached to
+r20 after registration. r20 remains immutable registered history and is not Candidate
+Qualification evidence. A clean pushed successor must reconcile the 64-resource reviewed
+foundation, migrate/regrant the dedicated bootstrap database role, register the resulting complete
+generation, and then run the corrected owner ceremony.
+
+Verification evidence for this correction:
+
+| Gate | Result |
+| --- | --- |
+| red/green deployed-state regressions | passed; backend tests prove the in-network job arms and reads the managed repository, consumed state can be recovered without rearming, and the old local browser-bootstrap CLI is absent; infrastructure tests prove stdin-only secret transfer, dedicated job identity/posture, cleanup, browser URL, bounded evidence, exact replay, and refusal after evidence-document drift |
+| `make app-platform-infrastructure-check` | passed with provider-registry access; 196 infrastructure-package tests passed, all six M12 Terraform roots validated, the 64-resource foundation and seven-resource attachment plans passed every policy assertion, and 86 scoped backend tests passed |
+| `make historical-infrastructure-check` | passed; all five retained M11 Terraform roots validated and 39 historical infrastructure tests passed with the optional M12 job-module extension absent from M11 |
+| `make verify` | passed; backend formatting/lint/typing and 574 tests passed with 10 documented skips and 4 deselections at 86% coverage, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 196 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+
+No corrected foundation apply, job execution, Secret Manager version, browser ceremony, owner
+creation, or Candidate product qualification occurred during this implementation verification.
+Those remain external successor-Candidate evidence. Trivy is not installed in the local workspace;
+the required repository scan remains a protected PR check rather than an asserted local result.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

@@ -507,6 +507,7 @@ def test_database_privilege_result_binds_reviewed_sql_and_cleanup_evidence(
         region="us-west1",
         operator_account=intent.authenticated_gcloud_account,
         migration_role="finance-migration@finance-app-staging.iam.gserviceaccount.com",
+        bootstrap_role="finance-owner-bootstrap@finance-app-staging.iam.gserviceaccount.com",
         runtime_role="finance-backend@finance-app-staging.iam.gserviceaccount.com",
         retention_role="finance-retention@finance-app-staging.iam.gserviceaccount.com",
         policy_digest=file_digest(policy_path, "policy"),

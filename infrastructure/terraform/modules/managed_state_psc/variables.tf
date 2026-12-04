@@ -44,8 +44,9 @@ variable "platform_network" {
 
 variable "service_account_emails" {
   type = object({
-    runtime   = string
-    migration = string
-    retention = string
+    runtime         = string
+    migration       = string
+    owner_bootstrap = string
+    retention       = string
   })
 }

@@ -121,15 +121,16 @@ operation into four independently reviewed state layers:
    Run service family.
 
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
-a backend so CI can plan and review their complete 56-resource posture without credentials or
+a backend so CI can plan and review their complete 64-resource posture without credentials or
 cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
 attachment family.
 
 All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
 Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
 service accounts and IAM, alert-only budget, secret metadata without payloads, Cloud SQL
-PostgreSQL, migration/qualification/retention jobs, and the ADR-035 database endpoint/private DNS
-resources. Attachments own exactly the separate private frontend/backend Cloud Run services and
+PostgreSQL, migration/qualification/retention jobs, the dedicated owner-bootstrap job/identity and
+ephemeral challenge-secret metadata, and the ADR-035 database endpoint/private DNS resources.
+Attachments own exactly the separate private frontend/backend Cloud Run services and
 their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
 State, public DNS/OAuth, or former-project cleanup.
 
@@ -304,9 +305,13 @@ creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `fou
 release without persisting key payloads; delegates to the separate approval-gated
 `app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
 before executing the exact migration job; compiles the complete
-handoff; registers both targets atomically; and runs owner bootstrap plus the credential-free
-browser journey. It captures the machine-readable Platform handoff, registration, and active-
-generation results in the transaction rather than asking the operator to restate them. Each
+handoff; registers both targets atomically; and runs
+`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>` plus the credential-free browser
+journey. Owner bootstrap validates the exact registered generation, launches the Finance-owned
+Cloud Run job against deployed Cloud SQL, destroys its temporary challenge-secret version before
+opening Platform login, and writes bounded immutable evidence. It captures the machine-readable
+Platform handoff, registration, and active-generation results in the transaction rather than asking
+the operator to restate them. Each
 Terraform operation still presents its selected identity, project, source, layer, and effects and
 requires explicit approval before provider access and mutation.
 
@@ -323,6 +328,11 @@ make app-platform-migrate DEPLOYMENT_ID=<id>
 make app-platform-attachment-resolution DEPLOYMENT_ID=<id>
 make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
 ```
+
+After the stepwise operator separately creates the handoff and App Platform registers the complete
+generation, run `make bootstrap-owner DEPLOYMENT_ID=<id>`. The old bundle/digest-parameterized
+local backend command is not a deployment interface: it could select SQLite on the operator laptop
+and cannot reach the PSC-only Cloud SQL database.
 
 `app-platform-images-publish`—and its singular `app-platform-image-publish` compatibility
 alias—owns Artifact Registry Docker-helper readiness. The operator does not

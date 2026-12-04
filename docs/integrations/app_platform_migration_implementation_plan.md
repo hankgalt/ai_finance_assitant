@@ -323,14 +323,20 @@ subject, or email in bootstrap state.
 
 The first-owner bootstrap must:
 
-1. run only after the candidate route is active and only for a verified Platform identity;
-2. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
-3. force a Platform logout/login ceremony before the dedicated Finance route can consume the
+1. run only after the candidate route is active and the same Candidate transaction contains exact
+   registration and active-generation readback;
+2. use a dedicated in-network Finance Cloud Run job against deployed Cloud SQL rather than a local
+   persistence default;
+3. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
+4. permit only the dedicated bootstrap service account to read the temporary challenge version,
+   destroy that version before browser login, and retain no payload;
+5. force a Platform logout/login ceremony before the dedicated Finance route can consume the
    challenge;
-4. atomically create the owner Principal from the assertion's verified issuer/subject and consume
+6. atomically create the owner Principal from the assertion's verified issuer/subject and consume
    the durable marker; and
-5. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
-   bundle digest, and identity-contract version.
+7. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
+   bundle digest, and identity-contract version, then bind it to the exact source, execution,
+   generation, and transaction-document digests in immutable operator evidence.
 
 Unknown later subjects are denied until Finance explicitly provisions them. Email remains optional
 display metadata and never selects or transfers a Principal.
@@ -591,9 +597,11 @@ candidate/release evidence.
 7. The Platform Operator runs `application-handoff-check`, then `application-handoff`, inspects the
    compiled Version 3 attachment bundle and registration intent, and runs `platform-register`.
    Registration independently reads both targets and activates neither mapping unless both pass.
-8. Run the explicit Finance owner-bootstrap command, complete its Platform logout/login ceremony,
-   consume the short-lived challenge through the dedicated route, and read back the atomically
-   created owner, then qualify login, restricted admission, both application-side verifiers,
+8. Run `make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`, require the dedicated job to
+   arm deployed Cloud SQL, destroy its temporary challenge-secret version, complete the Platform
+   logout/login ceremony, consume the challenge through the dedicated route, and read back the
+   atomically created owner plus immutable transaction evidence; then qualify login, restricted
+   admission, both application-side verifiers,
    longest-mount routing, product parity, direct-origin denial, data isolation, provider gates,
    failure isolation, accessibility, redaction, and application permissions.
 9. Exercise whole-generation rollback and restore the reviewed predecessor. Preserve separate

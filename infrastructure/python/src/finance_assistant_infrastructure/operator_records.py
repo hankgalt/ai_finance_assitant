@@ -71,6 +71,11 @@ KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
+OWNER_BOOTSTRAP_RELATIVE_PATH = Path("qualification/owner-bootstrap.v1.json")
+PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH = Path("qualification/platform-registration-result.json")
+PLATFORM_GENERATION_STATUS_RELATIVE_PATH = Path("qualification/platform-generation-status.json")
+PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH = Path("handoff/application-attachment-bundle.v3.json")
+PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH = Path("handoff/registration-intent.v3.json")
 BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
 BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
     "terraform/bootstrap/local-apply-checkpoint.v1.json"
@@ -294,6 +299,7 @@ class DatabasePrivilegeOperationRecord(_ClosedModel):
     schema_name: Literal["public"] = "public"
     operator_account: str = Field(min_length=3, max_length=320)
     migration_role: str = Field(min_length=3, max_length=320)
+    bootstrap_role: str | None = Field(default=None, min_length=3, max_length=320)
     runtime_role: str = Field(min_length=3, max_length=320)
     retention_role: str = Field(min_length=3, max_length=320)
     policy_digest: Digest
@@ -414,6 +420,40 @@ class PlatformIntegrationRecord(_ClosedModel):
     integration_bundle_file_digest: Digest
     infrastructure_input_digest: Digest
     imported_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class OwnerBootstrapRecord(_ClosedModel):
+    """Bounded immutable evidence for one deployed-database owner bootstrap."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap"] = "finance-owner-bootstrap"
+    deployment_id: DeploymentId
+    intent_digest: Digest
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    integration_bundle_digest: Digest
+    attachment_bundle_digest: Digest
+    registration_intent_digest: Digest
+    platform_registration_result_digest: Digest
+    platform_generation_status_digest: Digest
+    foundation_output_digest: Digest
+    platform_generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    platform_generation_digest: Digest
+    job_name: Literal["aifa-staging-bootstrap-owner"] = "aifa-staging-bootstrap-owner"
+    execution_name: str = Field(pattern=r"^aifa-staging-bootstrap-owner-[a-z0-9-]{1,40}$")
+    principal_id: str = Field(pattern=r"^principal-[0-9a-f]{64}$")
+    role: Literal["owner"] = "owner"
+    status: Literal["active"] = "active"
+    bootstrap_method: Literal["app_platform_authenticated_login"] = (
+        "app_platform_authenticated_login"
+    )
+    identity_contract_version: Literal[2] = 2
+    display_email_present: bool
+    consumed_at: AwareDatetime
+    observed_at: AwareDatetime
+    challenge_secret_version_destroyed: Literal[True] = True
     secret_payloads_recorded: Literal[False] = False
 
 
@@ -1076,6 +1116,131 @@ class OperatorRecordStore:
         failures = sorted(name for name, valid in bindings.items() if not valid)
         if failures:
             raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
+        return record
+
+    def load_platform_integration(
+        self,
+        deployment_directory: Path,
+    ) -> PlatformIntegrationRecord:
+        """Load the application-validated Platform bundle binding for one transaction."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        record = _read_model(
+            directory / "records/platform-integration.v1.json",
+            PlatformIntegrationRecord,
+            "platform integration",
+        )
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.project_id != intent.project_id
+            or record.project_number != intent.project_number
+            or record.integration_bundle_file_digest
+            != file_digest(directory / PLATFORM_BUNDLE_RELATIVE_PATH, "Platform Integration Bundle")
+        ):
+            raise OperatorRecordError("platform integration disagrees with transaction")
+        return record
+
+    def write_owner_bootstrap(
+        self,
+        deployment_directory: Path,
+        record: OwnerBootstrapRecord,
+    ) -> Path:
+        """Append bounded bootstrap evidence only when every source file remains exact."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        integration = self.load_platform_integration(directory)
+        images = self.load_image_publication(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "intent": record.intent_digest == document_digest(intent),
+            "source": record.application_source_revision == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+            "region": record.region == images.region,
+            "bundle": record.integration_bundle_digest == integration.integration_bundle_digest,
+            "attachment bundle": record.attachment_bundle_digest
+            == file_digest(
+                directory / PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
+                "Platform Application Attachment Bundle",
+            ),
+            "registration intent": record.registration_intent_digest
+            == file_digest(
+                directory / PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
+                "Platform Registration Intent",
+            ),
+            "registration result": record.platform_registration_result_digest
+            == file_digest(
+                directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
+                "Platform registration result",
+            ),
+            "generation status": record.platform_generation_status_digest
+            == file_digest(
+                directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
+                "Platform generation status",
+            ),
+            "foundation output": record.foundation_output_digest
+            == file_digest(
+                directory / "terraform/foundation/output.json",
+                "foundation Terraform output",
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"owner bootstrap disagrees: {', '.join(failures)}")
+        path = directory / OWNER_BOOTSTRAP_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_owner_bootstrap(
+        self,
+        deployment_directory: Path,
+    ) -> OwnerBootstrapRecord:
+        """Load and rebind one immutable owner-bootstrap record."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / OWNER_BOOTSTRAP_RELATIVE_PATH,
+            OwnerBootstrapRecord,
+            "owner bootstrap",
+        )
+        intent = self.load_intent(directory)
+        integration = self.load_platform_integration(directory)
+        images = self.load_image_publication(directory)
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.intent_digest != document_digest(intent)
+            or record.application_source_revision != intent.application_source_revision
+            or record.project_id != intent.project_id
+            or record.region != images.region
+            or record.integration_bundle_digest != integration.integration_bundle_digest
+            or record.attachment_bundle_digest
+            != file_digest(
+                directory / PLATFORM_ATTACHMENT_BUNDLE_RELATIVE_PATH,
+                "Platform Application Attachment Bundle",
+            )
+            or record.registration_intent_digest
+            != file_digest(
+                directory / PLATFORM_REGISTRATION_INTENT_RELATIVE_PATH,
+                "Platform Registration Intent",
+            )
+            or record.platform_registration_result_digest
+            != file_digest(
+                directory / PLATFORM_REGISTRATION_RESULT_RELATIVE_PATH,
+                "Platform registration result",
+            )
+            or record.platform_generation_status_digest
+            != file_digest(
+                directory / PLATFORM_GENERATION_STATUS_RELATIVE_PATH,
+                "Platform generation status",
+            )
+            or record.foundation_output_digest
+            != file_digest(
+                directory / "terraform/foundation/output.json",
+                "foundation Terraform output",
+            )
+        ):
+            raise OperatorRecordError("owner bootstrap disagrees with transaction")
         return record
 
     def write_database_privilege_operation(

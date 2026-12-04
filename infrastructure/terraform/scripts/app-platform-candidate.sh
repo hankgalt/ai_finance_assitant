@@ -390,8 +390,7 @@ say "App Platform activated the complete immutable api/web generation."
 
 stage "Bootstrap, qualify, and enforce the rollback gate"
 make -C "$REPO_ROOT" bootstrap-owner \
-  INTEGRATION_BUNDLE="$TRANSACTION/inputs/platform-integration-bundle.v3.json" \
-  INTEGRATION_BUNDLE_DIGEST="$PLATFORM_BUNDLE_DIGEST"
+  DEPLOYMENT_ID="$DEPLOYMENT_ID"
 ask OWNER_EMAIL "Paste the email displayed for the bootstrapped Finance owner:"
 PRIOR_EVIDENCE="$TEMP_DIR/prior-evidence.json"
 PRIOR_EVIDENCE_ITEMS="$TEMP_DIR/prior-evidence-items.jsonl"
@@ -409,7 +408,8 @@ for relative in \
   handoff/application-handoff-request.v1.json \
   handoff/app-platform-handoff-result.json \
   qualification/platform-registration-result.json \
-  qualification/platform-generation-status.json; do
+  qualification/platform-generation-status.json \
+  qualification/owner-bootstrap.v1.json; do
   selected="$TRANSACTION/$relative"
   [[ -f "$selected" ]] || { warn "required Candidate evidence is missing: $relative"; exit 1; }
   jq -cn --arg path "$relative" --arg sha256 "$(sha256_file "$selected")" \

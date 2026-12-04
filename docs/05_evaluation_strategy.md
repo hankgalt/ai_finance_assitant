@@ -143,9 +143,10 @@ The gate contains these required groups:
    longest-mount routing, and invalid/stale/public target refusal pass.
 3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
    assertion/JWKS contract, strip visitor input, and fail closed; after candidate route activation,
-   the explicit operator command consumes the exact bundle, opens the logout/login ceremony, and
-   uses one short-lived challenge to bootstrap and read back one owner with exact method, time,
-   bundle-digest, and identity-version provenance. Ordinary runtime requests cannot bootstrap;
+   the deployment-bound operator validates the exact active generation, uses one temporary
+   secret-backed challenge to arm deployed Cloud SQL through its dedicated in-network job, destroys
+   that version, opens the logout/login ceremony, and reads back one owner with exact method, time,
+   bundle-digest, identity-version, execution, and generation provenance. Ordinary runtime requests cannot bootstrap;
    later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
    unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
    are denied.

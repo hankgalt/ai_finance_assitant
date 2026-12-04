@@ -14,6 +14,7 @@ def database_role_policy_statements(
     database: str,
     schema: str,
     migration_role: str,
+    bootstrap_role: str,
     runtime_role: str,
     retention_role: str,
 ) -> tuple[str, ...]:
@@ -22,10 +23,16 @@ def database_role_policy_statements(
     database_identifier = _quote_identifier(database)
     schema_identifier = _quote_identifier(schema)
     migration_identifier = _quote_identifier(migration_role)
+    bootstrap_identifier = _quote_identifier(bootstrap_role)
     runtime_identifier = _quote_identifier(runtime_role)
     retention_identifier = _quote_identifier(retention_role)
     statements = [f"REVOKE CREATE ON SCHEMA {schema_identifier} FROM PUBLIC;"]
-    for role in (migration_identifier, runtime_identifier, retention_identifier):
+    for role in (
+        migration_identifier,
+        bootstrap_identifier,
+        runtime_identifier,
+        retention_identifier,
+    ):
         statements.extend(
             (
                 f"GRANT CONNECT ON DATABASE {database_identifier} TO {role};",
@@ -36,6 +43,7 @@ def database_role_policy_statements(
     statements.extend(
         (
             f"GRANT USAGE, CREATE ON SCHEMA {schema_identifier} TO {migration_identifier};",
+            f"GRANT USAGE ON SCHEMA {schema_identifier} TO {bootstrap_identifier};",
             f"GRANT USAGE ON SCHEMA {schema_identifier} TO {runtime_identifier};",
             f"GRANT USAGE ON SCHEMA {schema_identifier} TO {retention_identifier};",
         )
@@ -64,11 +72,28 @@ def migration_default_privilege_statements(
     )
 
 
+def owner_bootstrap_table_privilege_statements(
+    *,
+    schema: str,
+    bootstrap_role: str,
+) -> tuple[str, ...]:
+    """Grant the bootstrap identity only the two tables used by the ceremony."""
+
+    schema_identifier = _quote_identifier(schema)
+    bootstrap_identifier = _quote_identifier(bootstrap_role)
+    return tuple(
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "
+        f"{schema_identifier}.{_quote_identifier(table)} TO {bootstrap_identifier};"
+        for table in ("application_principals", "principal_bootstrap_state")
+    )
+
+
 def database_role_policy_verification_statements(
     *,
     database: str,
     schema: str,
     migration_role: str,
+    bootstrap_role: str,
     runtime_role: str,
     retention_role: str,
 ) -> tuple[str, ...]:
@@ -77,15 +102,19 @@ def database_role_policy_verification_statements(
     database_literal = _quote_literal(database)
     schema_literal = _quote_literal(schema)
     migration_literal = _quote_literal(migration_role)
+    bootstrap_literal = _quote_literal(bootstrap_role)
     runtime_literal = _quote_literal(runtime_role)
     retention_literal = _quote_literal(retention_role)
     expected_search_path = _quote_literal(f"search_path={schema}, pg_catalog")
     policy_checks = (
         f"has_database_privilege({migration_literal}, {database_literal}, 'CONNECT')",
+        f"has_database_privilege({bootstrap_literal}, {database_literal}, 'CONNECT')",
         f"has_database_privilege({runtime_literal}, {database_literal}, 'CONNECT')",
         f"has_database_privilege({retention_literal}, {database_literal}, 'CONNECT')",
         f"has_schema_privilege({migration_literal}, {schema_literal}, 'USAGE')",
         f"has_schema_privilege({migration_literal}, {schema_literal}, 'CREATE')",
+        f"has_schema_privilege({bootstrap_literal}, {schema_literal}, 'USAGE')",
+        f"NOT has_schema_privilege({bootstrap_literal}, {schema_literal}, 'CREATE')",
         f"has_schema_privilege({runtime_literal}, {schema_literal}, 'USAGE')",
         f"NOT has_schema_privilege({runtime_literal}, {schema_literal}, 'CREATE')",
         f"has_schema_privilege({retention_literal}, {schema_literal}, 'USAGE')",
@@ -97,7 +126,12 @@ def database_role_policy_verification_statements(
         "JOIN pg_database AS databases ON databases.oid = settings.setdatabase "
         f"WHERE roles.rolname = {role} AND databases.datname = {database_literal} "
         f"AND {expected_search_path} = ANY(settings.setconfig))"
-        for role in (migration_literal, runtime_literal, retention_literal)
+        for role in (
+            migration_literal,
+            bootstrap_literal,
+            runtime_literal,
+            retention_literal,
+        )
     )
     condition = "\n    AND ".join((*policy_checks, *search_path_checks))
     return (
@@ -118,6 +152,7 @@ def apply_database_role_policy(
     database: str,
     schema: str,
     migration_role: str,
+    bootstrap_role: str,
     runtime_role: str,
     retention_role: str,
 ) -> None:
@@ -127,6 +162,7 @@ def apply_database_role_policy(
         database=database,
         schema=schema,
         migration_role=migration_role,
+        bootstrap_role=bootstrap_role,
         runtime_role=runtime_role,
         retention_role=retention_role,
     ):
@@ -150,11 +186,30 @@ def apply_migration_default_privileges(
         connection.execute(statement)
 
 
+def apply_owner_bootstrap_table_privileges(
+    connection: psycopg.Connection[Any],
+    *,
+    schema: str,
+    bootstrap_role: str,
+) -> None:
+    """Grant only the existing Principal tables after schema migration."""
+
+    for statement in owner_bootstrap_table_privilege_statements(
+        schema=schema,
+        bootstrap_role=bootstrap_role,
+    ):
+        connection.execute(statement)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True)
     parser.add_argument("--schema", required=True)
     parser.add_argument("--migration-role", required=True)
+    parser.add_argument(
+        "--bootstrap-role",
+        help="Dedicated M12 owner-bootstrap role; defaults to runtime for retained M11 workflows.",
+    )
     parser.add_argument("--runtime-role", required=True)
     parser.add_argument("--retention-role", required=True)
     parser.add_argument("--mode", choices=("apply", "verify"), default="apply")
@@ -170,6 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 database=args.database,
                 schema=args.schema,
                 migration_role=args.migration_role,
+                bootstrap_role=args.bootstrap_role or args.runtime_role,
                 runtime_role=args.runtime_role,
                 retention_role=args.retention_role,
             )

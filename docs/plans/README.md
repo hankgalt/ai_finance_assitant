@@ -14,26 +14,27 @@ Status snapshot: 2026-12-03
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. A clean-pushed dirty-test transaction at `dc8aacc`
-  completed both targets and its handoff; the operator reports successful App Platform registration
-  and status readback, but the dirty classification grants no Candidate authority and no owner was
-  bootstrapped. Candidate transaction r18 for the same revision then exposed that the earlier
-  Buildx manifest copy created single-child wrapper tags. Finance now recognizes only an exact
-  wrapper containing the attested digest, refuses multi-child or unrelated descriptors, and uses
-  carbon-copy mode plus direct tag readback for new copies. Because this correction changes source,
-  r18 cannot be rebound and a clean pushed successor is required. No Candidate or owner-bootstrap
-  evidence exists yet.
+  `feat/platform-application-attachments`. The operator reports that Candidate r20
+  (`20261204T060026Z-c5044beb2d31-r20`) deployed and App Platform successfully registered/read back
+  its complete generation. No owner was bootstrapped. Review then found that the prior
+  `bootstrap-owner` Make target ran a local persistence CLI and could select SQLite even though the
+  deployed Cloud SQL database is PSC-only. The correction replaces that seam with a dedicated
+  Finance Cloud Run job, temporary Secret Manager challenge version, exact generation/transaction
+  validation, and immutable bootstrap evidence. It changes both source and foundation posture, so
+  r20 remains immutable registered history and cannot satisfy Candidate Qualification; a clean
+  pushed successor is required.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit and push the image-wrapper correction, pass protected checks, and
-  create a new clean Candidate transaction for that exact successor revision. Reuse only exact
-  immutable assets, reconcile and read back both targets, produce the successor handoff, and obtain
-  Candidate registration/status evidence before running the one-time owner bootstrap. Then run the
-  credential-free EVAL-21 product gate. App Platform must also expose its reviewed whole-generation
-  rollback/restoration lifecycle through a supported operator interface; that evidence remains
-  required for the final Slice 4 gate.
+- **Immediate next step:** Review, commit, and push the deployed owner-bootstrap correction, pass
+  protected checks, and create a new clean Candidate transaction for that exact successor revision.
+  Reconcile the updated foundation/job and both targets, produce the successor handoff, and obtain
+  Candidate registration/status evidence. Then run
+  `make bootstrap-owner DEPLOYMENT_ID=<successor-id>` and the credential-free EVAL-21 product gate.
+  App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
+  through a supported operator interface; that evidence remains required for the final Slice 4
+  gate.
 - **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
   activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
   and prove credential-free restoration before the revision may proceed toward `main`.

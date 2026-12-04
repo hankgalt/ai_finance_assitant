@@ -27,6 +27,9 @@ def _foundation() -> dict[str, object]:
     return {
         "service_account_emails": {
             "migration": "finance-migration@finance-app-staging.iam.gserviceaccount.com",
+            "owner_bootstrap": (
+                "finance-owner-bootstrap@finance-app-staging.iam.gserviceaccount.com"
+            ),
             "runtime": "finance-backend@finance-app-staging.iam.gserviceaccount.com",
             "retention": "finance-retention@finance-app-staging.iam.gserviceaccount.com",
         },
@@ -44,6 +47,7 @@ def test_database_context_is_derived_only_from_foundation_output() -> None:
     assert context.database_name == "aifa"
     assert context.schema_name == "public"
     assert context.migration_role == "finance-migration@finance-app-staging.iam"
+    assert context.bootstrap_role == "finance-owner-bootstrap@finance-app-staging.iam"
     assert context.runtime_role == "finance-backend@finance-app-staging.iam"
     assert context.retention_role == "finance-retention@finance-app-staging.iam"
 

@@ -48,6 +48,7 @@ class PersistenceOperatorSettings(BaseSettings):
     postgres_pool_max_size: int = Field(default=2, ge=1, le=20)
     postgres_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     postgres_schema: str = Field(default="public", min_length=1, max_length=63)
+    postgres_bootstrap_role: str | None = Field(default=None, min_length=1, max_length=63)
     postgres_runtime_role: str | None = Field(default=None, min_length=1, max_length=63)
     postgres_retention_role: str | None = Field(default=None, min_length=1, max_length=63)
     storage_expected_schema_version: int = Field(default=6, ge=1, le=1000)
@@ -66,8 +67,15 @@ class PersistenceOperatorSettings(BaseSettings):
             raise ValueError("PostgreSQL storage requires a DSN")
         if self.storage_backend == "sqlite" and self.postgres_dsn is not None:
             raise ValueError("PostgreSQL DSN cannot be configured for SQLite storage")
+        configured_roles = (
+            self.postgres_bootstrap_role,
+            self.postgres_runtime_role,
+            self.postgres_retention_role,
+        )
         if (self.postgres_runtime_role is None) != (self.postgres_retention_role is None):
             raise ValueError("PostgreSQL runtime and retention roles must be configured together")
-        if self.storage_backend == "sqlite" and self.postgres_runtime_role is not None:
+        if self.postgres_bootstrap_role is not None and self.postgres_runtime_role is None:
+            raise ValueError("PostgreSQL bootstrap role requires runtime and retention roles")
+        if self.storage_backend == "sqlite" and any(role is not None for role in configured_roles):
             raise ValueError("PostgreSQL roles cannot be configured for SQLite storage")
         return self

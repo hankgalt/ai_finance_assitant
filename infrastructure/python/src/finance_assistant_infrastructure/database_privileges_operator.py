@@ -59,6 +59,7 @@ class DatabaseContext:
     database_name: str
     schema_name: str
     migration_role: str
+    bootstrap_role: str
     runtime_role: str
     retention_role: str
 
@@ -89,6 +90,7 @@ def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
         "instance": managed_state.get("instance_name"),
         "database": managed_state.get("database_name"),
         "migration": accounts.get("migration"),
+        "owner_bootstrap": accounts.get("owner_bootstrap"),
         "runtime": accounts.get("runtime"),
         "retention": accounts.get("retention"),
     }
@@ -105,6 +107,7 @@ def database_context(foundation: Mapping[str, Any]) -> DatabaseContext:
         database_name=cast(str, values["database"]),
         schema_name="public",
         migration_role=_database_service_account_role(cast(str, values["migration"])),
+        bootstrap_role=_database_service_account_role(cast(str, values["owner_bootstrap"])),
         runtime_role=_database_service_account_role(cast(str, values["runtime"])),
         retention_role=_database_service_account_role(cast(str, values["retention"])),
     )
@@ -706,6 +709,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     region=images.region,
                     operator_account=active_account,
                     migration_role=context.migration_role,
+                    bootstrap_role=context.bootstrap_role,
                     runtime_role=context.runtime_role,
                     retention_role=context.retention_role,
                     policy_digest=file_digest(policy_path, "database privilege policy"),

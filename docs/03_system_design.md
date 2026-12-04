@@ -684,16 +684,23 @@ Membership is coarse admission only; Finance remains authoritative for Principal
 owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
 Email is optional display metadata, never identity or authority. Finance first emits the complete
 Application Handoff Request from bundle-bound target readback and App Platform activates the
-candidate route. Finance then runs one explicit `bootstrap-owner` operator command with the exact
-integration bundle and digest. The command writes a short-lived one-use challenge, opens an App
-Platform logout journey returning to the Finance bootstrap route, and waits while the intended
-owner completes login. Finance independently verifies the resulting assertion, requires an empty
-Principal table and unused durable marker, atomically creates the owner, consumes the challenge and
-marker, and reads back the owner Principal plus method, time, integration-bundle digest, and
-identity-contract version. It stores no assertion, email, session material, or durable copy of
-current Platform Membership. Ordinary runtime requests never bootstrap a Principal; later subjects
-are denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
-Session; Finance Session archive and deletion remain separate application operations.
+candidate route. Finance then runs
+`make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>`. The operator validates the exact
+active generation and transaction-bound job, creates one temporary challenge-secret version
+through stdin, and starts a dedicated Finance Cloud Run job on the deployed Cloud SQL/PSC path.
+The job's separate service account can read that secret and only the two Principal-bootstrap
+tables; the backend runtime cannot read the secret. After the job reports that deployed state is
+armed, the operator destroys the secret version before opening the App Platform logout journey.
+The intended owner completes login through the Finance bootstrap route. Finance independently
+verifies the resulting assertion, requires an empty Principal table and unused durable marker,
+atomically creates the owner, consumes the challenge and marker, and reads back the owner Principal
+plus method, time, integration-bundle digest, and identity-contract version. The operator writes a
+mode-0600 record bound to the job execution, Platform generation, and exact transaction documents.
+It stores no challenge, assertion, issuer, subject, email, session material, database configuration,
+or durable copy of current Platform Membership. Ordinary runtime requests never bootstrap a
+Principal; later subjects are denied until a Finance Principal is explicitly provisioned. Platform
+logout ends the Platform Session; Finance Session archive and deletion remain separate application
+operations.
 
 ### 15.3 Handoff and lifecycle
 
