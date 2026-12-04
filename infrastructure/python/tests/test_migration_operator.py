@@ -11,6 +11,7 @@ from finance_assistant_infrastructure.gcp_project import CommandResult, GcloudCo
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
     _execution_list,
+    _validate_existing_readback,
     active_execution_names,
     execution_name,
     failure_detail,
@@ -69,6 +70,39 @@ def test_execution_readback_requires_completed_without_failures() -> None:
     document["status"]["failedCount"] = 1  # type: ignore[index]
     with pytest.raises(MigrationOperatorError, match="did not succeed"):
         execution_name(document)
+
+
+def test_migration_readback_proves_owner_bootstrap_schema_version_read() -> None:
+    document = {
+        "document_kind": "finance-migration-readback",
+        "project_id": "finance-app-staging",
+        "project_number": "123456789012",
+        "region": "us-west1",
+        "deployment_stage": "qualification",
+        "application_source_revision": "c" * 40,
+        "backend_image": IMAGE,
+        "database_privilege_result_digest": "sha256:" + "d" * 64,
+        "job_name": "aifa-staging-migrate",
+        "execution_name": "aifa-staging-migrate-abc12",
+        "schema_version": 6,
+        "owner_bootstrap_schema_version_read_granted": True,
+        "status": "succeeded",
+    }
+    inputs = {
+        "project_id": "finance-app-staging",
+        "project_number": "123456789012",
+        "region": "us-west1",
+        "deployment_stage": "qualification",
+        "source_revision": "c" * 40,
+        "backend_image": IMAGE,
+        "privilege_result_digest": "sha256:" + "d" * 64,
+        "job": "aifa-staging-migrate",
+    }
+
+    assert _validate_existing_readback(document, **inputs) == "aifa-staging-migrate-abc12"
+    document.pop("owner_bootstrap_schema_version_read_granted")
+    with pytest.raises(MigrationOperatorError, match="exact transaction"):
+        _validate_existing_readback(document, **inputs)
 
 
 def test_migration_retry_refuses_an_active_exact_job_execution() -> None:

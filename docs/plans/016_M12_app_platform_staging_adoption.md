@@ -1355,9 +1355,10 @@ Deployed owner-bootstrap correction on 2026-12-03:
 - the foundation adds `aifa-staging-bootstrap-owner`, a dedicated
   `finance-owner-bootstrap` service account and Cloud SQL IAM user, Cloud SQL client/instance-user
   roles, and a standard-replication Secret Manager container. Only that identity can access the
-  challenge secret. PostgreSQL grants it CONNECT/schema usage and DML only on
-  `application_principals` and `principal_bootstrap_state`; it cannot read Sessions or create
-  schema objects;
+  challenge secret. PostgreSQL grants it CONNECT/schema usage, DML only on
+  `application_principals` and `principal_bootstrap_state`, and read-only access to
+  `schema_migrations` for the job's compatibility check; it cannot mutate schema history, read
+  Sessions, or create schema objects;
 - after explicit approval, the operator proves no enabled challenge version exists, adds one value
   through gcloud stdin, starts the exact in-network job, waits for a non-secret armed marker, and
   destroys that version before opening Platform logout/login. The Terraform job carries only the
@@ -1432,8 +1433,21 @@ Registration/owner/wizard boundary correction on 2026-12-04:
   declined before any secret version, job execution, browser ceremony, or database change;
 - the read-only verifier passed against actual Candidate r24: attachment revision 24, generation 30,
   generation digest `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`,
-  and active revision `app-platform-edge-g30-a4eac891e397`; and
-- infrastructure formatting, lint, strict typing, and all 206 tests passed; backend formatting,
+  and active revision `app-platform-edge-g30-a4eac891e397`;
+- the first r24 owner-bootstrap execution failed before emitting its armed marker. Bounded Cloud SQL
+  readback identified the exact cause: the dedicated bootstrap role was denied `SELECT` on
+  `schema_migrations`, which the deployed job reads before touching bootstrap state. r24's completed
+  base privilege operation is immutable and remains truthful. The corrective operator flow adds
+  `make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<r24-id>` as an append-only legacy
+  amendment: it shows and separately approves the exact additive grant, chains the amendment to the
+  original result and current clean pushed operator source, verifies the least-privilege posture,
+  and proves removal of temporary Data API/elevated-identity access. It does not create a new
+  Deployment Intent, image, Terraform apply, handoff, or registration. Future transactions install
+  the schema-version read in their normal approved migration and record that fact in the immutable
+  migration readback, so they do not use the amendment. `bootstrap-owner` accepts either that
+  current migration result or the legacy migration-plus-amendment chain and now reports job progress
+  while checking failed execution status during the arm wait; and
+- infrastructure formatting, lint, strict typing, and all 212 tests passed; backend formatting,
   lint, strict typing, and 578 tests passed with 10 documented skips and 4 deselections, including
   all 15 focused Finance-only Candidate workflow tests. No owner-bootstrap job, secret version,
   browser ceremony, Principal creation, Platform mutation, or Finance operator-record write

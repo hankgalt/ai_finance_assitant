@@ -111,6 +111,11 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
     )
     assert 'TABLE "public"."application_principals"' in bootstrap_grants
     assert 'TABLE "public"."principal_bootstrap_state"' in bootstrap_grants
+    assert (
+        'GRANT SELECT ON TABLE "public"."schema_migrations" '
+        'TO "aifa-bootstrap@example.iam"' in bootstrap_grants
+    )
+    assert 'INSERT, UPDATE, DELETE ON TABLE "public"."schema_migrations"' not in bootstrap_grants
     assert "sessions" not in bootstrap_grants
 
 

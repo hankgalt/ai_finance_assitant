@@ -248,6 +248,21 @@ After App Platform registers the complete Candidate generation, bootstrap the in
 make bootstrap-owner DEPLOYMENT_ID=<candidate-deployment-id>
 ```
 
+For a legacy Candidate whose completed immutable database-privilege operation predates the
+owner-bootstrap schema-version read, first run:
+
+```bash
+make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<candidate-deployment-id>
+```
+
+This is an append-only compatibility operation, not a new deployment. It displays the exact
+read-only `schema_migrations` grant, asks separately before preparing and executing it, temporarily
+uses the Data API and operator database identity, verifies the resulting least-privilege posture,
+removes both temporary capabilities, and records a digest-linked amendment beside the original
+unchanged privilege and migration results. New deployment transactions install the grant through
+their ordinary approved `app-platform-migrate` execution, declare it in the migration readback,
+and do not need this amendment.
+
 This is an infrastructure operator, not the backend's local persistence CLI. It validates the
 Candidate intent, active gcloud account, Platform Integration Bundle, exact foundation output,
 backend image, and live `aifa-staging-bootstrap-owner` job. It does not consume or copy Platform

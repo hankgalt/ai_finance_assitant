@@ -17,7 +17,8 @@ The operator laptop cannot reach the PSC-only Cloud SQL database and must not fa
 SQLite. Finance therefore provisions a dedicated `aifa-staging-bootstrap-owner` Cloud Run job on
 the same Shared VPC and Cloud SQL Auth Proxy path as the deployed application. The job has its own
 `finance-owner-bootstrap` service account, Cloud SQL IAM database user, and grants limited to the
-two Principal-bootstrap tables. Only that identity may read the
+two Principal-bootstrap tables plus read-only schema-version inspection of `schema_migrations`.
+It has no mutation privilege on `schema_migrations`. Only that identity may read the
 `finance-staging-owner-bootstrap-challenge` secret; the ordinary backend identity cannot. The
 local operator adds one temporary secret version through gcloud stdin, starts the exact
 source-image-bound job, and waits for its non-secret armed marker. Finance destroys that exact
@@ -28,6 +29,17 @@ uses its dedicated service-account Application Default Credentials to access `la
 the Secret Manager CRC32C response, constrains the challenge format, and never logs or records the
 payload. Execution is permitted only when operator readback proves that no enabled version existed
 before the operator created the single transaction version.
+
+The schema-version read is installed by the normal approved migration job for every new deployment
+transaction and declared in its immutable migration readback. A completed legacy transaction whose
+immutable migration readback predates that proof is not rewritten and does not require a replacement
+Deployment Intent. Instead, an explicit
+`app-platform-owner-bootstrap-prerequisites` operation presents the exact additive `SELECT` grant,
+requires separate operator approvals, temporarily enables the same bounded Data API and operator
+database identity used by the base privilege workflow, verifies both positive and negative grants,
+removes the temporary capability, and appends digest-linked amendment evidence beneath that
+deployment. Owner bootstrap accepts either a current migration readback that declares this grant or
+a legacy migration readback plus the verified amendment result.
 
 After the job has written the short-lived, one-use challenge to deployed Cloud SQL, the operator
 opens an App Platform logout journey whose validated return path is the Finance bootstrap route.

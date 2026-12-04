@@ -14,17 +14,29 @@ import pytest
 
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import CommandResult
+from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import (
+    DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
+    MIGRATION_READBACK_RELATIVE_PATH,
+    DatabasePrivilegeAmendmentOperationRecord,
+    DatabasePrivilegeAmendmentResultRecord,
+    DatabasePrivilegeOperationRecord,
+    DatabasePrivilegeResultRecord,
     ImagePublicationRecord,
     OperatorRecordError,
     OperatorRecordStore,
     RepositoryState,
     build_deployment_intent,
     build_runtime_profile,
+    file_digest,
 )
 from finance_assistant_infrastructure.owner_bootstrap_operator import (
     _open_browser,
+    _require_database_privilege_prerequisite,
     execute_owner_bootstrap,
     validate_job_readback,
 )
@@ -47,7 +59,12 @@ def _private_json(path: Path, value: object) -> None:
     path.chmod(0o600)
 
 
-def _transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path]:
+def _transaction(
+    tmp_path: Path,
+    *,
+    schema_version_read_granted: bool = True,
+) -> tuple[OperatorRecordStore, Path]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
     intent = build_deployment_intent(
         qualification_kind="candidate",
@@ -132,7 +149,110 @@ def _transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path]:
             }
         },
     )
+    policy_path = directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH
+    verification_path = directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH
+    policy = 'GRANT CONNECT ON DATABASE "aifa" TO "finance-migration";\n'
+    if schema_version_read_granted:
+        policy += (
+            'GRANT SELECT ON TABLE "public"."schema_migrations" TO "finance-owner-bootstrap";\n'
+        )
+    policy_path.write_text(policy, encoding="utf-8")
+    verification_path.write_text("SELECT 'finance_database_role_policy_verified';\n")
+    policy_path.chmod(0o600)
+    verification_path.chmod(0o600)
+    operation = DatabasePrivilegeOperationRecord(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        region="us-west1",
+        operator_account=intent.authenticated_gcloud_account,
+        migration_role="finance-migration",
+        bootstrap_role="finance-owner-bootstrap",
+        runtime_role="finance-backend",
+        retention_role="finance-retention",
+        policy_digest=file_digest(policy_path, "database privilege policy"),
+        verification_digest=file_digest(
+            verification_path,
+            "database privilege verification",
+        ),
+        approved_at=NOW,
+    )
+    store.write_database_privilege_operation(directory, operation)
+    store.write_database_privilege_result(
+        directory,
+        DatabasePrivilegeResultRecord(
+            deployment_id=intent.deployment_id,
+            operation_digest=document_digest(operation),
+            policy_digest=operation.policy_digest,
+            verification_digest=operation.verification_digest,
+            completed_at=NOW,
+        ),
+    )
+    _private_json(
+        directory / MIGRATION_READBACK_RELATIVE_PATH,
+        {
+            "contract_version": 1,
+            "document_kind": "finance-migration-readback",
+            "schema_version": 6,
+            "owner_bootstrap_schema_version_read_granted": schema_version_read_granted,
+            "status": "succeeded",
+        },
+    )
     return store, directory
+
+
+def _record_legacy_amendment(store: OperatorRecordStore, directory: Path) -> None:
+    intent = store.load_intent(directory)
+    base_result = store.load_database_privilege_result(directory)
+    policy_path = directory / DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH
+    verification_path = directory / DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH
+    policy_path.parent.mkdir(mode=0o700, parents=True)
+    policy_path.write_text(
+        'GRANT SELECT ON TABLE "public"."schema_migrations" TO "finance-owner-bootstrap";\n',
+        encoding="utf-8",
+    )
+    verification_path.write_text(
+        "SELECT 'finance_owner_bootstrap_schema_read_verified';\n",
+        encoding="utf-8",
+    )
+    policy_path.chmod(0o600)
+    verification_path.chmod(0o600)
+    operation = DatabasePrivilegeAmendmentOperationRecord(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        application_source_revision=intent.application_source_revision,
+        operator_source_revision="d" * 40,
+        base_result_digest=document_digest(base_result),
+        migration_readback_digest=file_digest(
+            directory / MIGRATION_READBACK_RELATIVE_PATH,
+            "Finance migration readback",
+        ),
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        region="us-west1",
+        operator_account=intent.authenticated_gcloud_account,
+        bootstrap_role="finance-owner-bootstrap",
+        policy_digest=file_digest(policy_path, "database privilege amendment policy"),
+        verification_digest=file_digest(
+            verification_path,
+            "database privilege amendment verification",
+        ),
+        approved_at=NOW,
+    )
+    store.write_database_privilege_amendment_operation(directory, operation)
+    store.write_database_privilege_amendment_result(
+        directory,
+        DatabasePrivilegeAmendmentResultRecord(
+            deployment_id=intent.deployment_id,
+            operation_digest=document_digest(operation),
+            base_result_digest=document_digest(base_result),
+            policy_digest=operation.policy_digest,
+            verification_digest=operation.verification_digest,
+            completed_at=NOW,
+        ),
+    )
 
 
 class BootstrapRunner:
@@ -275,6 +395,32 @@ class BootstrapRunner:
                 "",
             )
         raise AssertionError(f"unexpected command: {command}")
+
+
+class FailedArmRunner(BootstrapRunner):
+    """Expose a failed execution before the bounded arm wait expires."""
+
+    def run(self, arguments: Sequence[str]) -> CommandResult:
+        command = tuple(arguments)
+        if command[:2] == ("logging", "read"):
+            self.calls.append(command)
+            return CommandResult(0, "[]", "")
+        if command[:4] == ("run", "jobs", "executions", "describe"):
+            self.calls.append(command)
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "metadata": {"name": "aifa-staging-bootstrap-owner-abc12"},
+                        "status": {
+                            "conditions": [{"type": "Completed", "status": "False"}],
+                            "failedCount": 1,
+                        },
+                    }
+                ),
+                "",
+            )
+        return super().run(arguments)
 
 
 def test_job_readback_accepts_exact_gcloud_service_account_shape() -> None:
@@ -427,6 +573,48 @@ def test_operator_bootstraps_the_exact_candidate_in_deployed_state(tmp_path: Pat
     assert CHALLENGE not in presented
 
 
+def test_owner_bootstrap_accepts_current_base_or_verified_legacy_amendment(
+    tmp_path: Path,
+) -> None:
+    current_store, current_directory = _transaction(tmp_path / "current")
+    _require_database_privilege_prerequisite(current_store, current_directory)
+
+    legacy_store, legacy_directory = _transaction(
+        tmp_path / "legacy",
+        schema_version_read_granted=False,
+    )
+    with pytest.raises(
+        RuntimeError,
+        match="app-platform-owner-bootstrap-prerequisites",
+    ):
+        _require_database_privilege_prerequisite(legacy_store, legacy_directory)
+
+    _record_legacy_amendment(legacy_store, legacy_directory)
+    _require_database_privilege_prerequisite(legacy_store, legacy_directory)
+
+
+def test_failed_job_is_reported_during_arm_wait_and_challenge_is_destroyed(
+    tmp_path: Path,
+) -> None:
+    store, directory = _transaction(tmp_path)
+    runner = FailedArmRunner(store.load_image_publication(directory).backend_image)
+    output = StringIO()
+
+    with pytest.raises(RuntimeError, match="owner-bootstrap execution failed"):
+        execute_owner_bootstrap(
+            store=store,
+            deployment_id=store.load_intent(directory).deployment_id,
+            runner=runner,
+            confirm=lambda _prompt: True,
+            challenge_factory=lambda: CHALLENGE,
+            sleep=lambda _seconds: None,
+            output=output,
+        )
+
+    assert any(command[:4] == ("secrets", "versions", "destroy", "3") for command in runner.calls)
+    assert "Waiting for owner-bootstrap job" in output.getvalue()
+
+
 def test_make_interface_requires_only_the_exact_deployment_id() -> None:
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("bootstrap-owner:", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
@@ -435,6 +623,17 @@ def test_make_interface_requires_only_the_exact_deployment_id() -> None:
     assert "finance_assistant_infrastructure.owner_bootstrap_operator" in target
     assert "INTEGRATION_BUNDLE" not in target
     assert "INTEGRATION_BUNDLE_DIGEST" not in target
+
+
+def test_make_exposes_the_legacy_privilege_amendment_separately() -> None:
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split(
+        "app-platform-owner-bootstrap-prerequisites:",
+        maxsplit=1,
+    )[1].split("\n\n", maxsplit=1)[0]
+
+    assert "--operation owner-bootstrap-schema-read-amendment" in target
+    assert "app-platform-source-check" not in target
 
 
 def test_existing_bootstrap_evidence_rebinds_finance_deployment_inputs(tmp_path: Path) -> None:

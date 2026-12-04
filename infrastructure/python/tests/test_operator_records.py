@@ -16,6 +16,10 @@ from finance_assistant_infrastructure.environment import (
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
+    DATABASE_PRIVILEGE_AMENDMENT_OPERATION_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH,
+    DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH,
     DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
     DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
     DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
@@ -23,8 +27,11 @@ from finance_assistant_infrastructure.operator_records import (
     IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     INTENT_RELATIVE_PATH,
+    MIGRATION_READBACK_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
     RUNTIME_PROFILE_RELATIVE_PATH,
+    DatabasePrivilegeAmendmentOperationRecord,
+    DatabasePrivilegeAmendmentResultRecord,
     DatabasePrivilegeOperationRecord,
     DatabasePrivilegeResultRecord,
     ImagePublicationRecord,
@@ -530,6 +537,91 @@ def test_database_privilege_result_binds_reviewed_sql_and_cleanup_evidence(
     assert store.load_database_privilege_result(directory) == result
     with pytest.raises(OperatorRecordError, match="could not be created"):
         store.write_database_privilege_result(directory, result)
+
+
+def test_database_privilege_amendment_appends_to_the_original_result(
+    tmp_path: Path,
+) -> None:
+    """Preserve the original operation while chaining one exact approved amendment."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    base_policy = directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH
+    base_verification = directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH
+    base_policy.write_text('GRANT CONNECT ON DATABASE "aifa" TO "migration";\n')
+    base_verification.write_text("SELECT 'verified';\n")
+    base_policy.chmod(0o600)
+    base_verification.chmod(0o600)
+    base_operation = DatabasePrivilegeOperationRecord(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        application_source_revision=intent.application_source_revision,
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        region="us-west1",
+        operator_account=intent.authenticated_gcloud_account,
+        migration_role="finance-migration@finance-app-staging.iam",
+        bootstrap_role="finance-owner-bootstrap@finance-app-staging.iam",
+        runtime_role="finance-backend@finance-app-staging.iam",
+        retention_role="finance-retention@finance-app-staging.iam",
+        policy_digest=file_digest(base_policy, "base policy"),
+        verification_digest=file_digest(base_verification, "base verification"),
+        approved_at=datetime(2026, 12, 4, 10, 0, tzinfo=UTC),
+    )
+    store.write_database_privilege_operation(directory, base_operation)
+    base_result = DatabasePrivilegeResultRecord(
+        deployment_id=intent.deployment_id,
+        operation_digest=document_digest(base_operation),
+        policy_digest=base_operation.policy_digest,
+        verification_digest=base_operation.verification_digest,
+        completed_at=datetime(2026, 12, 4, 10, 1, tzinfo=UTC),
+    )
+    store.write_database_privilege_result(directory, base_result)
+    migration_readback = directory / MIGRATION_READBACK_RELATIVE_PATH
+    migration_readback.write_text(
+        '{"document_kind":"finance-migration-readback","schema_version":6}\n'
+    )
+    migration_readback.chmod(0o600)
+    amendment_policy = directory / DATABASE_PRIVILEGE_AMENDMENT_POLICY_RELATIVE_PATH
+    amendment_verification = directory / DATABASE_PRIVILEGE_AMENDMENT_VERIFICATION_RELATIVE_PATH
+    amendment_policy.parent.mkdir(mode=0o700, parents=True)
+    amendment_policy.write_text("GRANT SELECT ON public.schema_migrations TO bootstrap;\n")
+    amendment_verification.write_text("SELECT 'verified';\n")
+    amendment_policy.chmod(0o600)
+    amendment_verification.chmod(0o600)
+    operation = DatabasePrivilegeAmendmentOperationRecord(
+        deployment_id=intent.deployment_id,
+        intent_digest=document_digest(intent),
+        application_source_revision=intent.application_source_revision,
+        operator_source_revision="6" * 40,
+        base_result_digest=document_digest(base_result),
+        migration_readback_digest=file_digest(migration_readback, "migration readback"),
+        project_id=intent.project_id,
+        project_number=intent.project_number,
+        region="us-west1",
+        operator_account=intent.authenticated_gcloud_account,
+        bootstrap_role="finance-owner-bootstrap@finance-app-staging.iam",
+        policy_digest=file_digest(amendment_policy, "amendment policy"),
+        verification_digest=file_digest(amendment_verification, "amendment verification"),
+        approved_at=datetime(2026, 12, 4, 10, 2, tzinfo=UTC),
+    )
+    operation_path = store.write_database_privilege_amendment_operation(directory, operation)
+    result = DatabasePrivilegeAmendmentResultRecord(
+        deployment_id=intent.deployment_id,
+        operation_digest=document_digest(operation),
+        base_result_digest=document_digest(base_result),
+        policy_digest=operation.policy_digest,
+        verification_digest=operation.verification_digest,
+        completed_at=datetime(2026, 12, 4, 10, 3, tzinfo=UTC),
+    )
+    result_path = store.write_database_privilege_amendment_result(directory, result)
+
+    assert operation_path == directory / DATABASE_PRIVILEGE_AMENDMENT_OPERATION_RELATIVE_PATH
+    assert result_path == directory / DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH
+    assert store.load_database_privilege_amendment_operation(directory) == operation
+    assert store.load_database_privilege_amendment_result(directory) == result
+    assert store.load_database_privilege_result(directory) == base_result
 
 
 def test_platform_integration_record_binds_private_bundle_projection_and_project(

@@ -35,16 +35,23 @@ Status snapshot: 2026-12-04
   verification is a read-only Candidate-qualification check over durable App Platform-owned state;
   owner bootstrap independently uses the already imported Platform Integration Bundle and durable
   Finance database.
+- The first r24 owner-bootstrap job execution failed before arming because its dedicated database
+  role could not read `schema_migrations`, which the job must inspect before using the two mutable
+  bootstrap tables. The correction adds that read-only grant to every future migration execution
+  and provides an append-only, separately approved amendment for r24 without changing its
+  Deployment Intent or rewriting its completed privilege evidence.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review and commit the standalone read-only Platform registration
-  verifier and corrected owner-bootstrap boundary. For r24, run
+- **Immediate next step:** Merge and push the corrected owner-bootstrap privilege boundary. Then,
+  for r24, run
   `make app-platform-registration-verify DEPLOYMENT_ID=<r24-id>
   APPS_PLATFORM_REPOSITORY=<absolute-checkout>` as Candidate qualification and independently run
+  `make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<r24-id>` and then
   `make bootstrap-owner DEPLOYMENT_ID=<r24-id>`, followed by the credential-free EVAL-21 product
-  gate.
+  gate. Future deployment transactions install and prove the grant in their normal approved
+  migration execution and skip the amendment task.
   App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
   through a supported operator interface; that evidence remains required for the final Slice 4
   gate.

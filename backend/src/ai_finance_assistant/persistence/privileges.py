@@ -77,14 +77,74 @@ def owner_bootstrap_table_privilege_statements(
     schema: str,
     bootstrap_role: str,
 ) -> tuple[str, ...]:
-    """Grant the bootstrap identity only the two tables used by the ceremony."""
+    """Grant bootstrap mutations only on its two tables plus schema-version readback."""
 
     schema_identifier = _quote_identifier(schema)
     bootstrap_identifier = _quote_identifier(bootstrap_role)
-    return tuple(
+    mutable_table_grants = tuple(
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "
         f"{schema_identifier}.{_quote_identifier(table)} TO {bootstrap_identifier};"
         for table in ("application_principals", "principal_bootstrap_state")
+    )
+    return (
+        *mutable_table_grants,
+        *owner_bootstrap_schema_read_amendment_statements(
+            schema=schema,
+            bootstrap_role=bootstrap_role,
+        ),
+    )
+
+
+def owner_bootstrap_schema_read_amendment_statements(
+    *,
+    schema: str,
+    bootstrap_role: str,
+) -> tuple[str, ...]:
+    """Grant only the schema-version read required by the deployed bootstrap job."""
+
+    schema_identifier = _quote_identifier(schema)
+    bootstrap_identifier = _quote_identifier(bootstrap_role)
+    return (
+        f"GRANT SELECT ON TABLE {schema_identifier}.{_quote_identifier('schema_migrations')} "
+        f"TO {bootstrap_identifier};",
+    )
+
+
+def owner_bootstrap_schema_read_verification_statements(
+    *,
+    schema: str,
+    bootstrap_role: str,
+) -> tuple[str, ...]:
+    """Verify the additive schema read and the unchanged bootstrap-table boundary."""
+
+    bootstrap_literal = _quote_literal(bootstrap_role)
+    schema_migrations = _quote_literal(f"{schema}.schema_migrations")
+    mutable_tables = tuple(
+        _quote_literal(f"{schema}.{table}")
+        for table in ("application_principals", "principal_bootstrap_state")
+    )
+    required = [
+        f"has_table_privilege({bootstrap_literal}, {schema_migrations}, 'SELECT')",
+    ]
+    required.extend(
+        f"NOT has_table_privilege({bootstrap_literal}, {schema_migrations}, '{privilege}')"
+        for privilege in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+    )
+    required.extend(
+        f"has_table_privilege({bootstrap_literal}, {table}, '{privilege}')"
+        for table in mutable_tables
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+    )
+    condition = "\n    AND ".join(required)
+    return (
+        "DO $finance_owner_bootstrap_schema_read$\n"
+        "BEGIN\n"
+        f"  IF NOT ({condition}) THEN\n"
+        "    RAISE EXCEPTION 'Finance owner-bootstrap schema-read verification failed';\n"
+        "  END IF;\n"
+        "END\n"
+        "$finance_owner_bootstrap_schema_read$;",
+        "SELECT 'finance_owner_bootstrap_schema_read_verified' AS verification;",
     )
 
 
@@ -212,25 +272,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--runtime-role", required=True)
     parser.add_argument("--retention-role", required=True)
-    parser.add_argument("--mode", choices=("apply", "verify"), default="apply")
+    parser.add_argument(
+        "--mode",
+        choices=(
+            "apply",
+            "verify",
+            "owner-bootstrap-schema-read-amendment",
+            "verify-owner-bootstrap-schema-read-amendment",
+        ),
+        default="apply",
+    )
     args = parser.parse_args(argv)
-    renderer = (
-        database_role_policy_statements
-        if args.mode == "apply"
-        else database_role_policy_verification_statements
-    )
-    print(
-        "\n".join(
-            renderer(
-                database=args.database,
-                schema=args.schema,
-                migration_role=args.migration_role,
-                bootstrap_role=args.bootstrap_role or args.runtime_role,
-                runtime_role=args.runtime_role,
-                retention_role=args.retention_role,
-            )
+    if args.mode == "owner-bootstrap-schema-read-amendment":
+        statements = owner_bootstrap_schema_read_amendment_statements(
+            schema=args.schema,
+            bootstrap_role=args.bootstrap_role or args.runtime_role,
         )
-    )
+    elif args.mode == "verify-owner-bootstrap-schema-read-amendment":
+        statements = owner_bootstrap_schema_read_verification_statements(
+            schema=args.schema,
+            bootstrap_role=args.bootstrap_role or args.runtime_role,
+        )
+    else:
+        renderer = (
+            database_role_policy_statements
+            if args.mode == "apply"
+            else database_role_policy_verification_statements
+        )
+        statements = renderer(
+            database=args.database,
+            schema=args.schema,
+            migration_role=args.migration_role,
+            bootstrap_role=args.bootstrap_role or args.runtime_role,
+            runtime_role=args.runtime_role,
+            retention_role=args.retention_role,
+        )
+    print("\n".join(statements))
     return 0
 
 

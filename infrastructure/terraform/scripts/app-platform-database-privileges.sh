@@ -4,6 +4,7 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 RECORDS_ROOT="$REPO_ROOT/.operator-records"
 DEPLOYMENT_ID=""
+OPERATION="base"
 
 warn() { printf 'Finance database privilege operation refused: %s\n' "$*" >&2; }
 
@@ -14,12 +15,22 @@ while (($#)); do
       DEPLOYMENT_ID="$2"
       shift 2
       ;;
+    --operation)
+      (($# >= 2)) || { warn "--operation requires a value"; exit 2; }
+      OPERATION="$2"
+      shift 2
+      ;;
     *)
       warn "unsupported argument"
       exit 2
       ;;
   esac
 done
+
+[[ "$OPERATION" == "base" || "$OPERATION" == "owner-bootstrap-schema-read-amendment" ]] || {
+  warn "operation is invalid"
+  exit 2
+}
 
 [[ "$DEPLOYMENT_ID" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*$ ]] || {
   warn "deployment ID is invalid"
@@ -47,14 +58,16 @@ INTENT="$TRANSACTION/records/deployment-intent.v1.json"
   exit 2
 }
 
-(
-  cd "$REPO_ROOT/infrastructure/python"
-  uv run python -m finance_assistant_infrastructure.source_check \
-    --deployment-id "$DEPLOYMENT_ID" >/dev/null
-) || {
-  warn "repository source does not match the deployment intent"
-  exit 2
-}
+if [[ "$OPERATION" == "base" ]]; then
+  (
+    cd "$REPO_ROOT/infrastructure/python"
+    uv run python -m finance_assistant_infrastructure.source_check \
+      --deployment-id "$DEPLOYMENT_ID" >/dev/null
+  ) || {
+    warn "repository source does not match the deployment intent"
+    exit 2
+  }
+fi
 
 read_foundation() {
   local expression="$1"
@@ -105,12 +118,19 @@ render_policy() {
   )
 }
 
-render_policy apply "$POLICY_FILE"
-render_policy verify "$VERIFICATION_FILE"
+if [[ "$OPERATION" == "base" ]]; then
+  render_policy apply "$POLICY_FILE"
+  render_policy verify "$VERIFICATION_FILE"
+  OPERATOR_MODULE="finance_assistant_infrastructure.database_privileges_operator"
+else
+  render_policy owner-bootstrap-schema-read-amendment "$POLICY_FILE"
+  render_policy verify-owner-bootstrap-schema-read-amendment "$VERIFICATION_FILE"
+  OPERATOR_MODULE="finance_assistant_infrastructure.database_privilege_amendment"
+fi
 chmod 600 "$POLICY_FILE" "$VERIFICATION_FILE"
 
 cd "$REPO_ROOT/infrastructure/python"
-uv run python -m finance_assistant_infrastructure.database_privileges_operator \
+uv run python -m "$OPERATOR_MODULE" \
   --deployment-id "$DEPLOYMENT_ID" \
   --policy-file "$POLICY_FILE" \
   --verification-file "$VERIFICATION_FILE"

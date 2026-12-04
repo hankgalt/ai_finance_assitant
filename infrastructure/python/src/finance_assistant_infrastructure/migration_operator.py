@@ -331,6 +331,10 @@ def _validate_existing_readback(
         == privilege_result_digest,
         "job": document.get("job_name") == job,
         "schema": document.get("schema_version") == 6,
+        "owner-bootstrap schema-version read": document.get(
+            "owner_bootstrap_schema_version_read_granted"
+        )
+        is True,
         "status": document.get("status") == "succeeded",
     }
     failures = sorted(name for name, valid in bindings.items() if not valid)
@@ -606,6 +610,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             "job_name": job,
             "execution_name": observed_execution,
             "schema_version": 6,
+            "owner_bootstrap_schema_version_read_granted": True,
             "status": "succeeded",
             "observed_at": datetime.now(UTC).isoformat(),
         }

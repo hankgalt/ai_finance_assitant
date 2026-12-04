@@ -30,7 +30,9 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
+    DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH,
     DEFAULT_OPERATOR_RECORDS_ROOT,
+    MIGRATION_READBACK_RELATIVE_PATH,
     OWNER_BOOTSTRAP_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
     OperatorRecordError,
@@ -73,6 +75,29 @@ class OwnerBootstrapExecutionResult:
 
     status: Literal["created", "unchanged"]
     record: OwnerBootstrapRecord
+
+
+def _require_database_privilege_prerequisite(
+    store: OperatorRecordStore,
+    directory: Path,
+) -> None:
+    """Accept a current migration proof or one verified legacy amendment."""
+
+    store.load_database_privilege_result(directory)
+    store.load_database_privilege_operation(directory)
+    migration = read_private_json(
+        directory / MIGRATION_READBACK_RELATIVE_PATH,
+        "Finance migration readback",
+    )
+    if migration.get("owner_bootstrap_schema_version_read_granted") is True:
+        return
+    amendment_path = directory / DATABASE_PRIVILEGE_AMENDMENT_RESULT_RELATIVE_PATH
+    if not amendment_path.is_file():
+        raise OwnerBootstrapOperatorError(
+            "legacy deployment requires its owner-bootstrap database privilege amendment; "
+            "run make app-platform-owner-bootstrap-prerequisites DEPLOYMENT_ID=<id>"
+        )
+    store.load_database_privilege_amendment_result(directory)
 
 
 def _confirm(prompt: str, diagnostics: OperatorDiagnostics) -> bool:
@@ -419,6 +444,7 @@ def execute_owner_bootstrap(
     existing_path = directory / OWNER_BOOTSTRAP_RELATIVE_PATH
     if existing_path.is_file():
         return OwnerBootstrapExecutionResult("unchanged", store.load_owner_bootstrap(directory))
+    _require_database_privilege_prerequisite(store, directory)
     integration = store.load_platform_integration(directory)
     images = store.load_image_publication(directory)
     job = _foundation_job(directory, integration.integration_bundle_digest)
@@ -468,7 +494,9 @@ def execute_owner_bootstrap(
     execution = ""
     result_document: Mapping[str, Any] | None = None
     try:
+        print("Checking for residual owner-bootstrap challenge versions...", file=output)
         _require_no_enabled_challenge_version(runner, project_id=intent.project_id)
+        print("Creating the temporary owner-bootstrap challenge version...", file=output)
         secret_document = _provider_object(
             runner.run_with_input(
                 [
@@ -485,6 +513,7 @@ def execute_owner_bootstrap(
             "owner-bootstrap challenge creation",
         )
         _, version = _secret_version(secret_document)
+        print("Starting the deployed owner-bootstrap job...", file=output)
         execution_document = _provider_object(
             runner.run(
                 [
@@ -500,6 +529,7 @@ def execute_owner_bootstrap(
             "owner-bootstrap execution start",
         )
         execution = _execution_name(execution_document)
+        print(f"Waiting for owner-bootstrap job {execution} to arm...", file=output)
         for _ in range(60):
             messages = _read_execution_logs(
                 runner,
@@ -509,6 +539,25 @@ def execute_owner_bootstrap(
             result_document = _parse_result(messages)
             if result_document is not None or _ARMED_MARKER in messages:
                 break
+            status = _provider_object(
+                runner.run(
+                    [
+                        "run",
+                        "jobs",
+                        "executions",
+                        "describe",
+                        execution,
+                        f"--project={intent.project_id}",
+                        f"--region={images.region}",
+                        "--format=json",
+                    ]
+                ),
+                "owner-bootstrap execution status",
+            )
+            if _execution_completed(status):
+                raise OwnerBootstrapOperatorError(
+                    "owner-bootstrap execution completed without an armed marker or result"
+                )
             sleep(1.0)
         else:
             raise OwnerBootstrapOperatorError("deployed owner-bootstrap arm was not observed")
@@ -519,8 +568,11 @@ def execute_owner_bootstrap(
         )
         version_destroyed = True
         if result_document is None:
+            print("Owner-bootstrap job armed; temporary challenge version destroyed.", file=output)
+            print("Opening the App Platform logout/login journey...", file=output)
             if not open_browser(_bootstrap_url(bundle, challenge)):
                 raise OwnerBootstrapOperatorError("owner-bootstrap browser could not be opened")
+            print("Waiting for the authenticated owner-bootstrap result...", file=output)
             for _ in range(600):
                 status = _provider_object(
                     runner.run(
