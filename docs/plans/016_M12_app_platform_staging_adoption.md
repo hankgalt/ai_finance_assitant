@@ -1425,10 +1425,15 @@ Registration/owner/wizard boundary correction on 2026-12-04:
   Handoff Request creation. It requires an independently generated Platform Integration Bundle and
   digest, invokes no App Platform repository task, and stops before Platform handoff compilation,
   registration, registration verification, owner bootstrap, and product qualification;
+- owner-bootstrap job validation now normalizes both the Cloud Run API service-account field and
+  the Kubernetes-style `spec.template.spec.template.spec.serviceAccountName` emitted by
+  `gcloud run jobs describe`, while refusing absent, malformed, or disagreeing identities. A
+  read-only r24 replay proved the exact live job reaches the approval boundary and was deliberately
+  declined before any secret version, job execution, browser ceremony, or database change;
 - the read-only verifier passed against actual Candidate r24: attachment revision 24, generation 30,
   generation digest `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`,
   and active revision `app-platform-edge-g30-a4eac891e397`; and
-- infrastructure formatting, lint, strict typing, and all 204 tests passed; backend formatting,
+- infrastructure formatting, lint, strict typing, and all 206 tests passed; backend formatting,
   lint, strict typing, and 578 tests passed with 10 documented skips and 4 deselections, including
   all 15 focused Finance-only Candidate workflow tests. No owner-bootstrap job, secret version,
   browser ceremony, Principal creation, Platform mutation, or Finance operator-record write

@@ -26,6 +26,7 @@ from finance_assistant_infrastructure.operator_records import (
 from finance_assistant_infrastructure.owner_bootstrap_operator import (
     _open_browser,
     execute_owner_bootstrap,
+    validate_job_readback,
 )
 from finance_assistant_infrastructure.platform_inputs import persist_platform_projection
 
@@ -274,6 +275,101 @@ class BootstrapRunner:
                 "",
             )
         raise AssertionError(f"unexpected command: {command}")
+
+
+def test_job_readback_accepts_exact_gcloud_service_account_shape() -> None:
+    """Normalize the Kubernetes-style identity field returned by gcloud run jobs describe."""
+
+    backend_image = (
+        f"us-west1-docker.pkg.dev/{PROJECT_ID}/finance-containers/"
+        f"finance-assistant-backend@sha256:{'a' * 64}"
+    )
+    document = {
+        "apiVersion": "run.googleapis.com/v1",
+        "kind": "Job",
+        "metadata": {"name": "aifa-staging-bootstrap-owner"},
+        "spec": {
+            "template": {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "serviceAccountName": (
+                                "finance-owner-bootstrap@finance-app-staging."
+                                "iam.gserviceaccount.com"
+                            ),
+                            "containers": [
+                                {
+                                    "name": "operator",
+                                    "image": backend_image,
+                                    "command": ["python"],
+                                    "args": [
+                                        "-m",
+                                        "ai_finance_assistant.identity.operator",
+                                        "deployed-bootstrap-owner",
+                                    ],
+                                    "env": [
+                                        {
+                                            "name": ("AIFA_APP_PLATFORM_INTEGRATION_BUNDLE_DIGEST"),
+                                            "value": BUNDLE_DIGEST,
+                                        },
+                                        {
+                                            "name": (
+                                                "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE"
+                                            ),
+                                            "value": (
+                                                "projects/finance-app-staging/secrets/"
+                                                "finance-staging-owner-bootstrap-challenge/"
+                                                "versions/latest"
+                                            ),
+                                        },
+                                    ],
+                                }
+                            ],
+                        }
+                    }
+                }
+            }
+        },
+    }
+
+    validate_job_readback(
+        document,
+        expected_project_id=PROJECT_ID,
+        expected_image=backend_image,
+        expected_bundle_digest=BUNDLE_DIGEST,
+    )
+
+
+def test_job_readback_rejects_disagreeing_service_account_shapes() -> None:
+    expected_identity = "finance-owner-bootstrap@finance-app-staging.iam.gserviceaccount.com"
+    document = {
+        "name": "aifa-staging-bootstrap-owner",
+        "template": {"template": {"serviceAccount": expected_identity}},
+        "spec": {
+            "template": {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "serviceAccountName": (
+                                "another-identity@finance-app-staging.iam.gserviceaccount.com"
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    }
+
+    with pytest.raises(
+        RuntimeError,
+        match="owner-bootstrap job identity is invalid",
+    ):
+        validate_job_readback(
+            document,
+            expected_project_id=PROJECT_ID,
+            expected_image="not-reached",
+            expected_bundle_digest=BUNDLE_DIGEST,
+        )
 
 
 def test_operator_bootstraps_the_exact_candidate_in_deployed_state(tmp_path: Path) -> None:

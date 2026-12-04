@@ -135,6 +135,31 @@ def _find_operator_container(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return matches[0]
 
 
+def _job_service_account_readbacks(document: Mapping[str, Any]) -> tuple[object, ...]:
+    """Return every identity exposed by supported Cloud Run job readback shapes."""
+
+    identities: list[object] = []
+    template = document.get("template")
+    api_task_template = template.get("template") if isinstance(template, Mapping) else None
+    if isinstance(api_task_template, Mapping) and "serviceAccount" in api_task_template:
+        identities.append(api_task_template["serviceAccount"])
+
+    specification = document.get("spec")
+    job_template = specification.get("template") if isinstance(specification, Mapping) else None
+    execution_specification = (
+        job_template.get("spec") if isinstance(job_template, Mapping) else None
+    )
+    task_template = (
+        execution_specification.get("template")
+        if isinstance(execution_specification, Mapping)
+        else None
+    )
+    task_specification = task_template.get("spec") if isinstance(task_template, Mapping) else None
+    if isinstance(task_specification, Mapping) and "serviceAccountName" in task_specification:
+        identities.append(task_specification["serviceAccountName"])
+    return tuple(identities)
+
+
 def validate_job_readback(
     document: Mapping[str, Any],
     *,
@@ -151,12 +176,10 @@ def validate_job_readback(
         raise OwnerBootstrapOperatorError("owner-bootstrap job readback identifies another job")
     if name is None and metadata_name != _JOB_NAME:
         raise OwnerBootstrapOperatorError("owner-bootstrap job readback identifies another job")
-    template = document.get("template")
-    task_template = template.get("template") if isinstance(template, Mapping) else None
     expected_identity = f"finance-owner-bootstrap@{expected_project_id}.iam.gserviceaccount.com"
-    if (
-        not isinstance(task_template, Mapping)
-        or task_template.get("serviceAccount") != expected_identity
+    observed_identities = _job_service_account_readbacks(document)
+    if not observed_identities or any(
+        identity != expected_identity for identity in observed_identities
     ):
         raise OwnerBootstrapOperatorError("owner-bootstrap job identity is invalid")
     container = _find_operator_container(document)
