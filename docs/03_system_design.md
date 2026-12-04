@@ -855,6 +855,11 @@ the exact intent and input-record digests, tool versions, action counts, and pol
 must later consume that exact saved plan without replanning and append a separate result. Provider
 readback—not the local record alone—establishes current cloud state; committed EVAL-21 evidence
 retains only the least-data revision/digest/generation/result links required for qualification.
+Destructive replacements remain refused except for one recovery case: the exact
+`owner_bootstrap` Cloud Run job may be replaced only when Terraform marks that stable
+project/location/name identity as tainted, provider readback reports zero executions, and the
+replacement preserves the identity. The validated-plan record counts that replacement as one
+delete and one create, and the operator must still approve the exact saved plan before apply.
 The operator supplies the externally produced Platform bundle path and independent digest, but
 never supplies a Finance integration-input path. Bundle import application-validates the source,
 derives Candidate, Release, or nonqualifying dirty-test admission from the selected immutable

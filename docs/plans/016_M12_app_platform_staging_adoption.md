@@ -1357,14 +1357,27 @@ only the non-secret resource path and accesses the operator-created version at e
 its dedicated identity. Because that correction changes the source image and job definition, r22
 remains failed immutable history and a clean pushed successor is required.
 
+Candidate r23 (`20261204T161959Z-6400b2708eee-r23`) reached foundation planning but did not apply
+the foundation. Read-only plan replay proved the failed r22 `owner_bootstrap` job was tainted, had
+zero executions, and retained its exact Finance project, `us-west1` location, and
+`aifa-staging-bootstrap-owner` name. Terraform proposed only its delete/create recovery plus safe
+in-place backend-image updates to the other three jobs. The plan policy nevertheless rejected the
+replacement generically. The correction keeps replacement refusal as the default and permits only
+this exact stable-identity, zero-execution, provider-tainted owner-bootstrap job; action evidence
+records one delete and one create and apply still requires explicit operator approval. Executed or
+renamed jobs, other jobs, and every non-job replacement remain refused. Because the correction
+changes the source-bound operator, r23 remains failed immutable history and another clean pushed
+successor is required.
+
 Verification evidence for this correction:
 
 | Gate | Result |
 | --- | --- |
-| red/green deployed-state regressions | passed; backend tests prove the in-network job arms and reads the managed repository, consumed state can be recovered without rearming, and the old local browser-bootstrap CLI is absent; infrastructure tests prove stdin-only secret transfer, dedicated job identity/posture, cleanup, browser URL, bounded evidence, exact replay, and refusal after evidence-document drift |
-| `make app-platform-infrastructure-check` | passed with provider-registry access; 199 infrastructure-package tests passed, all six M12 Terraform roots validated, the 64-resource foundation and seven-resource attachment plans passed every policy assertion, and 86 scoped backend tests passed |
+| red/green deployed-state regressions | passed; backend tests prove the in-network job arms and reads the managed repository, consumed state can be recovered without rearming, and the old local browser-bootstrap CLI is absent; infrastructure tests prove stdin-only secret transfer, dedicated job identity/posture, cleanup, browser URL, bounded evidence, exact replay, refusal after evidence-document drift, acceptance of only the zero-execution tainted owner-bootstrap replacement, and continued refusal for executed or identity-changing replacements |
+| exact r23 read-only plan replay | passed; the corrected validator accepted `{create: 1, delete: 1, no-op: 37, update: 3}`, where the delete/create pair was solely `owner_bootstrap` with `replace_because_tainted`, zero executions, and unchanged project/location/name; no apply occurred |
+| `make app-platform-infrastructure-check` | passed with provider-registry access; 200 infrastructure-package tests passed, all six M12 Terraform roots validated, the 64-resource foundation and seven-resource attachment plans passed every policy assertion, and 86 scoped backend tests passed |
 | `make historical-infrastructure-check` | passed; all five retained M11 Terraform roots validated and 39 historical infrastructure tests passed with the optional M12 job-module extension absent from M11 |
-| `make verify` | passed; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections at 86% coverage, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 199 tests passed; Vite retained its non-failing third-party `use no memo` warning |
+| `make verify` | passed; backend formatting/lint/typing and 577 tests passed with 10 documented skips and 4 deselections at 86% coverage, frontend formatting/lint/typing and 73 tests plus the production build passed, and infrastructure formatting/lint/typing plus 200 tests passed; Vite retained its non-failing third-party `use no memo` warning |
 
 No corrected foundation apply, job execution, Secret Manager version, browser ceremony, owner
 creation, or Candidate product qualification occurred during this implementation verification.

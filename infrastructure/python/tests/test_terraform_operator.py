@@ -265,6 +265,84 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
         )
 
 
+def test_plan_policy_allows_only_the_unexecuted_tainted_owner_bootstrap_job_replacement() -> None:
+    """Recover the exact failed r22 job without broadening destructive-plan authority."""
+
+    document = _plan("foundation")
+    changes = cast(list[dict[str, object]], document["resource_changes"])
+    replacement = next(change for change in changes if change["type"] == "google_cloud_run_v2_job")
+    replacement.update(
+        {
+            "address": (
+                "module.foundation.module.managed_state_jobs.google_cloud_run_v2_job."
+                'operator["owner_bootstrap"]'
+            ),
+            "name": "operator",
+            "index": "owner_bootstrap",
+            "action_reason": "replace_because_tainted",
+            "change": {
+                "actions": ["delete", "create"],
+                "before": {
+                    "execution_count": 0,
+                    "id": (
+                        "projects/finance-app-staging/locations/us-west1/jobs/"
+                        "aifa-staging-bootstrap-owner"
+                    ),
+                    "location": "us-west1",
+                    "name": "aifa-staging-bootstrap-owner",
+                    "project": "finance-app-staging",
+                },
+                "after": {
+                    "location": "us-west1",
+                    "name": "aifa-staging-bootstrap-owner",
+                    "project": "finance-app-staging",
+                },
+            },
+        }
+    )
+
+    result = review_layer_plan(
+        document,
+        "foundation",
+        expected_project_id="finance-app-staging",
+    )
+
+    assert result == {
+        "create": sum(EXPECTED_RESOURCE_TYPE_COUNTS["foundation"].values()),
+        "delete": 1,
+        "no-op": 0,
+        "update": 0,
+    }
+
+    before = cast(dict[str, object], cast(dict[str, object], replacement["change"])["before"])
+    before["execution_count"] = 1
+    with pytest.raises(TerraformOperatorError, match="successor action"):
+        review_layer_plan(
+            document,
+            "foundation",
+            expected_project_id="finance-app-staging",
+        )
+
+    before["execution_count"] = 0
+    after = cast(dict[str, object], cast(dict[str, object], replacement["change"])["after"])
+    after["name"] = "unexpected-job"
+    with pytest.raises(TerraformOperatorError, match="successor action"):
+        review_layer_plan(
+            document,
+            "foundation",
+            expected_project_id="finance-app-staging",
+        )
+
+    after["name"] = "aifa-staging-bootstrap-owner"
+    replacement["index"] = "migration"
+    with pytest.raises(TerraformOperatorError, match="successor action"):
+        review_layer_plan(
+            document,
+            "foundation",
+            expected_project_id="finance-app-staging",
+        )
+
+
 def test_rejected_plan_does_not_leave_an_incomplete_retry_blocker(tmp_path: Path) -> None:
     """A failed policy review must leave no unvalidated saved-plan stage behind."""
 

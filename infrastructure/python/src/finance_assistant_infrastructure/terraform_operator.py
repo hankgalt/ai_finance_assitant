@@ -386,13 +386,62 @@ class GcloudBootstrapStateInspector:
         )
 
 
+def _is_safe_tainted_owner_bootstrap_replacement(
+    resource: Mapping[str, Any],
+    change: Mapping[str, Any],
+    *,
+    layer: TerraformLayer,
+    expected_project_id: str | None,
+) -> bool:
+    """Allow recovery of only the never-executed failed owner-bootstrap job."""
+
+    if (
+        layer != "foundation"
+        or expected_project_id is None
+        or resource.get("address")
+        != (
+            "module.foundation.module.managed_state_jobs.google_cloud_run_v2_job."
+            'operator["owner_bootstrap"]'
+        )
+        or resource.get("type") != "google_cloud_run_v2_job"
+        or resource.get("name") != "operator"
+        or resource.get("index") != "owner_bootstrap"
+        or resource.get("action_reason") != "replace_because_tainted"
+        or change.get("actions") != ["delete", "create"]
+        or change.get("replace_paths") not in (None, [])
+    ):
+        return False
+    before = change.get("before")
+    after = change.get("after")
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return False
+    project = before.get("project")
+    location = before.get("location")
+    name = before.get("name")
+    if (
+        before.get("execution_count") != 0
+        or project != expected_project_id
+        or after.get("project") != project
+        or not isinstance(location, str)
+        or not location
+        or after.get("location") != location
+        or name != "aifa-staging-bootstrap-owner"
+        or after.get("name") != name
+        or before.get("id") != f"projects/{project}/locations/{location}/jobs/{name}"
+    ):
+        return False
+    return before.get("deletion_protection") in (None, False) and after.get(
+        "deletion_protection"
+    ) in (None, False)
+
+
 def review_layer_plan(
     plan: Mapping[str, Any],
     layer: TerraformLayer,
     *,
     expected_project_id: str | None = None,
 ) -> dict[str, int]:
-    """Require the exact resource family and only bounded create/no-op/safe-update actions."""
+    """Require the exact family and bounded create/no-op/update or failed-job recovery."""
 
     changes = plan.get("resource_changes")
     if not isinstance(changes, list) or not changes:
@@ -407,13 +456,24 @@ def review_layer_plan(
         if not isinstance(resource_type, str) or not isinstance(change, Mapping):
             raise TerraformOperatorError("Terraform plan contains a malformed resource")
         actions = change.get("actions")
-        if not isinstance(actions, list) or len(actions) != 1:
-            raise TerraformOperatorError("Terraform plan contains a mutating successor action")
-        action = actions[0]
-        if action not in {"create", "no-op", "update"}:
-            raise TerraformOperatorError("Terraform plan contains a mutating successor action")
-        if action == "update" and resource_type not in SAFE_UPDATE_RESOURCE_TYPES[layer]:
-            raise TerraformOperatorError("Terraform plan contains an unsafe in-place update")
+        replacement = _is_safe_tainted_owner_bootstrap_replacement(
+            raw_change,
+            change,
+            layer=layer,
+            expected_project_id=expected_project_id,
+        )
+        if replacement:
+            action_counts["delete"] += 1
+            action_counts["create"] += 1
+        else:
+            if not isinstance(actions, list) or len(actions) != 1:
+                raise TerraformOperatorError("Terraform plan contains a mutating successor action")
+            action = actions[0]
+            if action not in {"create", "no-op", "update"}:
+                raise TerraformOperatorError("Terraform plan contains a mutating successor action")
+            if action == "update" and resource_type not in SAFE_UPDATE_RESOURCE_TYPES[layer]:
+                raise TerraformOperatorError("Terraform plan contains an unsafe in-place update")
+            action_counts[action] += 1
         after = change.get("after")
         if not isinstance(after, Mapping):
             raise TerraformOperatorError("Terraform plan contains malformed planned values")
@@ -425,7 +485,6 @@ def review_layer_plan(
         ):
             raise TerraformOperatorError("Terraform plan contains a non-Finance resource project")
         type_counts[resource_type] += 1
-        action_counts[action] += 1
     expected = EXPECTED_RESOURCE_TYPE_COUNTS[layer]
     if dict(type_counts) != expected:
         raise TerraformOperatorError("Terraform plan resource family does not match the layer")

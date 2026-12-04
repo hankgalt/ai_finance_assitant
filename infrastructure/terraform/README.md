@@ -266,6 +266,13 @@ without replanning. Slice 4 owns the live credential-free Candidate deployment a
 Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
 profile and then proves credential-free restoration.
 
+Plan policy refuses replacements by default. It permits only one bounded failed-apply recovery:
+Terraform may replace the exact `owner_bootstrap` Cloud Run job when the provider marks that job
+tainted, its project/location/name identity is unchanged, and provider readback proves it has never
+executed. The review records that action as one delete plus one create and preserves the normal
+explicit apply approval. An executed job, identity change, other Cloud Run job, or any replacement
+of database, PSC, IAM, service-account, secret, or DNS resources remains refused.
+
 Bootstrap preserves that plan/apply separation while making the state bucket reusable across
 immutable deployment transactions. Before planning, Finance reads the exact bucket and
 `bootstrap/default.tfstate`. If both are absent, the transaction records `local_create`,

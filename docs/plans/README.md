@@ -26,16 +26,20 @@ Status snapshot: 2026-12-04
   environment referenced Secret Manager `latest` before the operator-created temporary version
   existed. The current correction removes that apply-time dependency: Terraform supplies only a
   non-secret resource path and the dedicated job retrieves and integrity-checks the temporary
-  version at execution. No owner was bootstrapped; r22 remains failed immutable history and another
+  version at execution. Candidate r23 then stopped before foundation apply because Terraform
+  correctly marked the failed, never-executed r22 owner-bootstrap job tainted while Finance plan
+  policy rejected every replacement indiscriminately. The bounded correction permits only that
+  exact stable-identity, zero-execution tainted-job recovery and retains explicit saved-plan apply
+  approval. No owner was bootstrapped; r22 and r23 remain failed immutable history and another
   clean successor is required.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Review, commit, and push the runtime Secret Manager retrieval correction,
-  pass protected checks, and create a new clean Candidate transaction for that exact successor revision.
-  Reconcile the updated foundation/job and both targets, produce the successor handoff, and obtain
-  Candidate registration/status evidence. Then run
+- **Immediate next step:** Review, commit, and push the bounded tainted owner-bootstrap job recovery,
+  pass protected checks, and create a new clean Candidate transaction for that exact successor
+  revision. Reconcile the updated foundation/job and both targets, produce the successor handoff,
+  and obtain Candidate registration/status evidence. Then run
   `make bootstrap-owner DEPLOYMENT_ID=<successor-id>` and the credential-free EVAL-21 product gate.
   App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
   through a supported operator interface; that evidence remains required for the final Slice 4
