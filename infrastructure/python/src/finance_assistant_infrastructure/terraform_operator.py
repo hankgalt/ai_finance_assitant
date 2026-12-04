@@ -74,19 +74,19 @@ EXPECTED_RESOURCE_TYPE_COUNTS: dict[TerraformLayer, dict[str, int]] = {
     },
     "foundation": {
         "google_billing_budget": 1,
-        "google_cloud_run_v2_job": 3,
+        "google_cloud_run_v2_job": 4,
         "google_compute_address": 1,
         "google_compute_forwarding_rule": 1,
         "google_dns_managed_zone": 1,
         "google_dns_record_set": 1,
-        "google_project_iam_member": 6,
-        "google_secret_manager_secret": 2,
-        "google_secret_manager_secret_iam_member": 2,
-        "google_service_account": 5,
-        "google_service_account_iam_member": 5,
+        "google_project_iam_member": 8,
+        "google_secret_manager_secret": 3,
+        "google_secret_manager_secret_iam_member": 3,
+        "google_service_account": 6,
+        "google_service_account_iam_member": 6,
         "google_sql_database": 1,
         "google_sql_database_instance": 1,
-        "google_sql_user": 3,
+        "google_sql_user": 4,
     },
     "attachments": {
         "google_cloud_run_v2_service": 2,
@@ -759,10 +759,12 @@ def load_validated_plan_if_present(
     plan_path = layer_directory / "plan.tfplan"
     rendered_path = layer_directory / "plan.json"
     record_path = deployment_directory / "records" / f"{layer}-validated-plan.v1.json"
-    if not _complete_asset_set(
-        (plan_path, rendered_path, record_path),
-        "Terraform plan stage",
-    ):
+    plan_present = _present(plan_path)
+    rendered_present = _present(rendered_path)
+    record_present = _present(record_path)
+    if record_present and not (plan_present and rendered_present):
+        raise TerraformOperatorError("Terraform plan stage is incomplete")
+    if not record_present:
         return None
     try:
         record = ValidatedTerraformPlanRecord.model_validate(
@@ -896,6 +898,17 @@ def create_layer_plan(
     read_private_json(variables_path, "Terraform variables")
     plan_path = layer_directory / "plan.tfplan"
     rendered_path = layer_directory / "plan.json"
+    record_path = deployment_directory / "records" / f"{layer}-validated-plan.v1.json"
+    if _present(record_path):
+        raise TerraformOperatorError("Terraform plan stage is incomplete")
+    for unvalidated_path in (plan_path, rendered_path):
+        if _present(unvalidated_path):
+            try:
+                unvalidated_path.unlink()
+            except OSError as error:
+                raise TerraformOperatorError(
+                    "unvalidated Terraform plan stage could not be replaced"
+                ) from error
     selection: TerraformBootstrapBackendSelection | None = None
     if layer == "bootstrap":
         selection = _ensure_bootstrap_backend_selection(
@@ -913,62 +926,76 @@ def create_layer_plan(
         environment=environment,
         timeout_seconds=180,
     )
-    arguments = [
-        "terraform",
-        "plan",
-        "-input=false",
-        "-lock-timeout=60s",
-        "-no-color",
-        f"-out={plan_path}",
-        f"-var-file={variables_path}",
-    ]
-    runner.run(arguments, cwd=root, environment=environment, timeout_seconds=900)
-    try:
-        plan_path.chmod(0o600)
-    except OSError as error:
-        raise TerraformOperatorError("saved Terraform plan could not be protected") from error
-    rendered = runner.run(
-        ["terraform", "show", "-json", str(plan_path)],
-        cwd=root,
-        environment=environment,
-        timeout_seconds=180,
-    )
-    try:
-        plan_document = cast(dict[str, Any], json.loads(rendered))
-    except (json.JSONDecodeError, TypeError) as error:
-        raise TerraformOperatorError("Terraform plan JSON is invalid") from error
-    resource_counts = review_layer_plan(
-        plan_document,
-        layer,
-        expected_project_id=intent.project_id,
-    )
-    _private_write(rendered_path, json.dumps(plan_document, indent=2, sort_keys=True))
-    version_output = runner.run(
-        ["terraform", "version", "-json"],
-        cwd=root,
-        environment=environment,
-        timeout_seconds=30,
-    )
-    try:
-        version = json.loads(version_output)
-        terraform_version = version["terraform_version"]
-        provider_versions = version.get("provider_selections", {})
-        if not isinstance(terraform_version, str) or not isinstance(provider_versions, dict):
-            raise TypeError
-    except (json.JSONDecodeError, KeyError, TypeError) as error:
-        raise TerraformOperatorError("Terraform version readback is invalid") from error
-    record = ValidatedTerraformPlanRecord(
-        deployment_id=intent.deployment_id,
-        plan_kind=layer,
-        intent_digest=document_digest(intent),
-        input_record_digests=_plan_input_digests(deployment_directory, layer),
-        saved_plan_digest=file_digest(plan_path, "saved Terraform plan"),
-        rendered_plan_digest=file_digest(rendered_path, "rendered Terraform plan"),
-        terraform_version=terraform_version,
-        provider_versions={str(key): str(value) for key, value in provider_versions.items()},
-        resource_action_counts=resource_counts,
-        validated_at=datetime.now(UTC),
-    )
+    with tempfile.TemporaryDirectory(prefix=".plan-stage-", dir=layer_directory) as temporary:
+        temporary_directory = Path(temporary)
+        temporary_plan = temporary_directory / "plan.tfplan"
+        temporary_rendered = temporary_directory / "plan.json"
+        arguments = [
+            "terraform",
+            "plan",
+            "-input=false",
+            "-lock-timeout=60s",
+            "-no-color",
+            f"-out={temporary_plan}",
+            f"-var-file={variables_path}",
+        ]
+        runner.run(arguments, cwd=root, environment=environment, timeout_seconds=900)
+        try:
+            temporary_plan.chmod(0o600)
+        except OSError as error:
+            raise TerraformOperatorError("saved Terraform plan could not be protected") from error
+        rendered = runner.run(
+            ["terraform", "show", "-json", str(temporary_plan)],
+            cwd=root,
+            environment=environment,
+            timeout_seconds=180,
+        )
+        try:
+            plan_document = cast(dict[str, Any], json.loads(rendered))
+        except (json.JSONDecodeError, TypeError) as error:
+            raise TerraformOperatorError("Terraform plan JSON is invalid") from error
+        resource_counts = review_layer_plan(
+            plan_document,
+            layer,
+            expected_project_id=intent.project_id,
+        )
+        _private_write(
+            temporary_rendered,
+            json.dumps(plan_document, indent=2, sort_keys=True),
+        )
+        version_output = runner.run(
+            ["terraform", "version", "-json"],
+            cwd=root,
+            environment=environment,
+            timeout_seconds=30,
+        )
+        try:
+            version = json.loads(version_output)
+            terraform_version = version["terraform_version"]
+            provider_versions = version.get("provider_selections", {})
+            if not isinstance(terraform_version, str) or not isinstance(provider_versions, dict):
+                raise TypeError
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            raise TerraformOperatorError("Terraform version readback is invalid") from error
+        record = ValidatedTerraformPlanRecord(
+            deployment_id=intent.deployment_id,
+            plan_kind=layer,
+            intent_digest=document_digest(intent),
+            input_record_digests=_plan_input_digests(deployment_directory, layer),
+            saved_plan_digest=file_digest(temporary_plan, "saved Terraform plan"),
+            rendered_plan_digest=file_digest(temporary_rendered, "rendered Terraform plan"),
+            terraform_version=terraform_version,
+            provider_versions={str(key): str(value) for key, value in provider_versions.items()},
+            resource_action_counts=resource_counts,
+            validated_at=datetime.now(UTC),
+        )
+        try:
+            os.replace(temporary_plan, plan_path)
+            os.replace(temporary_rendered, rendered_path)
+        except OSError as error:
+            raise TerraformOperatorError(
+                "validated Terraform plan could not be installed"
+            ) from error
     store.write_validated_plan(deployment_directory, record)
     return record
 

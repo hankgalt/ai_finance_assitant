@@ -265,6 +265,65 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
         )
 
 
+def test_rejected_plan_does_not_leave_an_incomplete_retry_blocker(tmp_path: Path) -> None:
+    """A failed policy review must leave no unvalidated saved-plan stage behind."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform/foundation/variables.tfvars.json"
+    variables.write_text(json.dumps({"project_id": intent.project_id}) + "\n", encoding="utf-8")
+    variables.chmod(0o600)
+    rejected = _plan("foundation")
+    cast(list[object], rejected["resource_changes"]).pop()
+
+    with pytest.raises(TerraformOperatorError, match="resource family"):
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="foundation",
+            runner=FakeTerraformRunner(rejected, output_layer="foundation"),
+        )
+
+    assert not (directory / "terraform/foundation/plan.tfplan").exists()
+    assert not (directory / "terraform/foundation/plan.json").exists()
+    assert not (directory / "records/foundation-validated-plan.v1.json").exists()
+
+
+def test_plan_creation_replaces_only_unrecorded_partial_assets(tmp_path: Path) -> None:
+    """Recover an orphaned saved plan while refusing damage to durable validation evidence."""
+
+    store = OperatorRecordStore(tmp_path / ".operator-records")
+    intent, profile = _candidate_intent()
+    directory = store.write_intent(intent, profile)
+    variables = directory / "terraform/foundation/variables.tfvars.json"
+    variables.write_text(json.dumps({"project_id": intent.project_id}) + "\n", encoding="utf-8")
+    variables.chmod(0o600)
+    plan_path = directory / "terraform/foundation/plan.tfplan"
+    plan_path.write_bytes(b"orphaned-unvalidated-plan")
+
+    created = create_layer_plan(
+        store=store,
+        deployment_directory=directory,
+        layer="foundation",
+        runner=FakeTerraformRunner(_plan("foundation"), output_layer="foundation"),
+    )
+
+    assert created.plan_kind == "foundation"
+    assert plan_path.read_bytes() == b"synthetic-saved-plan"
+    record_path = directory / "records/foundation-validated-plan.v1.json"
+    assert record_path.is_file()
+    plan_path.unlink()
+    with pytest.raises(TerraformOperatorError, match="plan stage is incomplete"):
+        create_layer_plan(
+            store=store,
+            deployment_directory=directory,
+            layer="foundation",
+            runner=FakeTerraformRunner(_plan("foundation"), output_layer="foundation"),
+        )
+    assert record_path.is_file()
+
+
 def test_gcloud_bootstrap_state_inspector_distinguishes_absent_partial_and_managed() -> None:
     """Select remote reuse only after the exact one-bucket state is independently read back."""
 

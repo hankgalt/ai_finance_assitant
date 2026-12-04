@@ -19,6 +19,7 @@ from finance_assistant_infrastructure.foundation_plan import (
     qualify_foundation_plan,
     review_foundation_plan,
 )
+from finance_assistant_infrastructure.terraform_operator import EXPECTED_RESOURCE_TYPE_COUNTS
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 INTEGRATION_INPUT = (
@@ -432,6 +433,19 @@ def test_committed_foundation_evidence_matches_reviewed_resource_policy() -> Non
     assert assertions["cloud_run_attachment_services"] is False
     assert assertions["application_registration"] is False
     assert assertions["database_tls_required"] is True
+
+
+def test_layer_operator_resource_families_match_the_reviewed_foundation_contract() -> None:
+    """Keep live exact-plan policy synchronized with the reviewed Slice 4 foundation family."""
+
+    policy = _document(DEFAULT_POLICY)
+    expected = cast(dict[str, int], policy["required_resource_type_counts"])
+    actual: dict[str, int] = {}
+    for layer in ("bootstrap", "delivery", "foundation"):
+        for resource_type, count in EXPECTED_RESOURCE_TYPE_COUNTS[layer].items():
+            actual[resource_type] = actual.get(resource_type, 0) + count
+
+    assert actual == expected
 
 
 def test_foundation_qualification_replaces_the_historical_remote_plan_job() -> None:

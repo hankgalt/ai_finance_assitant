@@ -262,8 +262,10 @@ def test_layer_deployment_creates_all_stages_then_skips_the_exact_result(
     assert tuple(runner.calls) == calls_after_create
 
 
-def test_layer_deployment_refuses_changed_input_and_partial_plan(tmp_path: Path) -> None:
-    """Never treat mere file presence as resumable immutable evidence."""
+def test_layer_deployment_refuses_changed_input_and_replans_unrecorded_partial_plan(
+    tmp_path: Path,
+) -> None:
+    """Never trust mere files, but permit explicit replanning of unrecorded partial assets."""
 
     store, directory = _transaction(tmp_path)
     variables = directory / "terraform/bootstrap/variables.tfvars.json"
@@ -282,13 +284,16 @@ def test_layer_deployment_refuses_changed_input_and_partial_plan(tmp_path: Path)
         encoding="utf-8",
     )
     (directory / "terraform/bootstrap/plan.tfplan").write_bytes(b"orphaned")
-    with pytest.raises(LayerDeploymentError, match="plan stage is incomplete"):
-        inspect_layer_progress(
-            store=store,
-            deployment_directory=directory,
-            layer="bootstrap",
-            project_environment=_project_environment(),
-        )
+    progress = inspect_layer_progress(
+        store=store,
+        deployment_directory=directory,
+        layer="bootstrap",
+        project_environment=_project_environment(),
+    )
+    assert progress.input is True
+    assert progress.plan is False
+    assert progress.apply is False
+    assert progress.output is False
 
 
 def test_delivery_requires_complete_exact_bootstrap_evidence(tmp_path: Path) -> None:
