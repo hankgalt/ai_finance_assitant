@@ -1,8 +1,8 @@
 # Apps Platform update review — 2026-11-28
 
-Status: **primary-source findings for the proposed, inactive Finance M12 / PR-018 / ADR-031 /
-EVAL-21 planning slice; no Finance authority, implementation, registration, cloud operation, or
-cleanup is authorized by this review**
+Status: **Supporting primary-source findings that informed PR-018, ADR-031 through ADR-033, M12
+through M14, and EVAL-21; this review authorizes no implementation, registration, cloud operation,
+or cleanup**
 
 ## Baseline and method
 
@@ -223,10 +223,14 @@ authority.
    and repeat the complete release gate
    ([Slice 7 and Slice 8](https://github.com/comfforts/apps-platform/blob/b408bdfbc496de9d992c75b1e3f983748b7d573f/docs/plans/ap_m9/w12_real_application_staging_adoption.md#L308-L370)).
 
-6. **First-owner bootstrap follows route activation.** The plan puts verified bootstrap inside the
-   activated, jointly authorized candidate journey rather than before registration. The exact
-   authority must still decide and prove whether that Principal/state is retained into the
-   Accepted Source release or reset under a separately safe rule.
+6. **Historical review conclusion — superseded by the current ADR-034.** This review correctly
+   placed first-owner bootstrap after route activation. Current Finance authority keeps that
+   ordering but defines `make bootstrap-owner` as a standalone one-time application operation, not
+   a deployment transaction or Platform-generation operation. It temporarily arms the existing
+   schema-v6 singleton through an operator IAM database identity, removes that capability on exit,
+   and accepts the immutable owner issuer and subject only from the signed assertion returned to
+   the Finance bootstrap route. Candidate Qualification separately verifies registration and the
+   resulting application behavior.
 
 7. **The former label blocker is closed.** `environment=qualification` is required posture for the
    candidate stage and `environment=staging` for release; neither label is itself qualification

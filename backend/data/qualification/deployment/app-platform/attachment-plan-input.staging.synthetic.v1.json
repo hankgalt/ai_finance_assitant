@@ -1,0 +1,75 @@
+{
+  "configuration": {
+    "application_source_revision": "5555555555555555555555555555555555555555",
+    "attachment_revision": 1,
+    "backend_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "backend_service_account_email": "finance-backend@finance-app-staging.iam.gserviceaccount.com",
+    "cloud_sql_proxy_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/cloud-sql-proxy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "database_name": "finance_assistant",
+    "deployment_stage": "qualification",
+    "frontend_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/frontend@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "frontend_service_account_email": "finance-frontend@finance-app-staging.iam.gserviceaccount.com",
+    "instance_connection_name": "finance-app-staging:us-west1:finance-staging-postgres",
+    "integration_input_digest": "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57",
+    "integration_input_path": "/synthetic/finance-infrastructure-integration-input.json",
+    "migration_readback_digest": "sha256:bfedebd12f39b4b51becbaa3294c59dada4f03902794a2746b35b92f0a17d7a8",
+    "migration_readback_path": "/synthetic/finance-migration-readback.json",
+    "previous_attachment_revision": null,
+    "project_id": "finance-app-staging",
+    "project_number": "123456789012",
+    "qdrant_secret_id": "finance-staging-qdrant-runtime-api-key",
+    "qdrant_secret_version": "1",
+    "qdrant_url": "https://qdrant.synthetic.test",
+    "region": "us-west1"
+  },
+  "infrastructure_integration_input": {
+    "application_id": "finance-assistant",
+    "application_project": {
+      "project_id": "finance-app-staging",
+      "project_number": "123456789012"
+    },
+    "attachment": {
+      "adapter_kind": "gcp-cloud-run-v1",
+      "ingress_mode": "shared_edge_only"
+    },
+    "contract_version": 1,
+    "document_kind": "finance-infrastructure-integration-input",
+    "environment": "staging",
+    "generation": 1,
+    "identity": {
+      "audience": "urn:comfforts:app-platform:audience:finance-assistant",
+      "edge_caller_reference": "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com",
+      "issuer": "https://apps-staging.comfforts.com/_platform",
+      "jwks_uri": "https://apps-staging.comfforts.com/.well-known/jwks.json"
+    },
+    "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
+    "network": {
+      "egress_mode": "all-traffic",
+      "host_project_id": "platform-staging",
+      "host_project_number": "234567890123",
+      "network_reference": "projects/platform-staging/global/networks/app-platform-shared",
+      "region": "us-west1",
+      "subnetwork_reference": "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
+    },
+    "platform_source_authority": "accepted",
+    "platform_source_revision": "1111111111111111111111111111111111111111",
+    "qualification_status": "qualified",
+    "route_intent": "/finance_assistant"
+  },
+  "migration_readback": {
+    "application_source_revision": "5555555555555555555555555555555555555555",
+    "backend_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "contract_version": 1,
+    "database_privilege_result_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "deployment_stage": "qualification",
+    "document_kind": "finance-migration-readback",
+    "execution_name": "aifa-staging-migrate-00001",
+    "job_name": "aifa-staging-migrate",
+    "observed_at": "2026-12-01T18:00:00Z",
+    "project_id": "finance-app-staging",
+    "project_number": "123456789012",
+    "region": "us-west1",
+    "schema_version": 6,
+    "status": "succeeded"
+  }
+}

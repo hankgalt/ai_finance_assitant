@@ -1,0 +1,1968 @@
+"""Immutable local operator records for Finance deployment transactions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal, Protocol, TypeVar
+from urllib.parse import urlsplit
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
+
+from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
+
+Digest = Annotated[
+    str,
+    StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$", min_length=71, max_length=71),
+]
+SourceRevision = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{40}$", min_length=40, max_length=40),
+]
+ImageReference = Annotated[
+    str,
+    StringConstraints(pattern=r"^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"),
+]
+DeploymentId = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*$",
+        min_length=32,
+        max_length=64,
+    ),
+]
+QualificationKind = Literal["candidate", "release", "dirty"]
+DeploymentStage = Literal["qualification", "staging"]
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+DEFAULT_OPERATOR_RECORDS_ROOT = REPO_ROOT / ".operator-records"
+INTENT_RELATIVE_PATH = Path("records/deployment-intent.v1.json")
+RUNTIME_PROFILE_RELATIVE_PATH = Path("records/runtime-profile.v1.json")
+RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
+INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
+PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
+MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
+DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH = Path("migration/database-privilege-operation.v1.json")
+DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH = Path("migration/database-privilege-result.v1.json")
+DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH = Path("migration/database-privileges.sql")
+DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH = Path(
+    "migration/database-privileges-verification.sql"
+)
+MIGRATION_ATTEMPTS_RELATIVE_PATH = Path("migration/attempts")
+KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
+KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
+KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
+ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
+QUALIFICATION_RESULT_RELATIVE_PATH = Path("qualification/candidate-result.v1.json")
+IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
+OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH = Path("staging/owner-bootstrap")
+OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH = Path("operation.v1.json")
+OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH = Path("result.v1.json")
+OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH = Path("cleanup-recovery.v1.json")
+BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
+BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
+    "terraform/bootstrap/local-apply-checkpoint.v1.json"
+)
+
+SAFE_RUNTIME_OVERRIDE_KEYS = frozenset(
+    {
+        "AIFA_LOG_LEVEL",
+        "AIFA_OBSERVABILITY_MODE",
+        "AIFA_OTEL_EXPORT_ENABLED",
+        "AIFA_OTEL_EXPORTER_OTLP_ENDPOINT",
+        "AIFA_OTEL_METRIC_EXPORT_INTERVAL_MILLIS",
+        "AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS",
+    }
+)
+_KNOWLEDGE_ARTIFACT_PATHSPEC = ":(exclude)backend/artifacts/knowledge/**"
+
+
+def _deployment_stage(qualification_kind: QualificationKind) -> DeploymentStage:
+    """Map non-release testing to the isolated qualification workload label."""
+
+    return "staging" if qualification_kind == "release" else "qualification"
+
+
+class OperatorRecordError(ValueError):
+    """Raised before external mutation when an operator transaction is invalid."""
+
+
+class _ClosedModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+RecordModel = TypeVar("RecordModel", bound=BaseModel)
+
+
+class RuntimeProfile(_ClosedModel):
+    """Immutable non-secret runtime profile frozen with one deployment intent."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-runtime-profile"] = "finance-runtime-profile"
+    application_id: Literal["finance-assistant"] = "finance-assistant"
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
+    provider_mode: Literal["credential_free"] = "credential_free"
+    model_mode: Literal["credential_free"] = "credential_free"
+    backend_overrides: dict[str, str] = Field(default_factory=dict)
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> RuntimeProfile:
+        """Reject secret, derived, or malformed runtime overrides."""
+
+        if self.deployment_stage != _deployment_stage(self.qualification_kind):
+            raise ValueError("runtime stage does not match qualification kind")
+        unsupported = sorted(set(self.backend_overrides) - SAFE_RUNTIME_OVERRIDE_KEYS)
+        if unsupported:
+            raise ValueError(f"runtime profile contains unsupported keys: {', '.join(unsupported)}")
+        validate_runtime_overrides(self.backend_overrides)
+        return self
+
+
+class DeploymentIntent(_ClosedModel):
+    """Approved immutable intent for one exact Finance deployment transaction."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-deployment-intent"] = "finance-deployment-intent"
+    deployment_id: DeploymentId
+    application_id: Literal["finance-assistant"] = "finance-assistant"
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
+    application_source_revision: SourceRevision
+    source_branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+    source_clean: bool = True
+    source_pushed: bool
+    source_snapshot_digest: Digest | None = None
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
+    previous_attachment_revision: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        le=2_147_483_647,
+    )
+    runtime_profile_digest: Digest
+    authenticated_gcloud_account: str = Field(min_length=3, max_length=320)
+    approved_at: AwareDatetime
+    approved: Literal[True] = True
+
+    @model_validator(mode="after")
+    def validate_intent(self) -> DeploymentIntent:
+        """Require M12 branch/stage semantics and a monotonic attachment revision."""
+
+        expected_stage = _deployment_stage(self.qualification_kind)
+        if self.deployment_stage != expected_stage:
+            raise ValueError("deployment stage does not match qualification kind")
+        if self.qualification_kind == "candidate" and self.source_branch == "main":
+            raise ValueError("Candidate deployment requires a non-main source branch")
+        if self.qualification_kind == "release" and self.source_branch != "main":
+            raise ValueError("Release deployment requires the main source branch")
+        if self.qualification_kind == "dirty":
+            if self.source_snapshot_digest is None:
+                raise ValueError("dirty test deployment requires an exact local source snapshot")
+        elif (
+            not self.source_clean
+            or not self.source_pushed
+            or self.source_snapshot_digest is not None
+        ):
+            raise ValueError("Candidate and Release deployments require clean pushed source")
+        if self.previous_attachment_revision is None:
+            if self.attachment_revision != 1:
+                raise ValueError("first attachment revision must be one")
+        elif self.attachment_revision != self.previous_attachment_revision + 1:
+            raise ValueError("attachment revision must immediately follow its predecessor")
+        return self
+
+
+class AttachmentResolution(_ClosedModel):
+    """Immutable generated values required to compile one attachment plan."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-attachment-resolution"] = "finance-attachment-resolution"
+    deployment_id: DeploymentId
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    integration_input_digest: Digest
+    knowledge_release_evidence_digest: Digest
+    migration_readback_digest: Digest
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    cloud_sql_proxy_image: ImageReference
+    backend_service_account_email: str
+    frontend_service_account_email: str
+    instance_connection_name: str
+    database_name: str = Field(pattern=r"^[a-z][a-z0-9_]{2,62}$")
+    qdrant_url: str = Field(pattern=r"^https://[^\s]+$")
+    qdrant_secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    qdrant_secret_version: str = Field(pattern=r"^[1-9][0-9]*$")
+    resolved_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class ImagePublicationRecord(_ClosedModel):
+    """Immutable digest-pinned image set for one exact Finance source revision."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-image-publication"] = "finance-image-publication"
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    backend_source_image: ImageReference
+    frontend_source_image: ImageReference
+    cloud_sql_proxy_source_image: ImageReference
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    cloud_sql_proxy_image: ImageReference
+    status: Literal["succeeded"] = "succeeded"
+    published_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_image_ownership(self) -> ImagePublicationRecord:
+        """Require exact source repositories and the Finance-owned destination repository."""
+
+        expected_sources = {
+            "backend": "ghcr.io/hankgalt/ai-finance-assitant-backend@sha256:",
+            "frontend": "ghcr.io/hankgalt/ai-finance-assitant-frontend@sha256:",
+            "proxy": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:",
+        }
+        expected_targets = {
+            "backend": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "finance-assistant-backend@sha256:"
+            ),
+            "frontend": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "finance-assistant-frontend@sha256:"
+            ),
+            "proxy": (
+                f"{self.region}-docker.pkg.dev/{self.project_id}/finance-containers/"
+                "cloud-sql-proxy@sha256:"
+            ),
+        }
+        comparisons = {
+            "backend source": self.backend_source_image.startswith(expected_sources["backend"]),
+            "frontend source": self.frontend_source_image.startswith(expected_sources["frontend"]),
+            "proxy source": self.cloud_sql_proxy_source_image.startswith(expected_sources["proxy"]),
+            "backend target": self.backend_image.startswith(expected_targets["backend"]),
+            "frontend target": self.frontend_image.startswith(expected_targets["frontend"]),
+            "proxy target": self.cloud_sql_proxy_image.startswith(expected_targets["proxy"]),
+            "backend digest": self.backend_source_image.rsplit("@", 1)[1]
+            == self.backend_image.rsplit("@", 1)[1],
+            "frontend digest": self.frontend_source_image.rsplit("@", 1)[1]
+            == self.frontend_image.rsplit("@", 1)[1],
+            "proxy digest": self.cloud_sql_proxy_source_image.rsplit("@", 1)[1]
+            == self.cloud_sql_proxy_image.rsplit("@", 1)[1],
+        }
+        failures = sorted(name for name, valid in comparisons.items() if not valid)
+        if failures:
+            raise ValueError(f"image publication disagrees: {', '.join(failures)}")
+        return self
+
+
+class CandidateQualificationOutcome(_ClosedModel):
+    """One bounded successful EVAL-21 Candidate outcome without application data."""
+
+    name: Literal[
+        "source_and_transaction",
+        "active_registration",
+        "attachment_posture",
+        "anonymous_and_direct_origin_denial",
+        "detachment_refusal",
+        "credential_free_runtime",
+        "knowledge_and_schema",
+        "temporary_capability_cleanup",
+        "owner_app_platform_identity",
+        "longest_mount_routing",
+        "assistant_rag_and_sse",
+        "portfolio_market_goals_history_inspector",
+        "accessibility",
+        "synthetic_state_cleanup",
+    ]
+    status: Literal["passed"] = "passed"
+
+
+class CandidateQualificationResult(_ClosedModel):
+    """Immutable secret-free result for one exact credential-free M12 Candidate."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-app-platform-candidate-qualification"] = (
+        "finance-app-platform-candidate-qualification"
+    )
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: Literal["candidate"] = "candidate"
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_revision: SourceRevision
+    integration_bundle_digest: Digest
+    route_intent: Literal["/finance_assistant"] = "/finance_assistant"
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    image_publication_digest: Digest
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    handoff_digest: Digest
+    handoff_request_digest: Digest
+    attachment_readback_digest: Digest
+    knowledge_release_evidence_digest: Digest
+    migration_readback_digest: Digest
+    database_privilege_result_digest: Digest
+    registration_generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    registration_generation_digest: Digest
+    active_revision_name: str = Field(pattern=r"^app-platform-edge-g[1-9][0-9]*-[0-9a-f]{12}$")
+    provider_mode: Literal["credential_free"] = "credential_free"
+    model_mode: Literal["credential_free"] = "credential_free"
+    outcomes: tuple[CandidateQualificationOutcome, ...]
+    cleanup: Literal["passed"] = "passed"
+    failures: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    skips: tuple[str, ...] = ()
+    limitations: tuple[
+        Literal[
+            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+            "live providers are not enabled or called by this credential-free result",
+            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+        ],
+        ...,
+    ]
+    qualified_at: AwareDatetime
+    status: Literal["qualified"] = "qualified"
+    secret_payloads_recorded: Literal[False] = False
+    identity_values_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+    browser_state_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_complete_result(self) -> CandidateQualificationResult:
+        """Require the complete canonical successful outcome set and no failure residue."""
+
+        expected = (
+            "source_and_transaction",
+            "active_registration",
+            "attachment_posture",
+            "anonymous_and_direct_origin_denial",
+            "detachment_refusal",
+            "credential_free_runtime",
+            "knowledge_and_schema",
+            "temporary_capability_cleanup",
+            "owner_app_platform_identity",
+            "longest_mount_routing",
+            "assistant_rag_and_sse",
+            "portfolio_market_goals_history_inspector",
+            "accessibility",
+            "synthetic_state_cleanup",
+        )
+        if tuple(outcome.name for outcome in self.outcomes) != expected:
+            raise ValueError("Candidate qualification outcomes are incomplete or unordered")
+        if self.failures or self.warnings or self.skips:
+            raise ValueError("qualified Candidate result cannot contain unresolved findings")
+        expected_limitations = (
+            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+            "live providers are not enabled or called by this credential-free result",
+            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+        )
+        if self.limitations != expected_limitations:
+            raise ValueError("Candidate qualification limitations are incomplete or unordered")
+        return self
+
+
+class DatabasePrivilegeOperationRecord(_ClosedModel):
+    """Approved immutable binding for temporary database privilege initialization."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-database-privilege-operation"] = (
+        "finance-database-privilege-operation"
+    )
+    deployment_id: DeploymentId
+    intent_digest: Digest
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    instance_name: Literal["aifa-staging-postgres"] = "aifa-staging-postgres"
+    database_name: Literal["aifa"] = "aifa"
+    schema_name: Literal["public"] = "public"
+    operator_account: str = Field(min_length=3, max_length=320)
+    migration_role: str = Field(min_length=3, max_length=320)
+    bootstrap_role: str | None = Field(default=None, min_length=3, max_length=320)
+    runtime_role: str = Field(min_length=3, max_length=320)
+    retention_role: str = Field(min_length=3, max_length=320)
+    policy_digest: Digest
+    verification_digest: Digest
+    approved_at: AwareDatetime
+    approved: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+
+class DatabasePrivilegeResultRecord(_ClosedModel):
+    """Completed grant verification and temporary-capability cleanup evidence."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-database-privilege-result"] = (
+        "finance-database-privilege-result"
+    )
+    deployment_id: DeploymentId
+    operation_digest: Digest
+    policy_digest: Digest
+    verification_digest: Digest
+    grants_verified: Literal[True] = True
+    temporary_owner_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
+    status: Literal["succeeded"] = "succeeded"
+    completed_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class MigrationAttemptRecord(_ClosedModel):
+    """Bounded immutable outcome for one failed exact migration execution."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-migration-attempt"] = "finance-migration-attempt"
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    region: str = Field(pattern=r"^[a-z][a-z0-9-]{1,61}[a-z0-9]$")
+    backend_image: ImageReference
+    job_name: Literal["aifa-staging-migrate"] = "aifa-staging-migrate"
+    execution_name: str = Field(pattern=r"^aifa-staging-migrate-[a-z0-9-]{1,40}$")
+    failure_reason: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,80}$")
+    failure_message: Literal["migration task failed"] = "migration task failed"
+    task_exit_codes: tuple[StrictInt, ...] = Field(max_length=32)
+    status: Literal["failed"] = "failed"
+    observed_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class SecretVersionBinding(_ClosedModel):
+    """Non-secret Secret Manager resource and positive numeric version binding."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class QualifiedKnowledgeReleaseSource(_ClosedModel):
+    """Immutable origin of a digest-qualified knowledge release reused by a deployment."""
+
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    knowledge_contract_sha256: Digest
+    knowledge_evidence_sha256: Digest
+    qualified_at: AwareDatetime
+
+
+class KnowledgeReleaseOperationRecord(_ClosedModel):
+    """Transaction binding for a resumable Finance knowledge release."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-knowledge-release-operation"] = (
+        "finance-knowledge-release-operation"
+    )
+    deployment_id: DeploymentId
+    qualification_kind: QualificationKind
+    deployment_stage: DeploymentStage
+    application_source_revision: SourceRevision
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    knowledge_contract_sha256: Digest
+    knowledge_artifact_digest: Digest | None = None
+    release_mode: Literal["published", "reused"] | None = None
+    source_release: QualifiedKnowledgeReleaseSource | None = None
+    runtime_secret: SecretVersionBinding
+    release_secret: SecretVersionBinding
+    created_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_stage(self) -> KnowledgeReleaseOperationRecord:
+        """Require the deployment stage implied by the immutable qualification kind."""
+
+        expected = _deployment_stage(self.qualification_kind)
+        if self.deployment_stage != expected:
+            raise ValueError("knowledge release stage does not match qualification kind")
+        if self.release_mode is not None and self.knowledge_artifact_digest is None:
+            raise ValueError("knowledge release mode requires an artifact digest")
+        if self.release_mode == "reused" and self.source_release is None:
+            raise ValueError("reused knowledge release requires its qualified source")
+        if self.release_mode != "reused" and self.source_release is not None:
+            raise ValueError("only reused knowledge release may name a qualified source")
+        return self
+
+
+class PlatformIntegrationRecord(_ClosedModel):
+    """Immutable binding for an application-validated Platform bundle projection."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-platform-integration"] = "finance-platform-integration"
+    deployment_id: DeploymentId
+    application_id: Literal["finance-assistant"] = "finance-assistant"
+    environment: Literal["staging"] = "staging"
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_authority: Literal["accepted", "candidate"]
+    platform_source_revision: SourceRevision
+    qualification_status: Literal["qualified", "unqualified"]
+    generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    integration_bundle_digest: Digest
+    integration_bundle_file_digest: Digest
+    infrastructure_input_digest: Digest
+    imported_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class OwnerBootstrapOperationRecord(_ClosedModel):
+    """Approved standalone capability for one initial-owner bootstrap attempt."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap-operation"] = (
+        "finance-owner-bootstrap-operation"
+    )
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: Literal["us-west1"] = "us-west1"
+    instance_name: Literal["aifa-staging-postgres"] = "aifa-staging-postgres"
+    database_name: Literal["aifa"] = "aifa"
+    backend_service_name: Literal["finance-backend"] = "finance-backend"
+    backend_revision: str = Field(min_length=1, max_length=255)
+    operator_account: str = Field(min_length=3, max_length=320)
+    temporary_database_roles: tuple[str, str]
+    approved_at: AwareDatetime
+    approved: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_temporary_roles(self) -> OwnerBootstrapOperationRecord:
+        expected_migration_role = f"finance-migration@{self.project_id}.iam"
+        if self.temporary_database_roles != ("cloudsqlsuperuser", expected_migration_role):
+            raise ValueError("owner-bootstrap temporary database roles disagree")
+        return self
+
+
+class OwnerBootstrapRecord(_ClosedModel):
+    """Bounded immutable result for one standalone initial-owner bootstrap."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap"] = "finance-owner-bootstrap"
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    operation_digest: Digest
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    region: Literal["us-west1"] = "us-west1"
+    principal_id: str = Field(pattern=r"^principal-[0-9a-f]{64}$")
+    role: Literal["owner"] = "owner"
+    status: Literal["active"] = "active"
+    bootstrap_method: Literal["app_platform_authenticated_login"] = (
+        "app_platform_authenticated_login"
+    )
+    identity_contract_version: Literal[2] = 2
+    display_email_present: bool
+    consumed_at: AwareDatetime
+    observed_at: AwareDatetime
+    temporary_database_user_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
+    challenge_cleared_or_consumed: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+
+class OwnerBootstrapCleanupRecoveryRecord(_ClosedModel):
+    """Verified removal of temporary capability used by one bootstrap attempt."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap-cleanup-recovery"] = (
+        "finance-owner-bootstrap-cleanup-recovery"
+    )
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    operation_digest: Digest
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    approved_at: AwareDatetime
+    recovered_at: AwareDatetime
+    approved: Literal[True] = True
+    temporary_database_user_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+
+class TerraformBootstrapBackendSelection(_ClosedModel):
+    """Immutable choice between first-project local bootstrap and managed remote reuse."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-bootstrap-backend-selection"] = (
+        "finance-terraform-bootstrap-backend-selection"
+    )
+    deployment_id: DeploymentId
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    backend_mode: Literal["local_create", "remote_reuse"]
+    state_bucket: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]$")
+    state_prefix: Literal["bootstrap"] = "bootstrap"
+    observed_remote_lineage: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    )
+    observed_remote_serial: StrictInt | None = Field(default=None, ge=0)
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_backend_posture(self) -> TerraformBootstrapBackendSelection:
+        """Keep local creation state-free and remote reuse bound to observed state identity."""
+
+        has_remote_identity = (
+            self.observed_remote_lineage is not None and self.observed_remote_serial is not None
+        )
+        if self.backend_mode == "remote_reuse" and not has_remote_identity:
+            raise ValueError("remote bootstrap reuse requires observed state identity")
+        if self.backend_mode == "local_create" and (
+            self.observed_remote_lineage is not None or self.observed_remote_serial is not None
+        ):
+            raise ValueError("local bootstrap creation cannot bind existing remote state")
+        return self
+
+
+class TerraformBootstrapLocalApplyCheckpoint(_ClosedModel):
+    """Resume a first bootstrap after local apply but before remote-state migration completes."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-bootstrap-local-apply-checkpoint"] = (
+        "finance-terraform-bootstrap-local-apply-checkpoint"
+    )
+    deployment_id: DeploymentId
+    saved_plan_digest: Digest
+    local_state_digest: Digest
+    state_lineage: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    state_serial: StrictInt = Field(ge=0)
+    status: Literal["local_apply_succeeded"] = "local_apply_succeeded"
+    applied_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class ValidatedTerraformPlanRecord(_ClosedModel):
+    """Digest-bound safe summary of one reviewed private Terraform saved plan."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-validated-terraform-plan"] = "finance-validated-terraform-plan"
+    deployment_id: DeploymentId
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
+    intent_digest: Digest
+    input_record_digests: dict[str, Digest]
+    saved_plan_digest: Digest
+    rendered_plan_digest: Digest
+    terraform_version: str = Field(min_length=1, max_length=64)
+    provider_versions: dict[str, str]
+    resource_action_counts: dict[str, StrictInt]
+    policy_status: Literal["passed"] = "passed"
+    validated_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class TerraformApplyRecord(_ClosedModel):
+    """Immutable result proving that one exact validated saved plan was applied."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-apply"] = "finance-terraform-apply"
+    deployment_id: DeploymentId
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
+    validated_plan_record_digest: Digest
+    saved_plan_digest: Digest
+    application_source_revision: SourceRevision
+    status: Literal["succeeded"] = "succeeded"
+    applied_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class TerraformOutputRecord(_ClosedModel):
+    """Immutable digest binding for one private, explicitly non-secret Terraform output asset."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-terraform-output"] = "finance-terraform-output"
+    deployment_id: DeploymentId
+    plan_kind: Literal["bootstrap", "delivery", "foundation", "attachments"]
+    apply_record_digest: Digest
+    output_digest: Digest
+    recorded_at: AwareDatetime
+    secret_payloads_recorded: Literal[False] = False
+
+
+class RepositoryState(_ClosedModel):
+    """Exact local Git state used to derive a deployment intent."""
+
+    revision: SourceRevision
+    branch: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+    clean: bool
+    pushed: bool
+    source_snapshot_digest: Digest | None = None
+
+    @model_validator(mode="after")
+    def validate_snapshot(self) -> RepositoryState:
+        """Require modified state to be digest-bound while permitting clean test snapshots."""
+
+        if not self.clean and self.source_snapshot_digest is None:
+            raise ValueError("repository source snapshot posture is invalid")
+        return self
+
+
+class GitRunner(Protocol):
+    """Execute bounded read-only Git commands for repository-state inspection."""
+
+    def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
+        """Return stdout for one read-only Git command or raise a bounded refusal."""
+
+
+class SubprocessGitRunner:
+    """Read Git state without shell expansion or repository mutation."""
+
+    def __init__(self, diagnostics: OperatorDiagnostics | None = None) -> None:
+        """Select canonical diagnostics only for entry points that have adopted them."""
+
+        self._diagnostics = diagnostics
+
+    def run(self, arguments: Sequence[str], *, cwd: Path) -> str:
+        """Run one allow-listed Git argument vector and return stripped stdout."""
+
+        allowed = {
+            ("rev-parse", "HEAD"),
+            ("symbolic-ref", "--quiet", "--short", "HEAD"),
+            ("status", "--porcelain", "--untracked-files=all"),
+            ("rev-parse", "@{upstream}"),
+            ("diff", "--binary", "HEAD", "--", ".", _KNOWLEDGE_ARTIFACT_PATHSPEC),
+            (
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+                _KNOWLEDGE_ARTIFACT_PATHSPEC,
+            ),
+        }
+        command = tuple(arguments)
+        if command not in allowed:
+            raise OperatorRecordError("repository inspection command is not allowed")
+        try:
+            completed = subprocess.run(
+                ["git", *arguments],
+                cwd=cwd,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            if self._diagnostics is not None:
+                raise self._diagnostics.unexpected("inspect-repository", error) from error
+            raise OperatorRecordError("repository state could not be inspected") from error
+        except Exception as error:
+            if self._diagnostics is None:
+                raise
+            raise self._diagnostics.unexpected("inspect-repository", error) from error
+        if completed.returncode != 0:
+            raise OperatorRecordError("repository state could not be inspected")
+        return completed.stdout.strip()
+
+
+def inspect_repository_state(
+    runner: GitRunner | None = None,
+    *,
+    repository_root: Path = REPO_ROOT,
+    allow_dirty: bool = False,
+    allow_generated_knowledge: bool = False,
+) -> RepositoryState:
+    """Bind qualifying source or one exact staging-only dirty test snapshot."""
+
+    selected = runner or SubprocessGitRunner()
+    revision = selected.run(["rev-parse", "HEAD"], cwd=repository_root)
+    branch = selected.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository_root)
+    status = selected.run(["status", "--porcelain", "--untracked-files=all"], cwd=repository_root)
+    try:
+        upstream = selected.run(["rev-parse", "@{upstream}"], cwd=repository_root)
+    except OperatorRecordError:
+        if not allow_dirty:
+            raise
+        upstream = None
+    pushed = upstream == revision
+    filtered_inspection = allow_dirty or allow_generated_knowledge
+    if status and not filtered_inspection:
+        raise OperatorRecordError("deployment source must have a clean working tree")
+    if not allow_dirty and not pushed:
+        raise OperatorRecordError("deployment source must be pushed at its exact revision")
+    if not filtered_inspection:
+        return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
+    tracked_diff = selected.run(
+        ["diff", "--binary", "HEAD", "--", ".", _KNOWLEDGE_ARTIFACT_PATHSPEC],
+        cwd=repository_root,
+    )
+    untracked = selected.run(
+        [
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+            _KNOWLEDGE_ARTIFACT_PATHSPEC,
+        ],
+        cwd=repository_root,
+    )
+    digest = hashlib.sha256()
+    digest.update(b"finance-dirty-source-v1\0")
+    digest.update(revision.encode("ascii"))
+    digest.update(b"\0tracked\0")
+    digest.update(tracked_diff.encode("utf-8"))
+    digest.update(b"\0untracked\0")
+    for relative in sorted(value for value in untracked.split("\0") if value):
+        path = (repository_root / relative).resolve()
+        try:
+            path.relative_to(repository_root.resolve())
+        except ValueError as error:
+            raise OperatorRecordError("dirty source contains an invalid untracked path") from error
+        if path.is_symlink() or not path.is_file():
+            raise OperatorRecordError("dirty source contains an unsupported untracked path")
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        try:
+            with path.open("rb") as source:
+                while chunk := source.read(1024 * 1024):
+                    digest.update(chunk)
+        except OSError as error:
+            raise OperatorRecordError("dirty source could not be read") from error
+        digest.update(b"\0")
+    if not allow_dirty:
+        if tracked_diff or untracked:
+            raise OperatorRecordError(
+                "repository changes outside generated knowledge evidence are not allowed"
+            )
+        return RepositoryState(revision=revision, branch=branch, clean=True, pushed=True)
+    return RepositoryState(
+        revision=revision,
+        branch=branch,
+        clean=not tracked_diff and not untracked,
+        pushed=pushed,
+        source_snapshot_digest=f"sha256:{digest.hexdigest()}",
+    )
+
+
+def verify_repository_source(
+    intent: DeploymentIntent,
+    runner: GitRunner | None = None,
+    *,
+    repository_root: Path = REPO_ROOT,
+) -> RepositoryState:
+    """Rebind the current repository to one immutable qualifying or dirty intent."""
+
+    state = inspect_repository_state(
+        runner,
+        repository_root=repository_root,
+        allow_dirty=intent.qualification_kind == "dirty",
+        allow_generated_knowledge=intent.qualification_kind != "dirty",
+    )
+    if (
+        state.revision != intent.application_source_revision
+        or state.branch != intent.source_branch
+        or state.clean != intent.source_clean
+        or state.source_snapshot_digest != intent.source_snapshot_digest
+    ):
+        raise OperatorRecordError(
+            "repository source does not match the immutable Deployment Intent"
+        )
+    return state
+
+
+def build_runtime_profile(
+    *,
+    qualification_kind: QualificationKind,
+    runtime_overrides: Mapping[str, str],
+) -> RuntimeProfile:
+    """Derive the fixed M12 credential-free runtime profile from bounded overrides."""
+
+    deployment_stage = _deployment_stage(qualification_kind)
+    return RuntimeProfile(
+        qualification_kind=qualification_kind,
+        deployment_stage=deployment_stage,
+        backend_overrides=dict(sorted(runtime_overrides.items())),
+    )
+
+
+def build_deployment_intent(
+    *,
+    qualification_kind: QualificationKind,
+    repository_state: RepositoryState,
+    project_id: str,
+    project_number: str,
+    authenticated_gcloud_account: str,
+    previous_attachment_revision: int | None,
+    runtime_profile: RuntimeProfile,
+    approved_at: datetime,
+) -> DeploymentIntent:
+    """Build one immutable intent after all displayed values receive approval."""
+
+    if approved_at.tzinfo is None or approved_at.utcoffset() is None:
+        raise OperatorRecordError("approval time must be timezone-aware")
+    attachment_revision = (previous_attachment_revision or 0) + 1
+    timestamp = approved_at.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    deployment_id = f"{timestamp}-{repository_state.revision[:12]}-r{attachment_revision}"
+    try:
+        return DeploymentIntent(
+            deployment_id=deployment_id,
+            qualification_kind=qualification_kind,
+            deployment_stage=runtime_profile.deployment_stage,
+            application_source_revision=repository_state.revision,
+            source_branch=repository_state.branch,
+            source_clean=repository_state.clean,
+            source_pushed=repository_state.pushed,
+            source_snapshot_digest=repository_state.source_snapshot_digest,
+            project_id=project_id,
+            project_number=project_number,
+            attachment_revision=attachment_revision,
+            previous_attachment_revision=previous_attachment_revision,
+            runtime_profile_digest=document_digest(runtime_profile),
+            authenticated_gcloud_account=authenticated_gcloud_account,
+            approved_at=approved_at,
+        )
+    except ValueError as error:
+        raise OperatorRecordError("deployment intent is invalid") from error
+
+
+class OperatorRecordStore:
+    """Create and load immutable transaction directories under one private root."""
+
+    def __init__(self, root: Path = DEFAULT_OPERATOR_RECORDS_ROOT) -> None:
+        """Select one absolute ignored record root without creating it."""
+
+        if not root.is_absolute():
+            raise OperatorRecordError("operator-record root must be absolute")
+        self.root = root
+
+    def deployment_directory(self, intent: DeploymentIntent) -> Path:
+        """Return the canonical environment/kind/ID directory for one intent."""
+
+        return (
+            self.root / intent.target_environment / intent.qualification_kind / intent.deployment_id
+        )
+
+    def latest_attachment_revision(
+        self, target_environment: Literal["staging"] = "staging"
+    ) -> int | None:
+        """Return the highest valid local intent revision across qualification kinds."""
+
+        environment_root = self.root / target_environment
+        if not environment_root.exists():
+            return None
+        revisions: list[int] = []
+        for path in sorted(environment_root.glob(f"*/**/{INTENT_RELATIVE_PATH.as_posix()}")):
+            intent = _read_model(path, DeploymentIntent, "deployment intent")
+            if intent.target_environment != target_environment:
+                raise OperatorRecordError("operator-record path disagrees with deployment intent")
+            expected = self.deployment_directory(intent) / INTENT_RELATIVE_PATH
+            if path != expected:
+                raise OperatorRecordError("operator-record path disagrees with deployment intent")
+            revisions.append(intent.attachment_revision)
+        if len(revisions) != len(set(revisions)):
+            raise OperatorRecordError("operator records contain duplicate attachment revisions")
+        return max(revisions, default=None)
+
+    def has_candidate_transaction(self, target_environment: Literal["staging"] = "staging") -> bool:
+        """Return whether a real Candidate intent exists independently of dirty tests."""
+
+        candidate_root = self.root / target_environment / "candidate"
+        if not candidate_root.exists():
+            return False
+        for path in sorted(candidate_root.glob(f"*/{INTENT_RELATIVE_PATH.as_posix()}")):
+            intent = _read_model(path, DeploymentIntent, "deployment intent")
+            if (
+                intent.target_environment != target_environment
+                or intent.qualification_kind != "candidate"
+            ):
+                raise OperatorRecordError("Candidate operator-record path is invalid")
+            if path != self.deployment_directory(intent) / INTENT_RELATIVE_PATH:
+                raise OperatorRecordError("operator-record path disagrees with deployment intent")
+            return True
+        return False
+
+    def write_intent(
+        self,
+        intent: DeploymentIntent,
+        runtime_profile: RuntimeProfile,
+    ) -> Path:
+        """Atomically create one private immutable transaction directory."""
+
+        if document_digest(runtime_profile) != intent.runtime_profile_digest:
+            raise OperatorRecordError("runtime profile digest does not match deployment intent")
+        destination = self.deployment_directory(intent)
+        if destination.exists():
+            raise OperatorRecordError("deployment transaction already exists")
+        _ensure_private_directory(self.root)
+        _ensure_private_directory(self.root / intent.target_environment)
+        _ensure_private_directory(destination.parent)
+        temporary = Path(
+            tempfile.mkdtemp(prefix=f".{intent.deployment_id}.", dir=destination.parent)
+        )
+        try:
+            _write_private_json(temporary / INTENT_RELATIVE_PATH, intent.model_dump(mode="json"))
+            _write_private_json(
+                temporary / RUNTIME_PROFILE_RELATIVE_PATH,
+                runtime_profile.model_dump(mode="json"),
+            )
+            for relative in (
+                Path("inputs"),
+                Path("terraform/bootstrap"),
+                Path("terraform/delivery"),
+                Path("terraform/foundation"),
+                Path("terraform/attachments"),
+                Path("knowledge"),
+                Path("migration"),
+                Path("attachments"),
+                Path("handoff"),
+                Path("qualification"),
+            ):
+                (temporary / relative).mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.replace(temporary, destination)
+        except OSError as error:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise OperatorRecordError("deployment transaction could not be created") from error
+        return destination
+
+    def load_intent(self, deployment_directory: Path) -> DeploymentIntent:
+        """Load an intent only when its directory path is canonical for its content."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = _read_model(
+            directory / INTENT_RELATIVE_PATH, DeploymentIntent, "deployment intent"
+        )
+        if directory != self.deployment_directory(intent):
+            raise OperatorRecordError("operator-record path disagrees with deployment intent")
+        return intent
+
+    def load_runtime_profile(self, deployment_directory: Path) -> RuntimeProfile:
+        """Load and digest-check the runtime profile bound by the intent."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = _read_model(
+            directory / RUNTIME_PROFILE_RELATIVE_PATH,
+            RuntimeProfile,
+            "runtime profile",
+        )
+        if document_digest(profile) != intent.runtime_profile_digest:
+            raise OperatorRecordError("runtime profile digest does not match deployment intent")
+        if (
+            profile.qualification_kind != intent.qualification_kind
+            or profile.deployment_stage != intent.deployment_stage
+        ):
+            raise OperatorRecordError("runtime profile disagrees with deployment intent")
+        return profile
+
+    def find_deployment(self, deployment_id: str) -> Path:
+        """Resolve one exact transaction ID without a mutable latest/current pointer."""
+
+        if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*", deployment_id) is None:
+            raise OperatorRecordError("deployment ID is invalid")
+        matches = sorted((self.root / "staging").glob(f"*/{deployment_id}"))
+        if len(matches) != 1:
+            raise OperatorRecordError("exactly one deployment transaction is required")
+        return self._require_directory(matches[0])
+
+    def write_validated_plan(
+        self,
+        deployment_directory: Path,
+        record: ValidatedTerraformPlanRecord,
+    ) -> Path:
+        """Append a plan record only when it matches the exact private Terraform assets."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        plan_root = directory / "terraform" / record.plan_kind
+        saved_plan = plan_root / "plan.tfplan"
+        rendered_plan = plan_root / "plan.json"
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "intent digest": record.intent_digest == document_digest(intent),
+            "saved plan digest": record.saved_plan_digest
+            == file_digest(saved_plan, "saved Terraform plan"),
+            "rendered plan digest": record.rendered_plan_digest
+            == file_digest(rendered_plan, "rendered Terraform plan"),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"validated plan record disagrees: {', '.join(failures)}")
+        path = directory / "records" / f"{record.plan_kind}-validated-plan.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_bootstrap_backend_selection(
+        self,
+        deployment_directory: Path,
+        selection: TerraformBootstrapBackendSelection,
+    ) -> Path:
+        """Append the exact bootstrap backend choice for one deployment transaction."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        expected_bucket = f"{intent.project_id}-aifa-tf-staging"
+        bindings = {
+            "deployment": selection.deployment_id == intent.deployment_id,
+            "project": selection.project_id == intent.project_id,
+            "project number": selection.project_number == intent.project_number,
+            "state bucket": selection.state_bucket == expected_bucket,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"bootstrap backend selection disagrees: {', '.join(failures)}"
+            )
+        path = directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH
+        _write_private_json(path, selection.model_dump(mode="json"))
+        return path
+
+    def load_bootstrap_backend_selection(
+        self,
+        deployment_directory: Path,
+    ) -> TerraformBootstrapBackendSelection:
+        """Load and revalidate one transaction-bound bootstrap backend choice."""
+
+        directory = self._require_directory(deployment_directory)
+        selection = _read_model(
+            directory / BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
+            TerraformBootstrapBackendSelection,
+            "bootstrap backend selection",
+        )
+        intent = self.load_intent(directory)
+        expected_bucket = f"{intent.project_id}-aifa-tf-staging"
+        if (
+            selection.deployment_id != intent.deployment_id
+            or selection.project_id != intent.project_id
+            or selection.project_number != intent.project_number
+            or selection.state_bucket != expected_bucket
+        ):
+            raise OperatorRecordError("bootstrap backend selection disagrees with intent")
+        return selection
+
+    def write_bootstrap_local_apply_checkpoint(
+        self,
+        deployment_directory: Path,
+        checkpoint: TerraformBootstrapLocalApplyCheckpoint,
+    ) -> Path:
+        """Append a resumable checkpoint after exact local bootstrap apply succeeds."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        selection = self.load_bootstrap_backend_selection(directory)
+        plan = _read_model(
+            directory / "records/bootstrap-validated-plan.v1.json",
+            ValidatedTerraformPlanRecord,
+            "validated bootstrap plan record",
+        )
+        state_path = directory / "terraform/bootstrap/terraform.tfstate"
+        bindings = {
+            "deployment": checkpoint.deployment_id == intent.deployment_id,
+            "backend mode": selection.backend_mode == "local_create",
+            "saved plan": checkpoint.saved_plan_digest == plan.saved_plan_digest,
+            "local state": checkpoint.local_state_digest
+            == file_digest(state_path, "bootstrap local Terraform state"),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"bootstrap local apply checkpoint disagrees: {', '.join(failures)}"
+            )
+        path = directory / BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH
+        _write_private_json(path, checkpoint.model_dump(mode="json"))
+        return path
+
+    def load_bootstrap_local_apply_checkpoint(
+        self,
+        deployment_directory: Path,
+    ) -> TerraformBootstrapLocalApplyCheckpoint:
+        """Load and bind a local-apply checkpoint to its exact plan and state file."""
+
+        directory = self._require_directory(deployment_directory)
+        checkpoint = _read_model(
+            directory / BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH,
+            TerraformBootstrapLocalApplyCheckpoint,
+            "bootstrap local apply checkpoint",
+        )
+        intent = self.load_intent(directory)
+        plan = _read_model(
+            directory / "records/bootstrap-validated-plan.v1.json",
+            ValidatedTerraformPlanRecord,
+            "validated bootstrap plan record",
+        )
+        state_path = directory / "terraform/bootstrap/terraform.tfstate"
+        if (
+            checkpoint.deployment_id != intent.deployment_id
+            or checkpoint.saved_plan_digest != plan.saved_plan_digest
+            or checkpoint.local_state_digest
+            != file_digest(state_path, "bootstrap local Terraform state")
+        ):
+            raise OperatorRecordError("bootstrap local apply checkpoint disagrees")
+        return checkpoint
+
+    def write_image_publication(
+        self,
+        deployment_directory: Path,
+        record: ImagePublicationRecord,
+    ) -> Path:
+        """Append one exact source-bound digest-preserving Finance image publication."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
+        path = directory / IMAGE_PUBLICATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_image_publication(
+        self,
+        deployment_directory: Path,
+    ) -> ImagePublicationRecord:
+        """Load one immutable publication only when it remains bound to its exact intent."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        record = _read_model(
+            directory / IMAGE_PUBLICATION_RELATIVE_PATH,
+            ImagePublicationRecord,
+            "image publication",
+        )
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"image publication disagrees: {', '.join(failures)}")
+        return record
+
+    def load_platform_integration(
+        self,
+        deployment_directory: Path,
+    ) -> PlatformIntegrationRecord:
+        """Load the application-validated Platform bundle binding for one transaction."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        record = _read_model(
+            directory / "records/platform-integration.v1.json",
+            PlatformIntegrationRecord,
+            "platform integration",
+        )
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.project_id != intent.project_id
+            or record.project_number != intent.project_number
+            or record.integration_bundle_file_digest
+            != file_digest(directory / PLATFORM_BUNDLE_RELATIVE_PATH, "Platform Integration Bundle")
+        ):
+            raise OperatorRecordError("platform integration disagrees with transaction")
+        return record
+
+    def _candidate_qualification_bindings(
+        self,
+        directory: Path,
+        record: CandidateQualificationResult,
+    ) -> dict[str, bool]:
+        """Return every local immutable binding required by a Candidate result."""
+
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        images = self.load_image_publication(directory)
+        integration = self.load_platform_integration(directory)
+        return {
+            "Candidate": intent.qualification_kind == "candidate",
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "attachment revision": record.attachment_revision == intent.attachment_revision,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "platform source": record.platform_source_revision
+            == integration.platform_source_revision,
+            "integration bundle": record.integration_bundle_digest
+            == integration.integration_bundle_digest,
+            "intent": record.intent_digest == document_digest(intent),
+            "runtime profile": record.runtime_profile_digest == document_digest(profile),
+            "image publication": record.image_publication_digest == document_digest(images),
+            "backend image": record.backend_image == images.backend_image,
+            "frontend image": record.frontend_image == images.frontend_image,
+            "handoff request": record.handoff_request_digest
+            == document_digest(
+                read_private_json(
+                    directory / "handoff/application-handoff-request.v1.json",
+                    "Finance application handoff request",
+                )
+            ),
+            "attachment readback": record.attachment_readback_digest
+            == file_digest(
+                directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+                "Finance attachment readback",
+            ),
+            "knowledge evidence": record.knowledge_release_evidence_digest
+            == file_digest(
+                directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+                "Finance knowledge-release evidence",
+            ),
+            "migration readback": record.migration_readback_digest
+            == file_digest(
+                directory / MIGRATION_READBACK_RELATIVE_PATH,
+                "Finance migration readback",
+            ),
+            "database privilege result": record.database_privilege_result_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
+                "Finance database privilege result",
+            ),
+        }
+
+    def write_candidate_qualification(
+        self,
+        deployment_directory: Path,
+        record: CandidateQualificationResult,
+    ) -> Path:
+        """Append one complete, owner-private Candidate qualification result.
+
+        The result is accepted only when every local digest remains bound to the exact Candidate
+        transaction. Platform registration facts and live outcomes are produced by the dedicated
+        qualification flow; this persistence seam never reads or mutates external state.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        bindings = self._candidate_qualification_bindings(directory, record)
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Candidate qualification result disagrees: {', '.join(failures)}"
+            )
+        path = directory / QUALIFICATION_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_candidate_qualification(
+        self,
+        deployment_directory: Path,
+    ) -> CandidateQualificationResult:
+        """Load and rebind one immutable Candidate qualification result."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / QUALIFICATION_RESULT_RELATIVE_PATH,
+            CandidateQualificationResult,
+            "Candidate qualification result",
+        )
+        bindings = self._candidate_qualification_bindings(directory, record)
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Candidate qualification result disagrees: {', '.join(failures)}"
+            )
+        return record
+
+    def create_owner_bootstrap_directory(self, operation_id: str) -> Path:
+        """Create one owner-private standalone bootstrap attempt directory."""
+
+        if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", operation_id) is None:
+            raise OperatorRecordError("owner-bootstrap operation ID is invalid")
+        root = self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH
+        try:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            directory = root / operation_id
+            directory.mkdir(mode=0o700, exist_ok=False)
+        except FileExistsError as error:
+            raise OperatorRecordError("owner-bootstrap operation already exists") from error
+        except OSError as error:
+            raise OperatorRecordError(
+                "owner-bootstrap operation directory could not be created"
+            ) from error
+        return directory
+
+    def write_owner_bootstrap_operation(
+        self,
+        operation_directory: Path,
+        record: OwnerBootstrapOperationRecord,
+    ) -> Path:
+        """Write one immutable standalone owner-bootstrap approval."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        if directory.name != record.operation_id:
+            raise OperatorRecordError("owner-bootstrap operation directory disagrees")
+        path = directory / OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_owner_bootstrap_operation(
+        self,
+        operation_directory: Path,
+    ) -> OwnerBootstrapOperationRecord:
+        """Load one immutable standalone owner-bootstrap approval."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        record = _read_model(
+            directory / OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH,
+            OwnerBootstrapOperationRecord,
+            "owner-bootstrap operation",
+        )
+        if directory.name != record.operation_id:
+            raise OperatorRecordError("owner-bootstrap operation directory disagrees")
+        return record
+
+    def find_latest_incomplete_owner_bootstrap_operation(
+        self,
+        *,
+        project_id: str,
+        project_number: str,
+        operator_account: str,
+    ) -> tuple[Path, OwnerBootstrapOperationRecord] | None:
+        """Find the newest matching attempt with neither result nor verified cleanup."""
+
+        root = self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH
+        try:
+            entries = sorted(root.iterdir(), key=lambda path: path.name, reverse=True)
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise OperatorRecordError("owner-bootstrap record root could not be read") from error
+        for directory in entries:
+            if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", directory.name) is None:
+                continue
+            if directory.is_symlink() or not directory.is_dir():
+                raise OperatorRecordError("owner-bootstrap operation directory is invalid")
+            if (directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH).exists():
+                continue
+            if (directory / OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH).exists():
+                continue
+            operation = self.load_owner_bootstrap_operation(directory)
+            if (
+                operation.project_id == project_id
+                and operation.project_number == project_number
+                and operation.operator_account == operator_account
+            ):
+                return directory, operation
+        return None
+
+    def write_owner_bootstrap_cleanup_recovery(
+        self,
+        operation_directory: Path,
+        record: OwnerBootstrapCleanupRecoveryRecord,
+    ) -> Path:
+        """Append verified cleanup evidence to one matching bootstrap attempt."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        operation = self.load_owner_bootstrap_operation(directory)
+        if (
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+        ):
+            raise OperatorRecordError("owner-bootstrap cleanup recovery disagrees with operation")
+        path = directory / OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_owner_bootstrap(
+        self,
+        operation_directory: Path,
+        record: OwnerBootstrapRecord,
+    ) -> Path:
+        """Append one bounded standalone owner-bootstrap result."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        operation = self.load_owner_bootstrap_operation(directory)
+        if (
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+            or record.region != operation.region
+        ):
+            raise OperatorRecordError("owner-bootstrap result disagrees with operation")
+        path = directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_owner_bootstrap(
+        self,
+        operation_directory: Path,
+    ) -> OwnerBootstrapRecord:
+        """Load and rebind one standalone owner-bootstrap result."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        record = _read_model(
+            directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH,
+            OwnerBootstrapRecord,
+            "owner bootstrap",
+        )
+        operation = self.load_owner_bootstrap_operation(directory)
+        if (
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+            or record.region != operation.region
+        ):
+            raise OperatorRecordError("owner-bootstrap result disagrees with operation")
+        return record
+
+    def write_database_privilege_operation(
+        self,
+        deployment_directory: Path,
+        record: DatabasePrivilegeOperationRecord,
+    ) -> Path:
+        """Append the approved role-policy binding before any temporary provider mutation."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "intent": record.intent_digest == document_digest(intent),
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "operator": record.operator_account == intent.authenticated_gcloud_account,
+            "policy": record.policy_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+                "database privilege policy",
+            ),
+            "verification": record.verification_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
+                "database privilege verification",
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"database privilege operation disagrees: {', '.join(failures)}"
+            )
+        path = directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_database_privilege_operation(
+        self,
+        deployment_directory: Path,
+    ) -> DatabasePrivilegeOperationRecord:
+        """Load and rebind the approved database role-policy operation."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
+            DatabasePrivilegeOperationRecord,
+            "database privilege operation",
+        )
+        intent = self.load_intent(directory)
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.intent_digest != document_digest(intent)
+            or record.application_source_revision != intent.application_source_revision
+            or record.project_id != intent.project_id
+            or record.project_number != intent.project_number
+            or record.operator_account != intent.authenticated_gcloud_account
+            or record.policy_digest
+            != file_digest(
+                directory / DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
+                "database privilege policy",
+            )
+            or record.verification_digest
+            != file_digest(
+                directory / DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH,
+                "database privilege verification",
+            )
+        ):
+            raise OperatorRecordError("database privilege operation disagrees")
+        return record
+
+    def write_database_privilege_result(
+        self,
+        deployment_directory: Path,
+        record: DatabasePrivilegeResultRecord,
+    ) -> Path:
+        """Append success only after grants and provider cleanup are both verified."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        operation = self.load_database_privilege_operation(directory)
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "operation": record.operation_digest == document_digest(operation),
+            "policy": record.policy_digest == operation.policy_digest,
+            "verification": record.verification_digest == operation.verification_digest,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"database privilege result disagrees: {', '.join(failures)}")
+        path = directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_database_privilege_result(
+        self,
+        deployment_directory: Path,
+    ) -> DatabasePrivilegeResultRecord:
+        """Load exact grant verification and temporary-capability cleanup evidence."""
+
+        directory = self._require_directory(deployment_directory)
+        operation = self.load_database_privilege_operation(directory)
+        record = _read_model(
+            directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
+            DatabasePrivilegeResultRecord,
+            "database privilege result",
+        )
+        if (
+            record.deployment_id != operation.deployment_id
+            or record.operation_digest != document_digest(operation)
+            or record.policy_digest != operation.policy_digest
+            or record.verification_digest != operation.verification_digest
+        ):
+            raise OperatorRecordError("database privilege result disagrees")
+        return record
+
+    def write_migration_attempt(
+        self,
+        deployment_directory: Path,
+        record: MigrationAttemptRecord,
+    ) -> Path:
+        """Append one bounded failed-execution record without provider payloads."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        images = self.load_image_publication(directory)
+        if (
+            record.deployment_id != intent.deployment_id
+            or record.application_source_revision != intent.application_source_revision
+            or record.project_id != intent.project_id
+            or record.backend_image != images.backend_image
+            or record.region != images.region
+        ):
+            raise OperatorRecordError("migration attempt disagrees with transaction")
+        path = directory / MIGRATION_ATTEMPTS_RELATIVE_PATH / f"{record.execution_name}.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_platform_integration(
+        self,
+        deployment_directory: Path,
+        record: PlatformIntegrationRecord,
+    ) -> Path:
+        """Append exact application-validated bundle and infrastructure-projection bindings."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        bundle_path = directory / PLATFORM_BUNDLE_RELATIVE_PATH
+        input_path = directory / INTEGRATION_INPUT_RELATIVE_PATH
+        integration_input = read_private_json(
+            input_path, "Finance infrastructure integration input"
+        )
+        application_project = integration_input.get("application_project")
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "bundle file digest": record.integration_bundle_file_digest
+            == file_digest(bundle_path, "Platform Integration Bundle"),
+            "infrastructure input digest": record.infrastructure_input_digest
+            == document_digest(integration_input),
+            "application": integration_input.get("application_id") == record.application_id,
+            "environment": integration_input.get("environment") == record.environment,
+            "platform revision": integration_input.get("platform_source_revision")
+            == record.platform_source_revision,
+            "platform source authority": integration_input.get("platform_source_authority")
+            == record.platform_source_authority,
+            "Platform qualification": integration_input.get("qualification_status")
+            == record.qualification_status,
+            "generation": integration_input.get("generation") == record.generation,
+            "bundle digest": integration_input.get("integration_bundle_digest")
+            == record.integration_bundle_digest,
+            "input project": isinstance(application_project, Mapping)
+            and application_project.get("project_id") == record.project_id
+            and application_project.get("project_number") == record.project_number,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"platform integration disagrees: {', '.join(failures)}")
+        path = directory / "records/platform-integration.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_apply_result(
+        self,
+        deployment_directory: Path,
+        record: TerraformApplyRecord,
+    ) -> Path:
+        """Append an apply result bound to the previously validated exact saved plan."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        plan_path = directory / "records" / f"{record.plan_kind}-validated-plan.v1.json"
+        plan = _read_model(plan_path, ValidatedTerraformPlanRecord, "validated plan record")
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "validated plan digest": record.validated_plan_record_digest == document_digest(plan),
+            "saved plan digest": record.saved_plan_digest == plan.saved_plan_digest,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"apply result disagrees: {', '.join(failures)}")
+        path = directory / "records" / f"{record.plan_kind}-apply-result.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_output_record(
+        self,
+        deployment_directory: Path,
+        record: TerraformOutputRecord,
+    ) -> Path:
+        """Append a digest-bound record for one private post-apply Terraform output asset."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        apply_path = directory / "records" / f"{record.plan_kind}-apply-result.v1.json"
+        apply_record = _read_model(apply_path, TerraformApplyRecord, "Terraform apply record")
+        output_path = directory / "terraform" / record.plan_kind / "output.json"
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "apply deployment": apply_record.deployment_id == intent.deployment_id,
+            "apply kind": apply_record.plan_kind == record.plan_kind,
+            "apply record digest": record.apply_record_digest == document_digest(apply_record),
+            "output digest": record.output_digest == file_digest(output_path, "Terraform output"),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"Terraform output record disagrees: {', '.join(failures)}")
+        path = directory / "records" / f"{record.plan_kind}-output.v1.json"
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def write_attachment_resolution(
+        self,
+        deployment_directory: Path,
+        resolution: AttachmentResolution,
+    ) -> Path:
+        """Append generated attachment values only when all source records remain exact."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        integration = read_private_json(
+            directory / INTEGRATION_INPUT_RELATIVE_PATH,
+            "Finance infrastructure integration input",
+        )
+        knowledge = read_private_json(
+            directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+            "Finance knowledge-release evidence",
+        )
+        migration = read_private_json(
+            directory / MIGRATION_READBACK_RELATIVE_PATH,
+            "Finance migration readback",
+        )
+        bindings = {
+            "deployment": resolution.deployment_id == intent.deployment_id,
+            "intent": resolution.intent_digest == document_digest(intent),
+            "runtime profile": resolution.runtime_profile_digest == document_digest(profile),
+            "integration input": resolution.integration_input_digest
+            == document_digest(integration),
+            "knowledge evidence": resolution.knowledge_release_evidence_digest
+            == document_digest(knowledge),
+            "migration readback": resolution.migration_readback_digest
+            == document_digest(migration),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(f"attachment resolution disagrees: {', '.join(failures)}")
+        path = directory / RESOLUTION_RELATIVE_PATH
+        _write_private_json(path, resolution.model_dump(mode="json"))
+        return path
+
+    def _require_directory(self, deployment_directory: Path) -> Path:
+        """Require one absolute transaction directory contained by the selected root."""
+
+        if not deployment_directory.is_absolute():
+            raise OperatorRecordError("deployment directory must be absolute")
+        try:
+            resolved_root = self.root.resolve(strict=True)
+            resolved_directory = deployment_directory.resolve(strict=True)
+            resolved_directory.relative_to(resolved_root)
+        except (OSError, ValueError) as error:
+            raise OperatorRecordError(
+                "deployment directory is outside the operator-record root"
+            ) from error
+        if not resolved_directory.is_dir():
+            raise OperatorRecordError("deployment transaction is unavailable")
+        return resolved_directory
+
+    def _require_owner_bootstrap_directory(self, operation_directory: Path) -> Path:
+        """Require one exact attempt directory under the standalone bootstrap root."""
+
+        directory = self._require_directory(operation_directory)
+        try:
+            expected_parent = (self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH).resolve(strict=True)
+        except OSError as error:
+            raise OperatorRecordError("owner-bootstrap record root is unavailable") from error
+        if directory.parent != expected_parent:
+            raise OperatorRecordError("owner-bootstrap operation directory is invalid")
+        return directory
+
+
+def read_attachment_resolution(deployment_directory: Path) -> AttachmentResolution:
+    """Load one generated attachment resolution from its canonical record path."""
+
+    return _read_model(
+        deployment_directory / RESOLUTION_RELATIVE_PATH,
+        AttachmentResolution,
+        "attachment resolution",
+    )
+
+
+def read_private_json(path: Path, description: str) -> dict[str, Any]:
+    """Read one private JSON object without reflecting its path or content on failure."""
+
+    try:
+        if path.is_symlink() or path.stat().st_mode & 0o077:
+            raise OperatorRecordError(f"{description} is not owner-private")
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise OperatorRecordError(f"{description} is unavailable or invalid") from error
+    if not isinstance(value, dict):
+        raise OperatorRecordError(f"{description} must be one JSON object")
+    return value
+
+
+def file_digest(path: Path, description: str) -> str:
+    """Return a SHA-256 digest for one private file without exposing its contents."""
+
+    import hashlib
+
+    digest = hashlib.sha256()
+    try:
+        if path.is_symlink() or path.stat().st_mode & 0o077:
+            raise OperatorRecordError(f"{description} is not owner-private")
+        with path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError as error:
+        raise OperatorRecordError(f"{description} is unavailable") from error
+    return f"sha256:{digest.hexdigest()}"
+
+
+def _write_private_json(path: Path, document: Mapping[str, Any]) -> None:
+    """Create one canonical mode-0600 JSON file without overwrite."""
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    rendered = json.dumps(document, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(rendered)
+    except OSError as error:
+        raise OperatorRecordError("operator record could not be created") from error
+
+
+def _read_model(
+    path: Path,
+    model: type[RecordModel],
+    description: str,
+) -> RecordModel:
+    """Validate one private JSON record through its closed immutable model."""
+
+    try:
+        return model.model_validate(read_private_json(path, description))
+    except ValueError as error:
+        raise OperatorRecordError(f"{description} is invalid") from error
+
+
+def validate_runtime_overrides(values: Mapping[str, str]) -> None:
+    """Validate the small non-secret runtime override surface."""
+
+    validators: dict[str, bool] = {}
+    if "AIFA_LOG_LEVEL" in values:
+        validators["AIFA_LOG_LEVEL"] = values["AIFA_LOG_LEVEL"] in {
+            "DEBUG",
+            "INFO",
+            "WARNING",
+            "ERROR",
+            "CRITICAL",
+        }
+    if "AIFA_OBSERVABILITY_MODE" in values:
+        validators["AIFA_OBSERVABILITY_MODE"] = values["AIFA_OBSERVABILITY_MODE"] in {
+            "disabled",
+            "in_memory",
+            "opentelemetry",
+        }
+    if "AIFA_OTEL_EXPORT_ENABLED" in values:
+        validators["AIFA_OTEL_EXPORT_ENABLED"] = values["AIFA_OTEL_EXPORT_ENABLED"] in {
+            "true",
+            "false",
+        }
+    if "AIFA_OTEL_EXPORTER_OTLP_ENDPOINT" in values:
+        endpoint = values["AIFA_OTEL_EXPORTER_OTLP_ENDPOINT"]
+        parsed_endpoint = urlsplit(endpoint)
+        validators["AIFA_OTEL_EXPORTER_OTLP_ENDPOINT"] = (
+            1 <= len(endpoint) <= 500
+            and parsed_endpoint.scheme in {"http", "https"}
+            and bool(parsed_endpoint.hostname)
+            and parsed_endpoint.username is None
+            and parsed_endpoint.password is None
+            and not parsed_endpoint.query
+            and not parsed_endpoint.fragment
+            and not any(character.isspace() for character in endpoint)
+        )
+    if "AIFA_OTEL_METRIC_EXPORT_INTERVAL_MILLIS" in values:
+        value = values["AIFA_OTEL_METRIC_EXPORT_INTERVAL_MILLIS"]
+        validators["AIFA_OTEL_METRIC_EXPORT_INTERVAL_MILLIS"] = value.isdigit() and (
+            1_000 <= int(value) <= 600_000
+        )
+    if "AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS" in values:
+        value = values["AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS"]
+        validators["AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS"] = value.isdigit() and (4 <= int(value) <= 64)
+    invalid = sorted(key for key, valid in validators.items() if not valid)
+    if invalid:
+        raise ValueError(f"runtime profile contains invalid values: {', '.join(invalid)}")
+
+
+def _ensure_private_directory(path: Path) -> None:
+    """Create or tighten one operator-record directory to owner-only access."""
+
+    try:
+        path.mkdir(mode=0o700, exist_ok=True)
+        if path.is_symlink() or not path.is_dir():
+            raise OperatorRecordError("operator-record directory is invalid")
+        path.chmod(0o700)
+    except OSError as error:
+        raise OperatorRecordError("operator-record directory could not be prepared") from error

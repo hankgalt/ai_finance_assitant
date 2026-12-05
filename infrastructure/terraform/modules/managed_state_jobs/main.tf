@@ -1,8 +1,9 @@
 locals {
   jobs = {
     migration = {
-      name     = "migrate"
-      identity = "migration"
+      name                      = "migrate"
+      identity                  = "migration"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -11,8 +12,9 @@ locals {
       ]
     }
     qualification = {
-      name     = "qualify"
-      identity = "runtime"
+      name                      = "qualify"
+      identity                  = "runtime"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -23,8 +25,9 @@ locals {
       ]
     }
     retention = {
-      name     = "retention"
-      identity = "retention"
+      name                      = "retention"
+      identity                  = "retention"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -36,13 +39,18 @@ locals {
 
   database_usernames = {
     for identity, email in var.service_account_emails :
-    identity => trimsuffix(email, ".gserviceaccount.com")
+    identity => trimsuffix(email, ".gserviceaccount.com") if email != null
   }
 
   database_usernames_uri_encoded = {
     for identity, username in local.database_usernames :
     identity => replace(username, "@", "%40")
   }
+
+  cloud_sql_proxy_ip_flag = {
+    private = "--private-ip"
+    psc     = "--psc"
+  }[var.cloud_sql_proxy_ip_type]
 }
 
 resource "google_cloud_run_v2_job" "operator" {
@@ -101,7 +109,7 @@ resource "google_cloud_run_v2_job" "operator" {
 
         env {
           name  = "AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"
-          value = "4"
+          value = "6"
         }
 
         env {
@@ -127,7 +135,7 @@ resource "google_cloud_run_v2_job" "operator" {
         image = var.cloud_sql_proxy_image
         args = [
           "--structured-logs",
-          "--private-ip",
+          local.cloud_sql_proxy_ip_flag,
           "--auto-iam-authn",
           "--address=0.0.0.0",
           "--port=5432",
@@ -154,7 +162,7 @@ resource "google_cloud_run_v2_job" "operator" {
       }
 
       vpc_access {
-        egress = "PRIVATE_RANGES_ONLY"
+        egress = var.vpc_egress
 
         network_interfaces {
           network    = var.network_id

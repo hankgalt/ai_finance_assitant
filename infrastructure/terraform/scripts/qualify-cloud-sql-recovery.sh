@@ -210,19 +210,22 @@ TOTAL_STAGES=7
 
 banner "Finance Assistant Cloud SQL recovery qualification"
 
-PROJECT_ID="comfforts-369117"
 REGION="us-west1"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
 SOURCE_INSTANCE="aifa-staging-postgres"
 DATABASE="aifa"
 OWNER_DATABASE_USER="vtalwar.w@comfforts.com"
 QUALIFICATION_ID="staging-cloud-sql-v1"
-MIGRATION_ROLE="aifa-stg-migration@comfforts-369117.iam"
-RUNTIME_ROLE="aifa-stg-runtime@comfforts-369117.iam"
-RETENTION_ROLE="aifa-stg-retention@comfforts-369117.iam"
+MIGRATION_ROLE="aifa-stg-migration@${PROJECT_ID}.iam"
+RUNTIME_ROLE="aifa-stg-runtime@${PROJECT_ID}.iam"
+RETENTION_ROLE="aifa-stg-retention@${PROJECT_ID}.iam"
 MIGRATION_JOB="aifa-staging-migrate"
 QUALIFICATION_JOB="aifa-staging-qualify"
 RETENTION_JOB="aifa-staging-retention"
-ARTIFACT_REGISTRY_PREFIX="us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/"
+ARTIFACT_REGISTRY_PREFIX="${REGION}-docker.pkg.dev/${PROJECT_ID}/aifa-containers/"
 PROXY_IMAGE="${ARTIFACT_REGISTRY_PREFIX}cloud-sql-proxy@sha256:7d156a5c466e31596afd6c8ed134f19c207a297418392fdad2686524ca4e7a3c"
 RUN_SUFFIX=$(date -u +%Y%m%d%H%M%S)
 BACKUP_DESCRIPTION="Finance Assistant recovery qualification $RUN_SUFFIX"
@@ -333,10 +336,9 @@ for tool in gcloud terraform jq git; do
 done
 [[ -x "$BACKEND_PYTHON" ]] || { warn "backend/.venv is not ready"; exit 1; }
 ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account)')
-ACTIVE_PROJECT=$(gcloud config get-value project 2>/dev/null)
 CURRENT_BRANCH=$(git -C "$REPO_ROOT" branch --show-current)
 [[ "$ACTIVE_ACCOUNT" == "$OWNER_DATABASE_USER" ]] || { warn "unexpected active account: $ACTIVE_ACCOUNT"; exit 1; }
-[[ "$ACTIVE_PROJECT" == "$PROJECT_ID" ]] || { warn "unexpected active project: $ACTIVE_PROJECT"; exit 1; }
+verify_finance_project_context
 [[ "$CURRENT_BRANCH" == "main" ]] || { warn "run this qualification from merged main, not $CURRENT_BRANCH"; exit 1; }
 [[ -z "$(git -C "$REPO_ROOT" status --short)" ]] || { warn "the repository must be clean before qualification"; exit 1; }
 gcloud sql instances describe "$SOURCE_INSTANCE" --project="$PROJECT_ID" >/dev/null
@@ -362,6 +364,7 @@ terraform -chdir="$STAGING_ROOT" init -reconfigure \
   -backend-config="prefix=foundation"
 terraform -chdir="$STAGING_ROOT" plan -lock-timeout=5m \
   -var="backend_image=$BACKEND_IMAGE" \
+  -var="cloud_sql_proxy_image=$PROXY_IMAGE" \
   -out="$PLAN_FILE"
 confirm "Apply only the reviewed staging plan shown above?" || exit 1
 terraform -chdir="$STAGING_ROOT" apply "$PLAN_FILE"
@@ -621,6 +624,9 @@ jq -n \
   --arg pitr_timestamp "$PITR_TIMESTAMP" \
   --arg backup_instance "$BACKUP_RESTORE_INSTANCE" \
   --arg pitr_instance "$PITR_INSTANCE" \
+  --arg project "$PROJECT_ID" \
+  --arg region "$REGION" \
+  --arg source_instance "$SOURCE_INSTANCE" \
   --arg started_at "$BACKUP_RESTORE_STARTED_AT" \
   --arg finished_at "$QUALIFICATION_FINISHED_AT" \
   --argjson observed_rpo_minutes "$OBSERVED_RPO_MINUTES" \
@@ -631,7 +637,7 @@ jq -n \
     status: "qualified",
     requirements: ["PR-017", "QR-005", "QR-006", "QR-007", "QR-010", "QR-011", "QR-014", "QR-015", "EVAL-20"],
     decisions: ["ADR-019", "ADR-029", "ADR-030-proposed"],
-    scope: {project: "comfforts-369117", region: "us-west1", source_instance: "aifa-staging-postgres", synthetic_data_only: true, regional_disaster_recovery_claimed: false},
+    scope: {project: $project, region: $region, source_instance: $source_instance, synthetic_data_only: true, regional_disaster_recovery_claimed: false},
     source_image_digest: $source_image_digest,
     job_execution_names: {migration: $migration_execution, prepare: $prepare_execution, retention: $retention_execution, retention_verify: $retention_verify_execution, backup_verify: $backup_verify_execution, pitr_verify: $pitr_verify_execution},
     backup_id: $backup_id,

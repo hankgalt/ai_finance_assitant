@@ -187,7 +187,11 @@ make knowledge-validate
 make release-check
 ~~~
 
-`make verify` loads the tracked `backend/.test.env`, is credential-free, ignores the developer's `backend/.env`, and skips the live-Qdrant integration test. `make qdrant-check` explicitly exercises candidate creation, compatibility validation, atomic activation, rollback, and cleanup against the loopback service.
+`make verify` runs the backend, frontend, and independently packaged infrastructure-Python gates.
+It loads the tracked `backend/.test.env`, is credential-free, ignores the developer's
+`backend/.env`, and skips the live-Qdrant integration test. `make qdrant-check` explicitly
+exercises candidate creation, compatibility validation, atomic activation, rollback, and cleanup
+against the loopback service.
 
 Calculation and import contracts are exercised by `make calculations-check`. The versioned numerical policy is [docs/policies/financial_calculation.md](docs/policies/financial_calculation.md), and valid/adversarial samples are indexed by `backend/data/calculations/fixture-manifest.v1.json`.
 

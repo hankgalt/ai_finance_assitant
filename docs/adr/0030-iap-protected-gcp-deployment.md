@@ -1,8 +1,11 @@
 ---
-status: accepted
+status: superseded by ADR-031
 ---
 
 # ADR-030: IAP-protected GCP private multi-user deployment
+
+Superseded by ADR-031 only as the active external deployment direction. This record and its M11
+qualification remain immutable historical truth.
 
 The first accepted outcome of this decision is a private-demo MVP: the existing locally qualified
 product is usable by the owner at the target URL with equivalent product capabilities. It is not a

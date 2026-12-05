@@ -10,12 +10,15 @@
 set -euo pipefail
 
 readonly REPOSITORY="hankgalt/ai_finance_assitant"
-readonly PROJECT_ID="comfforts-369117"
 readonly AR_HOST="us-west1-docker.pkg.dev"
 readonly GHCR_ROOT="ghcr.io/hankgalt"
-readonly AR_ROOT="$AR_HOST/$PROJECT_ID/aifa-containers"
 readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly REPO_ROOT="$(cd -- "$SCRIPT_DIR/../../.." && pwd)"
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
+readonly PROJECT_ID PROJECT_NUMBER
+readonly AR_ROOT="$AR_HOST/$PROJECT_ID/aifa-containers"
 
 # Keep operator output explicit and send failures to stderr with a nonzero exit.
 info() {
@@ -109,6 +112,7 @@ verify_gcloud_digest() {
 for tool in git gh gcloud docker jq; do
   require_command "$tool"
 done
+verify_finance_project_context
 docker buildx version >/dev/null 2>&1 || fail "Docker Buildx is required but is not usable."
 
 # Step 2: move to a clean main checkout only when necessary. Dirty work is

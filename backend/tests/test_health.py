@@ -69,6 +69,33 @@ def test_invalid_request_id_is_replaced(client: TestClient) -> None:
     assert response.headers["x-request-id"] != "unsafe value"
 
 
+def test_app_platform_readiness_reports_finance_identity_boundary(tmp_path: Path) -> None:
+    settings = Settings(
+        mode="test",
+        identity_mode="app_platform",
+        app_platform_issuer="https://apps-staging.comfforts.com/_platform",
+        app_platform_audience=("urn:comfforts:app-platform:audience:finance-assistant"),
+        app_platform_jwks_uri=("https://apps-staging.comfforts.com/.well-known/jwks.json"),
+        storage_path=tmp_path / "application.sqlite3",
+        qdrant_url=None,
+    )
+    database = SQLiteDatabase(settings.storage_path)
+    database.migrate()
+    database.close()
+
+    readiness = build_readiness(settings)
+    identity = next(
+        check for check in readiness.checks if check.name == "security.app_platform_identity"
+    )
+
+    assert identity.status == CheckStatus.READY
+    assert identity.expected == {
+        "identity_mode": "app_platform",
+        "issuer": "https://apps-staging.comfforts.com/_platform",
+        "audience": "urn:comfforts:app-platform:audience:finance-assistant",
+    }
+
+
 def test_configured_but_unavailable_qdrant_fails_clearly(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:app-platform-destruction-expectation:v1",
+  "title": "Finance Assistant App Platform Destruction Expectation Version 1",
+  "description": "Exact Finance-owned target and platform-generation binding checked against detachment evidence before mutation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "environment",
+    "application_id",
+    "platform_source_revision",
+    "generation",
+    "generation_digest",
+    "integration_bundle_digest",
+    "attachments"
+  ],
+  "properties": {
+    "environment": {"enum": ["staging", "production"]},
+    "application_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 63,
+      "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+    },
+    "platform_source_revision": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "generation_digest": {"$ref": "#/$defs/digest"},
+    "integration_bundle_digest": {"$ref": "#/$defs/digest"},
+    "attachments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["web", "api"],
+      "properties": {
+        "web": {"$ref": "#/$defs/resourceReference"},
+        "api": {"$ref": "#/$defs/resourceReference"}
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resourceReference": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 324,
+      "pattern": "^urn:comfforts:app-platform:gcp:cloud-run:[1-9][0-9]{5,18}:[a-z][a-z0-9-]{1,61}[a-z0-9]:[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+    }
+  }
+}

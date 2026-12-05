@@ -209,19 +209,22 @@ run_wizard() {
 
   banner "Finance Assistant live providers $ACTION"
 
-  PROJECT_ID="comfforts-369117"
   REGION="us-west1"
+  SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  # shellcheck source=lib/project-context.sh
+  source "$SCRIPT_DIR/lib/project-context.sh"
+  load_finance_project_context
+  load_finance_cloud_sql_proxy_image
   REPOSITORY="hankgalt/ai_finance_assitant"
   GITHUB_ENVIRONMENT="staging"
-  STAGING_BUCKET="comfforts-369117-aifa-tf-staging"
+  STAGING_BUCKET="${PROJECT_ID}-aifa-tf-staging"
   BACKEND_SERVICE="aifa-staging-backend"
   FRONTEND_SERVICE="aifa-staging-frontend"
   EDGE_BACKEND_SERVICES=("aifa-staging-backend-edge" "aifa-staging-frontend-edge")
   OWNER_EMAIL="vtalwar.w@comfforts.com"
-  ARTIFACT_REGISTRY_ROOT="us-west1-docker.pkg.dev/comfforts-369117/aifa-containers"
+  ARTIFACT_REGISTRY_ROOT="${REGION}-docker.pkg.dev/${PROJECT_ID}/aifa-containers"
   TARGET_URL="https://apps.comfforts.com/finance_assistant"
   HEALTH_URL="$TARGET_URL/api/health/ready"
-  SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
   FOUNDATION_ROOT="$REPO_ROOT/infrastructure/terraform/environments/staging"
   WORKLOAD_ROOT="$REPO_ROOT/infrastructure/terraform/environments/staging-workloads"
@@ -317,10 +320,7 @@ run_wizard() {
     warn "the active gcloud account must be $OWNER_EMAIL"
     exit 1
   }
-  [[ "$(gcloud config get-value project 2>/dev/null)" == "$PROJECT_ID" ]] || {
-    warn "the active gcloud project must be $PROJECT_ID"
-    exit 1
-  }
+  verify_finance_project_context
   gh auth status >/dev/null
   [[ "$(git -C "$REPO_ROOT" branch --show-current)" == "main" ]] || {
     warn "switch to main before changing live-provider mode"

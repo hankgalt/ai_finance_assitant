@@ -231,7 +231,7 @@ def _require_admin(request: Request, admin_token: str | None) -> None:
             ErrorCategory.AUTHORIZATION,
             "Administrative authorization failed.",
         )
-    if services.settings.identity_mode == "iap":
+    if services.settings.identity_mode != "loopback_development":
         return
     configured = services.settings.local_admin_token
     if configured is None:

@@ -1,0 +1,45 @@
+{
+  "access_mode": "restricted",
+  "application_id": "finance-assistant",
+  "application_project": {
+    "project_id": "finance-app-staging",
+    "project_number": "123456789012"
+  },
+  "attachment_contract": {
+    "adapter_kind": "gcp-cloud-run-v1",
+    "ingress_mode": "shared_edge_only",
+    "maximum_additional_attachments": 15,
+    "root_attachment_required": true
+  },
+  "contract_version": 3,
+  "deployment_progress_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "document_kind": "platform-integration-bundle",
+  "endpoints": {
+    "external_origin": "https://apps-staging.comfforts.com",
+    "issuer": "https://apps-staging.comfforts.com/_platform",
+    "jwks_uri": "https://apps-staging.comfforts.com/.well-known/jwks.json",
+    "oauth_redirect_uri": "https://apps-staging.comfforts.com/_platform/auth/callback"
+  },
+  "environment": "staging",
+  "generation": 1,
+  "identity": {
+    "audience": "urn:comfforts:app-platform:audience:finance-assistant",
+    "edge_caller_reference": "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com",
+    "oauth_client_id": "1234567890-appsplatform.apps.googleusercontent.com"
+  },
+  "identity_delivery": "required",
+  "network": {
+    "egress_mode": "all-traffic",
+    "host_project_id": "platform-staging",
+    "host_project_number": "234567890123",
+    "network_reference": "projects/platform-staging/global/networks/app-platform-shared",
+    "region": "us-west1",
+    "subnetwork_reference": "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
+  },
+  "platform_source_authority": "accepted",
+  "platform_source_revision": "1111111111111111111111111111111111111111",
+  "profile_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "qualification_status": "qualified",
+  "route_intent": "/finance_assistant",
+  "specification_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+}

@@ -23,13 +23,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require environment-owned non-secret identity configuration
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          FA_GCP_PROJECT_ID: ${{ vars.FA_GCP_PROJECT_ID }}
+          FA_GCP_PROJECT_NUMBER: ${{ vars.FA_GCP_PROJECT_NUMBER }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$GCP_PROJECT_ID"
+          test -n "$FA_GCP_PROJECT_ID"
+          test -n "$FA_GCP_PROJECT_NUMBER"
           test -n "$GCP_WORKLOAD_IDENTITY_PROVIDER"
           test -n "$GCP_DEPLOY_SERVICE_ACCOUNT"
       - name: Exchange GitHub OIDC token for short-lived GCP credentials
@@ -40,6 +42,15 @@ jobs:
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
       - name: Verify read-only project access
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-        run: gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectId)'
+          FA_GCP_PROJECT_ID: ${{ vars.FA_GCP_PROJECT_ID }}
+          FA_GCP_PROJECT_NUMBER: ${{ vars.FA_GCP_PROJECT_NUMBER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r project_id project_number < <(
+            gcloud projects describe "$FA_GCP_PROJECT_ID" \
+              --format='value(projectId,projectNumber)'
+          )
+          test "$project_id" = "$FA_GCP_PROJECT_ID"
+          test "$project_number" = "$FA_GCP_PROJECT_NUMBER"
 

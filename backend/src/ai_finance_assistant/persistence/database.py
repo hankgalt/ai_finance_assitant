@@ -19,7 +19,7 @@ from ai_finance_assistant.identity.models import (
 from ai_finance_assistant.observability.ports import NoOpObservability, Observability
 from ai_finance_assistant.persistence.ports import DatabaseConnection
 
-APPLICATION_SCHEMA_VERSION = 4
+APPLICATION_SCHEMA_VERSION = 6
 LOCAL_DEVELOPMENT_PRINCIPAL_ID = derive_principal_id(LOOPBACK_ISSUER, LOOPBACK_SUBJECT)
 
 _MIGRATION_1 = """
@@ -341,11 +341,75 @@ CREATE INDEX snapshots_portfolio_idx
     ON portfolio_snapshots(principal_id, portfolio_id, created_at DESC);
 """
 
+_MIGRATION_5 = """
+ALTER TABLE application_principals RENAME COLUMN email TO legacy_email;
+ALTER TABLE application_principals ADD COLUMN display_email TEXT;
+UPDATE application_principals
+SET display_email = NULLIF(TRIM(legacy_email), '');
+
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT
+);
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at
+)
+SELECT
+    1,
+    CASE WHEN EXISTS (SELECT 1 FROM application_principals) THEN 1 ELSE 0 END,
+    NULL,
+    CASE
+        WHEN EXISTS (SELECT 1 FROM application_principals)
+        THEN strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+        ELSE NULL
+    END;
+"""
+
+_MIGRATION_6 = """
+ALTER TABLE principal_bootstrap_state RENAME TO principal_bootstrap_state_v5;
+
+CREATE TABLE principal_bootstrap_state (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    owner_bootstrap_consumed INTEGER NOT NULL CHECK (owner_bootstrap_consumed IN (0, 1)),
+    owner_principal_id TEXT REFERENCES application_principals(principal_id),
+    consumed_at TEXT,
+    bootstrap_method TEXT CHECK (
+        bootstrap_method IS NULL OR bootstrap_method = 'app_platform_authenticated_login'
+    ),
+    platform_integration_bundle_digest TEXT CHECK (
+        platform_integration_bundle_digest IS NULL
+        OR LENGTH(platform_integration_bundle_digest) = 71
+    ),
+    identity_contract_version INTEGER CHECK (
+        identity_contract_version IS NULL OR identity_contract_version = 2
+    ),
+    challenge_digest TEXT CHECK (
+        challenge_digest IS NULL OR LENGTH(challenge_digest) = 64
+    ),
+    challenge_expires_at TEXT
+);
+
+INSERT INTO principal_bootstrap_state(
+    singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at,
+    bootstrap_method, platform_integration_bundle_digest, identity_contract_version,
+    challenge_digest, challenge_expires_at
+)
+SELECT singleton, owner_bootstrap_consumed, owner_principal_id, consumed_at,
+       NULL, NULL, NULL, NULL, NULL
+FROM principal_bootstrap_state_v5;
+
+DROP TABLE principal_bootstrap_state_v5;
+"""
+
 MIGRATIONS: tuple[tuple[int, str, str], ...] = (
     (1, "m5_initial_application_and_provider_cache", _MIGRATION_1),
     (2, "m5_session_archive_lifecycle", _MIGRATION_2),
     (3, "m5_run_request_message", _MIGRATION_3),
     (4, "principal_owned_application_resources", _MIGRATION_4),
+    (5, "optional_principal_display_metadata_and_owner_bootstrap", _MIGRATION_5),
+    (6, "browser_verified_owner_bootstrap_provenance", _MIGRATION_6),
 )
 
 

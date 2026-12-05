@@ -10,7 +10,11 @@
 set -euo pipefail
 
 readonly REPOSITORY="hankgalt/ai_finance_assitant"
-readonly PROJECT_ID="comfforts-369117"
+readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
+readonly PROJECT_ID PROJECT_NUMBER
 readonly AR_ROOT="us-west1-docker.pkg.dev/$PROJECT_ID/aifa-containers"
 
 # Keep operator output explicit and send failures to stderr with a nonzero exit.
@@ -84,6 +88,8 @@ esac
 for tool in gh gcloud; do
   require_command "$tool"
 done
+require_command jq
+verify_finance_project_context
 gh auth status >/dev/null 2>&1 || fail "GitHub CLI is installed but is not authenticated."
 ACTIVE_GCLOUD_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null) || \
   fail "Could not inspect the active gcloud account."

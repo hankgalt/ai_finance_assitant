@@ -1,0 +1,163 @@
+{
+  "schema_version": "1",
+  "manifest_id": "former-project-cleanup-2026-11-30",
+  "created_at": "2026-11-30T00:48:18Z",
+  "status": "inactive_m12_draft_m14_not_started_no_commands_authorized",
+  "authority": {
+    "requirement": "PR-018",
+    "decisions": ["ADR-031", "ADR-033"],
+    "preparation_milestone": "M12",
+    "future_execution_milestone": "M14",
+    "audit": "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
+  },
+  "approval": {
+    "approved": false,
+    "approved_by": null,
+    "approved_at": null,
+    "approved_manifest_id": null
+  },
+  "guardrails": {
+    "m13_completion_required": true,
+    "fresh_m14_inventory_required": true,
+    "abort_on_drift": true,
+    "whole_project_deletion": false,
+    "disable_project_apis": false,
+    "delete_shared_resources": false,
+    "delete_github_environments": false,
+    "delete_iap_brand": false,
+    "delete_external_qdrant": false,
+    "mutate_registrar_dns": false,
+    "read_secret_payloads": false,
+    "state_buckets_deleted_last": true
+  },
+  "owner_acknowledgements_required": [
+    "The 19 Artifact Registry image digests will no longer be pullable and must be rebuilt from source if needed.",
+    "The IAP OAuth client and its one enabled secret version will be deleted without retaining the secret payload.",
+    "The GitHub staging and production variables that reference the former project will be removed; the environments and protection settings remain.",
+    "The Terraform state buckets and every object version will be recursively deleted. Cloud Storage currently provides a seven-day soft-delete window, after which the state is not recoverable.",
+    "The former Terraform workflow and infrastructure sources still name the old project and backends; after cleanup, accidental use will fail until M12 replaces those references.",
+    "The Finance-titled IAP OAuth brand, external Qdrant cluster, and registrar control plane are excluded and remain unresolved."
+  ],
+  "preconditions": [
+    "Confirm M13 production activation is complete at exact accepted Finance and platform revisions.",
+    "Replace this inactive draft with a fresh M14 manifest compiled from post-M13 provider and external-system readback.",
+    "Re-read every target and confirm its identifier, Finance ownership, labels, and dependency posture match the audit.",
+    "Confirm no accepted App Platform Registration Generation and no M12 or M13 candidate references project comfforts-369117.",
+    "Confirm the Terraform state buckets contain no live lock object.",
+    "Confirm both service accounts still have no USER_MANAGED key.",
+    "Confirm GitHub environment values still equal the audited former-project values.",
+    "Stop without mutation if any target is missing in an unexpected way, renamed, shared, newly referenced, or otherwise drifted."
+  ],
+  "steps": [
+    {
+      "sequence": 1,
+      "target_id": "github-former-gcp-variables",
+      "impact": "Fail closed before cloud identity deletion by removing stale former-project deployment inputs while preserving environment protection rules.",
+      "commands": [
+        "gh variable delete GCP_BACKEND_IMAGE --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_DEPLOY_SERVICE_ACCOUNT --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_FRONTEND_IMAGE --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_IAP_AUDIENCE --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_IAP_OAUTH_CLIENT_ID --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_IAP_OAUTH_SECRET_VERSION --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_LIVE_PROVIDER_MODE --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_MASSIVE_SECRET_VERSION --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_OPENAI_SECRET_VERSION --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_PROJECT_ID --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_QDRANT_SECRET_VERSION --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_TAVILY_SECRET_VERSION --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_WORKLOAD_IDENTITY_PROVIDER --env staging --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_DEPLOY_SERVICE_ACCOUNT --env production --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_PROJECT_ID --env production --repo hankgalt/ai_finance_assitant",
+        "gh variable delete GCP_WORKLOAD_IDENTITY_PROVIDER --env production --repo hankgalt/ai_finance_assitant"
+      ]
+    },
+    {
+      "sequence": 2,
+      "target_id": "finance-delivery-identity-trust",
+      "impact": "Revoke GitHub federation before deleting service accounts.",
+      "commands": [
+        "gcloud iam workload-identity-pools providers delete github --workload-identity-pool=aifa-stg-github --location=global --project=comfforts-369117 --quiet",
+        "gcloud iam workload-identity-pools delete aifa-stg-github --location=global --project=comfforts-369117 --quiet",
+        "gcloud iam workload-identity-pools providers delete github --workload-identity-pool=aifa-prod-github --location=global --project=comfforts-369117 --quiet",
+        "gcloud iam workload-identity-pools delete aifa-prod-github --location=global --project=comfforts-369117 --quiet"
+      ]
+    },
+    {
+      "sequence": 3,
+      "target_id": "finance-delivery-project-iam",
+      "impact": "Remove the five exact Finance delivery bindings from the shared project before account deletion.",
+      "commands": [
+        "gcloud projects remove-iam-policy-binding comfforts-369117 --member=serviceAccount:aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com --role=roles/iap.viewer --quiet",
+        "gcloud projects remove-iam-policy-binding comfforts-369117 --member=serviceAccount:aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com --role=roles/serviceusage.serviceUsageConsumer --quiet",
+        "gcloud projects remove-iam-policy-binding comfforts-369117 --member=serviceAccount:aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com --role=roles/viewer --quiet",
+        "gcloud projects remove-iam-policy-binding comfforts-369117 --member=serviceAccount:aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com --role=roles/serviceusage.serviceUsageConsumer --quiet",
+        "gcloud projects remove-iam-policy-binding comfforts-369117 --member=serviceAccount:aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com --role=roles/viewer --quiet"
+      ]
+    },
+    {
+      "sequence": 4,
+      "target_id": "finance-delivery-service-accounts",
+      "impact": "Delete the two former Finance GitHub deployment identities and their Google-managed keys.",
+      "commands": [
+        "gcloud iam service-accounts delete aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com --project=comfforts-369117 --quiet",
+        "gcloud iam service-accounts delete aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com --project=comfforts-369117 --quiet"
+      ]
+    },
+    {
+      "sequence": 5,
+      "target_id": "finance-iap-oauth-client-and-secret",
+      "impact": "Delete the unused Finance IAP client and destroy its one enabled secret version without reading it.",
+      "commands": [
+        "gcloud iap oauth-clients delete projects/730340912967/brands/730340912967/identityAwareProxyClients/730340912967-3mmv7ritucn7uq4e6pd6em4q74d647a3.apps.googleusercontent.com --project=comfforts-369117 --quiet",
+        "gcloud secrets delete aifa-staging-iap-oauth-client-secret --project=comfforts-369117 --quiet"
+      ]
+    },
+    {
+      "sequence": 6,
+      "target_id": "finance-container-repository",
+      "impact": "Delete approximately 1.533 GB across 19 Finance-only image digests.",
+      "commands": [
+        "gcloud artifacts repositories delete aifa-containers --location=us-west1 --project=comfforts-369117 --quiet"
+      ]
+    },
+    {
+      "sequence": 7,
+      "target_id": "finance-budget",
+      "impact": "Delete the notification-only Finance Assistant private demo budget; project billing remains attached and unchanged.",
+      "commands": [
+        "gcloud billing budgets delete b4b6cd85-fdfe-4d5b-8cf2-a03dc6fa4c02 --billing-account=01AE75-65D2E6-A725FE --quiet"
+      ]
+    },
+    {
+      "sequence": 8,
+      "target_id": "finance-terraform-state-buckets",
+      "impact": "Delete all live and noncurrent Terraform state and lock-object versions, then delete the three Finance buckets. Provider soft delete currently retains them for seven days.",
+      "commands": [
+        "gcloud storage rm --recursive gs://comfforts-369117-aifa-tf-production/ --quiet",
+        "gcloud storage rm --recursive gs://comfforts-369117-aifa-tf-staging/ --quiet",
+        "gcloud storage rm --recursive gs://comfforts-369117-aifa-tf-bootstrap/ --quiet"
+      ]
+    }
+  ],
+  "post_action_readback": [
+    "gh variable list --env staging --repo hankgalt/ai_finance_assitant",
+    "gh variable list --env production --repo hankgalt/ai_finance_assitant",
+    "gcloud asset search-all-resources --scope=projects/comfforts-369117 --query=aifa --format=json",
+    "gcloud projects get-iam-policy comfforts-369117 --flatten=bindings[].members --filter=bindings.members:aifa --format=json",
+    "gcloud billing budgets list --billing-account=01AE75-65D2E6-A725FE --filter=displayName=\"Finance Assistant private demo\" --format=json",
+    "gcloud iap oauth-clients list projects/730340912967/brands/730340912967 --format=json",
+    "dig +noall +comments +answer apps.comfforts.com A",
+    "dig +noall +comments +answer apps.comfforts.com AAAA",
+    "dig +noall +comments +answer apps.comfforts.com CNAME"
+  ],
+  "excluded_targets": [
+    "project comfforts-369117",
+    "all project APIs and Google-managed service identities",
+    "all shared or non-Finance project resources",
+    "projects/730340912967/brands/730340912967",
+    "Qdrant Cloud cluster finance-assistant-demo and its keys",
+    "registrar configuration for apps.comfforts.com",
+    "GitHub staging and production environments and protection rules"
+  ]
+}

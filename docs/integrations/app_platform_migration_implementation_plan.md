@@ -1,31 +1,41 @@
 # App Platform migration implementation plan
 
-Status: **Proposed Finance-owned post-M11 plan — inactive; no implementation, cleanup, project
-creation, registration, or external operation is authorized**
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-035,
+M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
 
 ## 1. Purpose, authority, and changed assumptions
 
-This plan reviews the inactive Finance migration packet against current Finance authority, the
-current canonical App Platform, and the owner's 2026-11-27 and 2026-11-28 direction. It recommends
-a staged Finance Assistant Application Adoption, but it does not amend a requirement, accept an
-ADR, select Finance in platform authority, or authorize a cloud operation.
+This review reconciled the Finance migration packet with the then-current Finance and App Platform
+baselines and the owner's 2026-11-27 and 2026-11-28 direction. Its analysis informed the adopted
+Finance authority, but this file no longer owns implementation sequencing or acceptance. Use
+[M12](../plans/016_M12_app_platform_staging_adoption.md) for staging adoption,
+[M13](../plans/017_M13_app_platform_production_activation.md) for production activation, and
+[M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md) for former-project audit and
+separately authorized cleanup. No cloud operation is authorized by this review.
 
 The governing Finance source baseline is revision
 `697257933b46db121b05dcd9df29a396fb6d0249`. Existing `PR-017`, `ADR-030`, `M11`, `EVAL-19`, and
-`EVAL-20` remain historical truth for the formerly qualified IAP deployment. The proposed adoption
-authority is:
+`EVAL-20` remain historical truth for the formerly qualified IAP deployment. The subsequently
+adopted authority is:
 
 - `PR-018` — Finance Assistant Application Adoption;
-- `ADR-031` — App Platform identity, multi-attachment, project, ownership, and lifecycle decision;
-- `M12` — new-project staging adoption, qualification, production activation, and old-project
-  cleanup; and
+- `ADR-031` — App Platform shared edge and complete attachment set;
+- `ADR-032` — Platform Identity authentication and Finance authorization;
+- `ADR-033` — greenfield Finance Application State;
+- `ADR-034` — standalone, operator-armed, browser-authenticated initial-owner bootstrap after
+  candidate route activation;
+- `ADR-035` — Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
+  binding to exact Platform Integration Bundle network references;
+- `M12` — new-project staging adoption and qualification;
+- `M13` — separately qualified production activation;
+- `M14` — post-M13 former-project residual audit and separately authorized cleanup; and
 - `EVAL-21` — App Platform adoption and migration gate.
 
-Those identifiers are reservations for an owner-reviewed authority change, not adopted identifiers.
 Existing `QR-001` through `QR-015` continue to apply. Completed M11 delivery reports and evidence
-remain immutable historical evidence and must not be rewritten as current deployment evidence.
+remain immutable historical evidence and must not be rewritten as current deployment evidence. Any
+later conflict or stale identifier in this review is resolved by the adopted documents above.
 
 The current platform documentation review is pinned to
 [`b408bdfbc496de9d992c75b1e3f983748b7d573f`](https://github.com/comfforts/apps-platform/tree/b408bdfbc496de9d992c75b1e3f983748b7d573f)
@@ -212,11 +222,13 @@ environment-derived target-stage validation, every-target readback, atomic V2 pr
 fixture, and fixture-scoped qualification are implemented. Platform and fixture Candidate and
 Accepted Source qualification passed at the revisions recorded above.
 
-The open prerequisite is governance and selected-application evidence, not more generic platform
-implementation. Before Finance starts an external operation:
+The open prerequisite is selected-application evidence, not more generic platform implementation.
+Finance Slice 0 and credential-free implementation do not require an App Platform change. Before
+Finance starts Candidate Qualification or another external operation:
 
-1. both repositories must name Finance, its new project, `finance-assistant`, route, policies,
-   root `web`, additional `api`, and the exact contract versions under matching authority;
+1. Finance must record the new project, `finance-assistant`, route, policies, root `web`, additional
+   `api`, and exact contract versions, then supply those values through the platform's existing
+   application-adoption operator interface;
 2. the exact active platform revision, Registration Generation, platform qualification, and
    separate multi-attachment fixture qualification must remain readable;
 3. `application-integration-check` and `platform-outputs` must explicitly use
@@ -298,17 +310,33 @@ identity.
 
 ### 6.3 New owner Principal
 
+Current authority note: ADR-034 supersedes this supporting review's route-triggered bootstrap
+recommendation. The accepted flow now emits the handoff request without owner state, activates the
+candidate route, and then uses an explicit Finance operator command to arm a short-lived challenge
+and open a Platform logout/login journey. The immutable issuer and subject come only from the
+signed Platform assertion presented to the dedicated Finance bootstrap route.
+
 No identity-link or retained-data migration is required. The new store starts empty. Schema version
-5 makes display email optional and separates immutable issuer/subject identity from display
-metadata.
+6 makes display email optional, separates immutable issuer/subject identity from display metadata,
+and records bounded bootstrap provenance without storing an assertion, session, challenge value,
+subject, or email in bootstrap state.
 
 The first-owner bootstrap must:
 
-1. run only for a verified platform identity on the `restricted` route;
-2. require the platform's reviewed owner-only member baseline;
-3. require an empty Principal table and an explicit single-use Finance bootstrap setting;
-4. atomically create the owner Principal from the verified platform issuer/subject; and
-5. disable bootstrap after readback.
+1. run only after the candidate route is active and the same Candidate transaction contains exact
+   registration and active-generation readback;
+2. use a dedicated in-network Finance Cloud Run job against deployed Cloud SQL rather than a local
+   persistence default;
+3. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
+4. permit only the dedicated bootstrap service account to read the temporary challenge version,
+   destroy that version before browser login, and retain no payload;
+5. force a Platform logout/login ceremony before the dedicated Finance route can consume the
+   challenge;
+6. atomically create the owner Principal from the assertion's verified issuer/subject and consume
+   the durable marker; and
+7. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
+   bundle digest, and identity-contract version, then bind it to the exact source, execution,
+   generation, and transaction-document digests in immutable operator evidence.
 
 Unknown later subjects are denied until Finance explicitly provisions them. Email remains optional
 display metadata and never selects or transfers a Principal.
@@ -407,13 +435,16 @@ Candidate or Accepted Source qualification.
 
 ## 9. Ordered delivery slices
 
-Slice 0 starts from updated clean `main` and establishes Finance authority. The accepted authority
-must then choose a bounded Candidate Source integration flow for Slices 1–5: implementation changes
-land in order, remain credential-free except for the explicitly approved Candidate Qualification,
-and produce one clean pushed candidate revision. That exact revision must pass Candidate
-Qualification before the cumulative implementation merges to `main`. Slice 6 operates only from
-the resulting clean Accepted Source revision. Every branch follows the repository's semantic naming
-convention.
+Slice 0 starts from updated clean `main`, establishes Finance authority, and exits when that
+authority is accepted into the protected integration branch. Slices 1–5 then land there in order,
+remain credential-free except for the explicitly approved Candidate Qualification, and produce one
+clean committed and pushed candidate revision. Any non-`main` revision can produce only Candidate
+evidence for its exact latest SHA. The cumulative integration revision must pass Candidate
+Qualification before it may merge to `main`; the merge produces a distinct Accepted Source SHA
+that inherits no release claim. Slice 6 runs staging Release Qualification only from that exact
+clean `main` revision. An evidence branch is created only after that run to record the result and is
+not itself release-qualified. M12 closes only when the evidence is accepted on `main`. Every branch
+follows the repository's semantic naming convention.
 
 ### Platform capability — implemented; live-application gate remains open
 
@@ -422,12 +453,13 @@ Repository: App Platform
 - ADR-017 and the Version 3 root-plus-additional handoff are accepted and implemented;
 - target-stage validation, generic request compilation, every-target readback, atomic activation,
   plural fixture behavior, and fixture qualification have passed platform-owned release gates; and
-- Finance selection, Finance Candidate Qualification, and joint Accepted Source release
-  qualification remain open.
+- Finance Candidate Qualification and joint Accepted Source release qualification remain open.
 
-**Gate consumed by Finance:** exact platform and fixture results remain readable, and both
-repositories select Finance under matching authority. No new generic platform implementation is a
-Finance prerequisite.
+**Gate consumed by Finance:** exact platform interfaces and fixture results remain readable. No App
+Platform repository change or selection is a Finance Slice 0 prerequisite, and no new generic
+platform implementation is a Finance implementation prerequisite. Registration/operator
+coordination begins only when the committed Finance Candidate revision reaches its qualification
+gate.
 
 ### Finance Slice 0 — authority and destination decisions
 
@@ -440,7 +472,9 @@ Branch: `docs/app-platform-adoption-authority`
 - pin Application Handoff Request v1, the Version 3 lifecycle schemas, Version 2 generation
   projection, exact platform revision, schema digests, generation, and qualification evidence.
 
-**Exit:** both repositories have matching authority; no cloud operation has occurred.
+**Exit:** the Finance authority passes required checks and is accepted into the protected
+`feat/app-platform-migration` branch; no App Platform change, registration, deployment, cleanup, or
+cloud mutation has occurred.
 
 ### Finance Slice 1 — contracts and lifecycle guards
 
@@ -463,8 +497,10 @@ Branch: `feat/platform-identity-bootstrap`
 
 - implement the platform assertion Adapter and shared verifier;
 - add the verifying frontend runtime;
-- update backend identity access and schema version 5 for optional display metadata;
-- implement single-use empty-store owner bootstrap; and
+- update backend identity access and schema version 6 for optional display metadata and bounded
+  bootstrap provenance;
+- implement the short-lived, browser-authenticated, single-use empty-store owner bootstrap after
+  candidate route activation; and
 - retain the complete EVAL-19 authorization matrix with new platform fixtures.
 
 **Exit:** both targets independently reject invalid identity; the new owner has a fresh Principal
@@ -486,21 +522,30 @@ Branch: `feat/platform-project-foundation`
 
 Branch: `feat/platform-application-attachments`
 
-- deploy `finance-frontend` and `finance-backend` through separate Finance-owned definitions;
+- split the mixed backend deployment package so application bundle/handoff behavior remains under
+  `backend/src/ai_finance_assistant/platform_integration/` and provider/Terraform/lifecycle tooling
+  becomes an independently installable package under `infrastructure/python/`;
+- exchange only digest-bound versioned Finance documents across that seam; the infrastructure
+  package never imports the backend and never manages the former M11 deployment;
+- build and test-deploy `finance-frontend` and `finance-backend` through separate Finance-owned
+  definitions; test deployment is local, synthetic, or disposable and is not Candidate evidence;
 - apply exact shared audience/network and per-target caller grants;
 - preserve web `/finance_assistant` and backend `/api` origin contracts;
 - run schema migrations before backend traffic; and
 - generate one Application Handoff Request v1 only from two passing Finance provider readbacks.
 
-**Exit:** both attachments pass deterministic policy tests and application-side status; neither is
-registered yet.
+**Exit:** the package seam and both attachments pass deterministic policy, runtime, and
+application-side readback tests; a complete test request can be produced only from both passing
+readbacks. Neither target is registered, Candidate-qualified, or treated as the exact Candidate
+deployment.
 
 ### Finance Slice 5 — knowledge and Candidate Qualification
 
 Branch: `feat/platform-adoption-qualification`
 
-- release fresh Finance/Tax collections and keys;
-- deploy the exact clean pushed Candidate Source targets with `environment=qualification`;
+- release and qualify fresh Finance/Tax collections and keys before workload deployment;
+- deploy the exact clean committed and pushed Candidate Source targets with
+  `environment=qualification`;
 - produce the Candidate Source Application Handoff Request and use the platform compiler and
   registration path under separately approved joint authority;
 - qualify longest-mount routing, static assets, REST, SSE, uploads, product journeys, identity,
@@ -513,18 +558,22 @@ Branch: `feat/platform-adoption-qualification`
   generation, bundle/request/target/image digests, results, failures, skips, and limitations.
 
 **Exit:** every credential-free prerequisite passes and the exact Candidate Source revision passes
-joint Candidate Qualification before its cumulative implementation merges to `main`.
+joint Candidate Qualification before its cumulative implementation merges to `main`. This is
+Candidate evidence only, not staging Release Qualification.
 
 ### Finance Slice 6 — Accepted Source staging adoption evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-From clean merged `main`, reconcile both targets to `environment=staging`, emit a new request bound
-to the Accepted Source Finance revision, and repeat the complete joint release gate. Record
-AP-EVAL-M9-10 and Finance EVAL-21 release evidence at the same revisions and digests. Exercise and
-restore whole-generation rollback. Do not change implementation during qualification; a defect
-returns to a new reviewed implementation slice and invalidates the affected candidate/release
-evidence.
+From the exact clean merged Finance `main` revision produced after Candidate Qualification,
+reconcile both targets to `environment=staging`, emit a new request bound to that Accepted Source
+revision, and run staging Release Qualification by repeating the complete joint gate. After that
+main-revision run completes, create the evidence branch from the qualified revision and record
+AP-EVAL-M9-10 and Finance EVAL-21 release evidence at the same revisions and digests. The evidence
+branch itself is not release-qualified. Slice 6 cannot exit without the exact Finance main revision.
+Exercise and restore whole-generation rollback. Do not change implementation during qualification;
+a defect returns to a new reviewed implementation slice and invalidates the affected
+candidate/release evidence.
 
 ## 10. Staging adoption sequence
 
@@ -548,8 +597,11 @@ evidence.
 7. The Platform Operator runs `application-handoff-check`, then `application-handoff`, inspects the
    compiled Version 3 attachment bundle and registration intent, and runs `platform-register`.
    Registration independently reads both targets and activates neither mapping unless both pass.
-8. Use the first verified platform request to perform and read back the controlled single-use owner
-   bootstrap, then qualify login, restricted admission, both application-side verifiers,
+8. Run standalone `make bootstrap-owner`, require the operator to validate the live backend and
+   schema-v6 singleton, use and remove its temporary Data API/IAM database capability, complete the
+   Platform logout/login ceremony, consume the challenge through the dedicated route, and read back
+   the atomically created owner plus immutable application-operation evidence; then qualify login,
+   restricted admission, both application-side verifiers,
    longest-mount routing, product parity, direct-origin denial, data isolation, provider gates,
    failure isolation, accessibility, redaction, and application permissions.
 9. Exercise whole-generation rollback and restore the reviewed predecessor. Preserve separate
@@ -672,6 +724,7 @@ resources are gone.
    detachment evidence shape, and minimum predecessor retention.
 10. Exact old-project cleanup scope and whether whole-project deletion may later be proposed.
 
-Until Finance adoption authority, matching App Platform selection, and these decisions are
-accepted, the correct next action is Finance documentation and deterministic compatibility
-work—not registration or cloud mutation.
+Until Finance adoption authority is accepted into the protected integration branch and a committed
+Candidate revision implements the required decisions, the correct work remains Finance
+documentation and deterministic compatibility implementation—not registration or cloud mutation.
+App Platform operator coordination starts at Candidate Qualification, not at Finance Slice 0.

@@ -2,6 +2,24 @@
 
 FastAPI versioned resources, durable local or managed persistence, the offline knowledge pipeline, deterministic finance modules, provider ports/adapters, the six-agent LangGraph workflow, conditional OpenAI adapter, historical and response caches, operational telemetry, and the read-only MCP adapter for AI Finance Assistant.
 
+M12 adds an `app_platform` identity mode for the restricted Finance route. The backend and the
+separate frontend runtime both use `ai_finance_assistant.identity.platform` to independently verify
+the closed Version 2 ES256 assertion contract against the exact platform issuer, Finance audience,
+and same-origin JWKS endpoint. Finance derives Application Principals only from immutable issuer and
+subject; email is optional display metadata. Schema version 6 provides durable bootstrap provenance
+and a short-lived one-use browser challenge. After candidate route activation,
+`make bootstrap-owner` performs the standalone initial-owner operation against deployed Cloud SQL.
+It temporarily enables the Data API and the authenticated operator's IAM database identity, stores
+only a challenge digest, opens the App Platform logout/login ceremony, and removes the temporary
+capability before exit. The owner is created only from the independently verified assertion. The
+local backend CLI exposes no SQLite-capable browser-bootstrap command. Ordinary requests never
+create Principals, and unknown later identities remain denied until explicit Finance-owned
+provisioning.
+`contracts/deployment/application-access.v2.json` is the current
+compatibility contract; the Version 1 IAP contract remains historical M11 compatibility. These
+repository controls do not claim a deployed target, active registration, Candidate qualification,
+or Accepted Source staging release.
+
 Runtime code performs read-only Qdrant compatibility checks and retrieval. Collection creation, source fetching, embedding, evaluation, activation, and rollback are available only through `python -m ai_finance_assistant.knowledge.cli` and the repository Make targets.
 
 `ai_finance_assistant.finance` exposes the M2 PortfolioImport, PortfolioAnalysis, and GoalProjection interfaces plus the reserved CashFlowAnalysisService contract. M5 exposes Portfolio import/validation, saved Portfolio/Snapshot, and goal-projection routes while preserving deterministic numerical authority. The future cash-flow module remains M10 work.
@@ -19,7 +37,13 @@ managed PostgreSQL application repository plus the official LangGraph PostgreSQL
 production web process uses `AIFA_STORAGE_MIGRATION_MODE=verify_only`; schema DDL is an explicit
 operator action through `make managed-state-migrate`. Retention is an independent scheduled command
 through `make managed-state-retention`, and `make managed-state-status` reports only non-secret
-schema compatibility. The opt-in PostgreSQL integration test uses
+schema compatibility. After App Platform activates the candidate route, run
+`make bootstrap-owner`. The infrastructure operator validates the live Finance backend and the
+existing schema-v6 singleton directly; it has no deployment ID, Platform-output, or prior
+transaction input. A valid consumed singleton returns an idempotent unchanged result. The operator
+does not accept owner subject or email configuration, and its immutable result omits the raw
+subject, assertion, challenge, secret payload, and database configuration. The opt-in PostgreSQL
+integration test uses
 `AIFA_TEST_POSTGRES_DSN`; `make managed-state-postgres-up` starts the disposable loopback fixture and
 `make managed-state-postgres-check` runs that test. The fixture uses trust authentication only on
 its loopback-bound qualification port, its data directory is a temporary filesystem, and the

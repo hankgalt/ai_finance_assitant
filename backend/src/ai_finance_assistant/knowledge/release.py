@@ -116,6 +116,7 @@ class KnowledgeReleaseContract(BaseModel):
 
     schema_version: str
     status: str
+    knowledge_artifact_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
     source: EndpointContract
     target: EndpointContract
     credentials: CredentialSetContract
@@ -174,6 +175,77 @@ class RuntimePermissionProbe(Protocol):
     """Proves that the runtime credential reads but cannot mutate Qdrant."""
 
     def prove_read_only(self) -> dict[str, Any]: ...
+
+
+class QualifiedKnowledgeReleaseVerifier:
+    """Read back an already-qualified release without mutating its target."""
+
+    def __init__(
+        self,
+        *,
+        contract: KnowledgeReleaseContract,
+        repo_root: Path,
+        runtime_store: ReleaseStore,
+        target_snapshots: SnapshotTransport,
+    ) -> None:
+        self._contract = contract
+        self._repo_root = repo_root
+        self._runtime_store = runtime_store
+        self._target_snapshots = target_snapshots
+
+    def verify(self) -> dict[str, Any]:
+        """Return exact collection and alias readback or reject target drift."""
+
+        target_version = self._target_snapshots.server_version()
+        if target_version != self._contract.target.qdrant_version:
+            raise ValueError("target Qdrant version does not match the qualified release")
+        collection_readback: list[dict[str, Any]] = []
+        alias_readback: list[dict[str, Any]] = []
+        for spec in self._contract.collections:
+            for collection_name, manifest_path in (
+                (spec.current_collection, spec.current_manifest),
+                (spec.rollback_collection, spec.rollback_manifest),
+            ):
+                expected = _manifest(_resolve(self._repo_root, manifest_path))
+                actual = self._runtime_store.get_manifest(collection_name)
+                if actual is None:
+                    raise ValueError(f"qualified collection is missing: {collection_name}")
+                manifest_matches, manifest_detail = _manifest_match(actual, expected)
+                if not manifest_matches:
+                    raise ValueError(f"qualified collection manifest differs: {collection_name}")
+                point_count = self._runtime_store.count_points(collection_name)
+                if point_count != expected.point_count:
+                    raise ValueError(f"qualified collection point count differs: {collection_name}")
+                compatible, detail = self._runtime_store.validate_collection(
+                    collection_name, _compatibility(expected)
+                )
+                if not compatible:
+                    raise ValueError(f"qualified collection is incompatible: {detail}")
+                collection_readback.append(
+                    {
+                        "collection": collection_name,
+                        "point_count": point_count,
+                        "manifest_match": manifest_detail,
+                        "detail": detail,
+                        "passed": True,
+                    }
+                )
+            active_collection = self._runtime_store.resolve_alias(spec.alias)
+            if active_collection != spec.current_collection:
+                raise ValueError(f"active alias differs: {spec.alias}")
+            alias_readback.append(
+                {
+                    "alias": spec.alias,
+                    "collection": active_collection,
+                    "passed": True,
+                }
+            )
+        return {
+            "passed": True,
+            "target_qdrant_version": target_version,
+            "collections": collection_readback,
+            "aliases": alias_readback,
+        }
 
 
 def _json_result(response: httpx.Response) -> Any:
@@ -449,6 +521,42 @@ def _deployed_provider_boundary(path: Path) -> dict[str, Any]:
     }
 
 
+def _runtime_profile_boundary(path: Path) -> dict[str, Any]:
+    """Validate the immutable pre-attachment runtime profile for a Candidate release."""
+
+    payload = _read_json(path)
+    if not isinstance(payload, dict):
+        raise ValueError("runtime profile is invalid")
+    expected = {
+        "contract_version": 1,
+        "document_kind": "finance-runtime-profile",
+        "application_id": "finance-assistant",
+        "target_environment": "staging",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "secret_payloads_recorded": False,
+    }
+    failures = sorted(name for name, value in expected.items() if payload.get(name) != value)
+    overrides = payload.get("backend_overrides")
+    if not isinstance(overrides, dict):
+        failures.append("backend_overrides")
+    else:
+        forbidden = sorted(
+            str(name) for name in overrides if str(name).upper() in _FORBIDDEN_PROVIDER_ENVIRONMENT
+        )
+        if forbidden:
+            failures.append("live_provider_overrides")
+    if failures:
+        raise ValueError("runtime profile does not prove the credential-free provider boundary")
+    return {
+        "source": "immutable_runtime_profile",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "forbidden_provider_environment_names_present": False,
+        "passed": True,
+    }
+
+
 class KnowledgeRelease:
     """Validate, transfer, evaluate, activate, and rollback shared knowledge."""
 
@@ -657,7 +765,7 @@ class KnowledgeRelease:
             raise PermissionError("runtime Qdrant credential is not read-only")
 
         recorded_at = self._clock()
-        return {
+        evidence = {
             "schema_version": "1",
             "status": "qualified_release_key_revocation_pending",
             "recorded_at": recorded_at.isoformat(),
@@ -678,6 +786,16 @@ class KnowledgeRelease:
             "provider_boundary": self._contract.provider_boundary.model_dump(mode="json"),
             "secret_payloads_recorded": False,
         }
+        if self._contract.knowledge_artifact_digest is not None:
+            evidence.update(
+                {
+                    "schema_version": "2",
+                    "application_source_revision": revision,
+                    "knowledge_artifact_digest": self._contract.knowledge_artifact_digest,
+                    "release_mode": "published",
+                }
+            )
+        return evidence
 
 
 def _load_contract(path: Path) -> KnowledgeReleaseContract:
@@ -694,7 +812,12 @@ def _load_contract(path: Path) -> KnowledgeReleaseContract:
 def _execute(args: argparse.Namespace) -> int:
     contract_path = args.contract.resolve()
     contract = _load_contract(contract_path)
-    deployed_boundary = _deployed_provider_boundary(args.backend_service_description)
+    if args.backend_service_description is not None:
+        boundary_name = "deployed_provider_boundary"
+        provider_boundary = _deployed_provider_boundary(args.backend_service_description)
+    else:
+        boundary_name = "approved_provider_boundary"
+        provider_boundary = _runtime_profile_boundary(args.runtime_profile)
     release_key = _read_api_key(args.release_api_key_file)
     runtime_key = _read_api_key(args.runtime_api_key_file)
     target_endpoint = str(contract.target.endpoint)
@@ -715,7 +838,7 @@ def _execute(args: argparse.Namespace) -> int:
         revision=_git_revision(args.repo_root),
         contract_sha256=sha256(contract_path.read_bytes()).hexdigest(),
     )
-    evidence["deployed_provider_boundary"] = deployed_boundary
+    evidence[boundary_name] = provider_boundary
     evidence_path = args.evidence_path.resolve()
     _write_json(evidence_path, evidence)
     print(json.dumps({"evidence_path": str(evidence_path), "status": evidence["status"]}))
@@ -772,7 +895,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     execute.add_argument("--release-api-key-file", type=Path, required=True)
     execute.add_argument("--runtime-api-key-file", type=Path, required=True)
-    execute.add_argument("--backend-service-description", type=Path, required=True)
+    provider_source = execute.add_mutually_exclusive_group(required=True)
+    provider_source.add_argument("--backend-service-description", type=Path)
+    provider_source.add_argument("--runtime-profile", type=Path)
     execute.add_argument(
         "--evidence-path",
         type=Path,

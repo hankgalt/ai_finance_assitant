@@ -11,6 +11,7 @@ from ai_finance_assistant.finance.goal_projection import GoalProjection
 from ai_finance_assistant.finance.portfolio_analysis import PortfolioAnalysis
 from ai_finance_assistant.finance.portfolio_import import PortfolioImport
 from ai_finance_assistant.identity.access import IdentityAccess
+from ai_finance_assistant.identity.platform import PlatformAssertionVerifier
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.identity.verification import IAPAssertionVerifier
 from ai_finance_assistant.knowledge.models import LogicalKnowledgeBase
@@ -105,6 +106,7 @@ class ApplicationServices:
         *,
         telemetry: TelemetryRuntime | None = None,
         iap_assertion_verifier: IAPAssertionVerifier | None = None,
+        platform_assertion_verifier: PlatformAssertionVerifier | None = None,
     ) -> None:
         self.settings = settings
         self.telemetry = telemetry or telemetry_runtime_from_settings(settings)
@@ -116,6 +118,7 @@ class ApplicationServices:
             settings,
             self.principal_repository,
             iap_assertion_verifier=iap_assertion_verifier,
+            platform_assertion_verifier=platform_assertion_verifier,
         )
         self.application_repository = ApplicationRepository(
             self.database,

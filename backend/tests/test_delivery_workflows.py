@@ -13,11 +13,25 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_ROOT = REPO_ROOT / ".github/workflows"
 DELIVERY_CONTRACT = REPO_ROOT / "contracts/deployment/delivery-policy.v1.json"
+APP_PLATFORM_IMAGE_POLICY = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
 DELIVERY_EVIDENCE = REPO_ROOT / "backend/artifacts/release/deployment/delivery-controls.v1.json"
 APP_PLATFORM_HANDOFF = REPO_ROOT / "docs/integrations/app_platform_migration_handoff.md"
 APP_PLATFORM_ASSETS = REPO_ROOT / "docs/integrations/app_platform_migration_assets.md"
 APP_PLATFORM_STARTING_PROMPT = (
     REPO_ROOT / "docs/integrations/app_platform_migration_starting_prompt.md"
+)
+APP_PLATFORM_M12_PLAN = REPO_ROOT / "docs/plans/016_M12_app_platform_staging_adoption.md"
+APP_PLATFORM_M13_PLAN = REPO_ROOT / "docs/plans/017_M13_app_platform_production_activation.md"
+APP_PLATFORM_M14_PLAN = (
+    REPO_ROOT / "docs/plans/018_M14_former_project_residual_audit_and_cleanup.md"
+)
+FORMER_PROJECT_AUDIT = (
+    REPO_ROOT
+    / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
+)
+FORMER_PROJECT_CLEANUP_DRAFT = (
+    REPO_ROOT
+    / "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json"
 )
 APP_PLATFORM_REVIEW_REVISION = "22f32da94854bbc265d40c8125f56b4efbbe7558"
 ACTION_REF = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)(?:\s+#.*)?$", re.MULTILINE)
@@ -82,21 +96,55 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "USER 10001:10001" in backend
     assert "HF_HUB_OFFLINE=1" in backend
     assert "FastEmbedEncoder" in backend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in runtime_stage
 
     _pinned_stage_image(
         frontend,
         r"node:24\.\d+\.\d+-alpine3\.24",
         "build",
     )
-    _pinned_stage_image(
+    frontend_builder = _pinned_stage_image(
         frontend,
-        r"nginx/nginx-unprivileged:1\.30\.\d+-alpine3\.24-slim",
+        r"python:3\.12\.\d+-slim-bookworm",
+        "verifier-builder",
+    )
+    frontend_runtime = _pinned_stage_image(
+        frontend,
+        r"python:3\.12\.\d+-slim-bookworm",
         "runtime",
     )
-    assert "nginxinc/nginx-unprivileged" not in frontend
-    assert len(re.findall(r"^FROM [^\n]+@sha256:[0-9a-f]{64}", frontend, re.MULTILINE)) == 2
-    assert "USER 101:101" in frontend
+    assert frontend_builder == frontend_runtime
+    assert len(re.findall(r"^FROM [^\n]+@sha256:[0-9a-f]{64}", frontend, re.MULTILINE)) == 3
+    frontend_runtime_stage = frontend.split(f"FROM {frontend_runtime} AS runtime", maxsplit=1)[1]
+    assert "pip install" not in frontend_runtime_stage
+    assert "uv sync" not in frontend_runtime_stage
+    assert "COPY --from=verifier-builder --chown=10001:10001 /app /app" in frontend
+    assert "COPY --from=build --chown=10001:10001 /workspace/frontend/dist /app/frontend" in (
+        frontend
+    )
+    assert "USER 10001:10001" in frontend
+    assert "ai_finance_assistant.frontend_runtime:create_live_frontend_runtime" in frontend
+    assert "infrastructure/container/frontend/runtime/uv.lock" in frontend
+    assert "COPY backend/pyproject.toml" not in frontend
     assert "COPY contracts/ /workspace/contracts/" in frontend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in frontend_runtime_stage
+
+
+def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
+    runtime_root = REPO_ROOT / "infrastructure/container/frontend/runtime"
+    project = tomllib.loads((runtime_root / "pyproject.toml").read_text(encoding="utf-8"))
+    lock = (runtime_root / "uv.lock").read_text(encoding="utf-8")
+
+    assert set(project["project"]["dependencies"]) == {
+        "fastapi==0.162.0",
+        "httpx==0.28.1",
+        "pydantic==2.14.1",
+        "pydantic-settings==2.16.1",
+        "pyjwt[crypto]==2.15.1",
+        "uvicorn[standard]==0.54.0",
+    }
+    for prohibited in ("fastembed", "langgraph", "openai", "qdrant-client", "redisvl"):
+        assert f'name = "{prohibited}"' not in lock
 
 
 def test_delivery_contract_records_activated_identity_and_remaining_gates() -> None:
@@ -231,39 +279,74 @@ def test_workflows_are_known_and_third_party_actions_are_immutable() -> None:
         assert all(IMMUTABLE_ACTION_REF.fullmatch(reference) for reference in references)
 
 
-def test_app_platform_migration_handoff_is_pinned_inactive_and_external() -> None:
+def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     handoff = APP_PLATFORM_HANDOFF.read_text(encoding="utf-8")
     assets = APP_PLATFORM_ASSETS.read_text(encoding="utf-8")
     starting_prompt = APP_PLATFORM_STARTING_PROMPT.read_text(encoding="utf-8")
+    m12_plan = APP_PLATFORM_M12_PLAN.read_text(encoding="utf-8")
+    m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
+    m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
+    former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
+    cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
+    normalized_handoff = " ".join(handoff.split())
     normalized_assets = " ".join(assets.split())
     normalized_prompt = " ".join(starting_prompt.split())
+    normalized_m12_plan = " ".join(m12_plan.split())
 
-    assert "Status: **Proposed Finance migration input — inactive**" in handoff
+    assert (
+        "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
+        in handoff
+    )
+    assert "PR-018, ADR-031 through" in normalized_handoff
+    assert "Where this review differs, those adopted documents control." in normalized_handoff
     assert APP_PLATFORM_REVIEW_REVISION in handoff
-    assert "A link to this handoff" in handoff
-    assert "is not Application Adoption" in handoff
-    assert "It authorizes no Finance requirement change" in handoff
     assert "apps-staging.comfforts.com/finance_assistant" in handoff
-    assert "transfers no existing edge resource or Terraform state" in handoff
-    assert "Status: **Proposed Finance migration input — inactive**" in assets
+    assert "Finance Assistant—not App Platform—uses Finance-owned Terraform" in normalized_handoff
+    assert "Status: **Historical supporting inventory — superseded as current authority**" in assets
+    assert "Historical disposition: **Superseded; do not use as current instructions.**" in assets
     assert APP_PLATFORM_REVIEW_REVISION in assets
     assert "Mandatory teardown-script safety boundary" in assets
     assert "fail closed **before any Terraform initialization" in normalized_assets
     assert "Registration Generation" in normalized_assets
     assert "references the Finance attachments" in normalized_assets
-    assert (
-        "first implementation pull request must change and test the `down` scripts before any of "
-        "them is run live" in normalized_assets
-    )
     assert "X-Comfforts-Verified-Identity" in normalized_assets
     assert (
         "only the platform repository's separately approved operator workflow" in normalized_assets
     )
-    assert "Status: **Proposed Finance migration input — inactive**" in starting_prompt
-    assert "Wait for owner approval before editing" in normalized_prompt
-    assert "Stage A transfers no existing edge resource" in normalized_prompt
-    assert "change and test the down scripts before running any of them" in normalized_prompt
-    assert "Finance scripts must never destroy" in normalized_prompt
+    assert (
+        "Status: **Historical proposal — superseded and inactive; do not execute**"
+        in starting_prompt
+    )
+    assert "Do not use the prompt below for current work." in normalized_prompt
+    assert "Start from the adopted M12 authority" in normalized_prompt
+    assert "Status: **In progress — Slices 0 through 4 are complete" in normalized_m12_plan
+    assert "Slice 5 is current" in normalized_m12_plan
+    assert "Before Slice 1 begins" in m12_plan
+    assert "accepted into the protected" in normalized_m12_plan
+    assert "integration branch" in normalized_m12_plan
+    assert "Slice 0 requires no App Platform source" in normalized_m12_plan
+    assert "fail-before-mutation destruction guards" in normalized_m12_plan
+    assert "cloud mutation" in normalized_m12_plan
+    assert "activates neither if either is missing" in normalized_m12_plan
+    assert "Candidate evidence is never release evidence" in normalized_m12_plan
+    assert "Qualification-neutral Documentation Change" in normalized_m12_plan
+    assert "does not become a Candidate Source" in normalized_m12_plan
+    assert "descendant documentation revision is not qualified" in normalized_m12_plan
+    assert "A pull request's base branch does not make its head revision" in normalized_m12_plan
+    assert "staging Release Qualification" in normalized_m12_plan
+    assert "Its branch SHA is not release-qualified" in normalized_m12_plan
+    assert "no Terraform apply is required" in normalized_m12_plan
+    assert "no Cloud Run attachment is deployed" in normalized_m12_plan
+    assert "no App Platform registration exists" in normalized_m12_plan
+    assert "production Release Qualification" in " ".join(m13_plan.split())
+    assert "Required predecessor:" in m14_plan
+    assert "M13" in m14_plan
+    assert "Planned — not implemented; M13 is the required predecessor" in m14_plan
+    assert former_project_audit["status"] == "preliminary_m12_supporting_snapshot_m14_not_started"
+    assert former_project_audit["authority"]["preparation_milestone"] == "M12"
+    assert cleanup_draft["status"] == ("inactive_m12_draft_m14_not_started_no_commands_authorized")
+    assert cleanup_draft["guardrails"]["m13_completion_required"] is True
+    assert cleanup_draft["approval"]["approved"] is False
     assert not (REPO_ROOT / "apps-platform").exists()
     assert not (WORKFLOW_ROOT / "apps-platform-ci.yml").exists()
 
@@ -356,16 +439,22 @@ def test_trivy_scans_pin_a_supported_action_and_scanner_version() -> None:
     assert images.count(PINNED_TRIVY_VERSION) == 4
 
 
-def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
+def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     images = _workflow("images.yml")
+    policy = json.loads(APP_PLATFORM_IMAGE_POLICY.read_text(encoding="utf-8"))
     trigger = images.split("permissions:", maxsplit=1)[0]
     pull_request_job = images.split("  build-scan:\n", maxsplit=1)[1].split(
         "  build-scan-publish:\n", maxsplit=1
     )[0]
     publish_job = images.split("  build-scan-publish:\n", maxsplit=1)[1]
     main_push_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    manual_guard = "github.event_name == 'workflow_dispatch'"
 
-    assert re.search(r"^  pull_request:\n    branches: \[main\]$", trigger, re.MULTILINE)
+    assert re.search(
+        r"^  pull_request:\n    branches: \[main, feat/app-platform-migration\]$",
+        trigger,
+        re.MULTILINE,
+    )
     assert "if: github.event_name == 'pull_request'" in pull_request_job
     assert "permissions:\n      contents: read" in pull_request_job
     assert "packages: write" not in pull_request_job
@@ -374,6 +463,15 @@ def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
     assert pull_request_job.count("scan-type: image") == 2
     assert "if: github.event_name != 'pull_request'" in publish_job
     assert publish_job.count(main_push_guard) == 4
+    assert publish_job.count(manual_guard) == 5
+    assert "expected_source_revision:" in trigger
+    assert 'test "$GITHUB_SHA" = "$EXPECTED_SOURCE_REVISION"' in publish_job
+    assert "attest-build-provenance" in publish_job
+    assert policy["publication"]["protected_pull_request_targets"] == [
+        "main",
+        "feat/app-platform-migration",
+    ]
+    assert policy["publication"]["required_pull_request_check"] == "build-scan"
 
 
 def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
@@ -385,7 +483,8 @@ def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
     assert "google-github-actions/auth" in workflow
     assert "vars.GCP_WORKLOAD_IDENTITY_PROVIDER" in workflow
     assert "vars.GCP_DEPLOY_SERVICE_ACCOUNT" in workflow
-    assert "vars.GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_ID" in workflow
+    assert "vars.FA_GCP_PROJECT_NUMBER" in workflow
     assert "gcloud projects describe" in workflow
     assert "credentials_json" not in workflow
     assert "secrets." not in workflow
@@ -398,20 +497,15 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     frontend = (REPO_ROOT / "infrastructure/container/frontend/Dockerfile").read_text(
         encoding="utf-8"
     )
-    nginx = (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").read_text(encoding="utf-8")
-
     _assert_container_image_policy(backend, frontend)
     workspace_copy = (
         "COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./"
     )
     assert workspace_copy in frontend
     assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
-    assert "absolute_redirect off;" in nginx
-    assert "location = /finance_assistant/api" in nginx
-    assert "location /finance_assistant/api/" in nginx
-    assert "location /finance_assistant/" in nginx
-    assert "location / {" in nginx
-    assert "return 404" in nginx
+    assert "AIFA_FRONTEND_STATIC_ROOT=/app/frontend" in frontend
+    assert not (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").exists()
+    assert '"--no-access-log"' in backend
 
     compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
     image_references = re.findall(r"^\s+image:\s+(\S+)$", compose, re.MULTILINE)
@@ -437,13 +531,13 @@ def test_container_policy_accepts_supported_runtime_patch_updates() -> None:
         f"node:24.23.0-alpine3.24@sha256:{'2' * 64}",
         frontend,
     )
-    updated_frontend, nginx_updates = re.subn(
-        r"nginx/nginx-unprivileged:1\.30\.\d+-alpine3\.24-slim@sha256:[0-9a-f]{64}",
-        f"nginx/nginx-unprivileged:1.30.7-alpine3.24-slim@sha256:{'3' * 64}",
+    updated_frontend, frontend_python_updates = re.subn(
+        r"python:3\.12\.\d+-slim-bookworm@sha256:[0-9a-f]{64}",
+        f"python:3.12.17-slim-bookworm@sha256:{'3' * 64}",
         updated_frontend,
     )
 
-    assert (backend_updates, node_updates, nginx_updates) == (2, 1, 1)
+    assert (backend_updates, node_updates, frontend_python_updates) == (2, 1, 2)
     _assert_container_image_policy(updated_backend, updated_frontend)
 
 
@@ -461,6 +555,12 @@ def test_container_policy_accepts_supported_runtime_patch_updates() -> None:
             r"node:24\.\d+\.\d+-alpine3\.24@sha256:[0-9a-f]{64}",
             f"node:26.13.0-alpine3.24@sha256:{'5' * 64}",
             1,
+        ),
+        (
+            "frontend",
+            r"python:3\.12\.\d+-slim-bookworm@sha256:[0-9a-f]{64}",
+            f"python:3.15.0-slim-bookworm@sha256:{'6' * 64}",
+            2,
         ),
     ],
 )
@@ -490,7 +590,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     codeowners = (REPO_ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
 
-    assert dependabot.count("package-ecosystem:") == 5
+    assert dependabot.count("package-ecosystem:") == 7
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
     github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
@@ -504,12 +604,14 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     frontend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/frontend"', maxsplit=1
     )[1]
+    assert 'directory: "/infrastructure/container/frontend/runtime"' in dependabot
+    assert 'directory: "/infrastructure/python"' in dependabot
     assert "dependency-name: python" in backend_docker_updates
     assert "version-update:semver-major" in backend_docker_updates
     assert "version-update:semver-minor" in backend_docker_updates
     assert "dependency-name: node" in frontend_docker_updates
     assert "version-update:semver-major" in frontend_docker_updates
-    assert "dependency-name: nginx/nginx-unprivileged" in frontend_docker_updates
+    assert "dependency-name: python" in frontend_docker_updates
     assert "version-update:semver-minor" in frontend_docker_updates
     for path in ("/.github/workflows/", "/contracts/deployment/", "/infrastructure/"):
         assert f"{path} @hankgalt" in codeowners

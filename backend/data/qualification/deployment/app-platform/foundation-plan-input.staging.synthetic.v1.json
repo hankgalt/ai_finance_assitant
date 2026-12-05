@@ -1,0 +1,17 @@
+{
+  "schema_version": "1",
+  "environment": "staging",
+  "infrastructure_integration_input": "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
+  "infrastructure_integration_input_digest": "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57",
+  "project_id": "finance-app-staging",
+  "project_number": "123456789012",
+  "billing_account_id": "ABCDEF-123456-ABCDEF",
+  "monthly_budget_usd": 100,
+  "database_tier": "db-g1-small",
+  "backend_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/finance-backend@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "cloud_sql_proxy_image": "us-west1-docker.pkg.dev/finance-app-staging/finance-containers/cloud-sql-proxy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "repository": "hankgalt/ai_finance_assitant",
+  "repository_id": "1435001816",
+  "repository_owner_id": "2118128",
+  "ref": "refs/heads/main"
+}

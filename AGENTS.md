@@ -58,13 +58,24 @@ no unapproved behavior or later slice is implied.
 
 ## Code and documentation
 
+- When adding or changing an external interaction, exception path, operator or service entry point,
+  diagnostic log, diagnostic identifier, redaction rule, or debug behavior, read and follow the
+  [error-handling and diagnostic-logging standard](docs/engineering/error_handling_and_diagnostic_logging.md).
+  Apply it to the touched execution path and tests; do not start a repository-wide retrofit unless
+  the owner explicitly scopes one.
 - Test observable behavior through documented interfaces. Keep continuous integration deterministic
   and credential-free; use fake external adapters where the active test authority requires them.
-- Update documentation and deterministic tests when a change affects public behavior, interfaces,
-  ownership, security invariants, external interactions, or failure behavior.
-- Keep existing module documentation current when responsibility, architecture, usage, entry
-  points, or external boundaries change. Report broader missing documentation as a scope decision
-  instead of silently expanding the slice.
+- Update documentation and deterministic tests with the implementation they describe. Represent
+  implemented behavior truthfully and future behavior as planned.
+- Treat documentation debt as touched-code work. For every undocumented function or method
+  encountered while tracing or changing the requested execution path, add or update a docstring
+  covering its complete current inputs, outputs, side effects, state transitions, external
+  interactions, failure behavior, invariants, and authority boundaries. Leave trivial
+  implementation details in code.
+- Keep existing module docstrings and component `README.md` files current when a change affects
+  responsibility, architecture, behavior, usage, entry points, ownership, or external boundaries.
+  When relevant module or component documentation does not exist, report the gap and ask the owner
+  to explicitly scope complete current-state documentation instead of silently expanding the slice.
 - Link to the single authoritative specification rather than copying it into code comments,
   prompts, or new instruction files.
 

@@ -30,6 +30,28 @@ variable "cloud_sql_proxy_image" {
   }
 }
 
+variable "cloud_sql_proxy_ip_type" {
+  description = "Cloud SQL Auth Proxy private transport selected by the managed-state topology."
+  type        = string
+  default     = "private"
+
+  validation {
+    condition     = contains(["private", "psc"], var.cloud_sql_proxy_ip_type)
+    error_message = "cloud_sql_proxy_ip_type must be private or psc."
+  }
+}
+
+variable "vpc_egress" {
+  description = "Cloud Run VPC egress posture required by the selected network contract."
+  type        = string
+  default     = "PRIVATE_RANGES_ONLY"
+
+  validation {
+    condition     = contains(["PRIVATE_RANGES_ONLY", "ALL_TRAFFIC"], var.vpc_egress)
+    error_message = "vpc_egress must be PRIVATE_RANGES_ONLY or ALL_TRAFFIC."
+  }
+}
+
 variable "network_id" {
   type = string
 }
