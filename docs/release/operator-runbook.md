@@ -83,6 +83,32 @@ span never overrides the recorded event timeline.
 5. Stop the local dependencies when no longer needed with
    `docker compose stop qdrant redis-response-cache`.
 
+## App Platform credential-free Candidate qualification
+
+This is an M12 Candidate gate, not the historical M11 private-demo Release Qualification above.
+After Finance prepares the exact non-`main` Candidate, App Platform registers its complete `web`
+and `api` handoff, `make app-platform-registration-verify` passes, and the durable owner exists,
+run:
+
+```bash
+make app-platform-candidate-qualify \
+  DEPLOYMENT_ID=<candidate-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+Approve only after confirming the displayed deployment, staging route, and credential-free
+profile. Complete Google authentication in the opened Chrome window as the retained Finance owner.
+The operator proves exact source/registration/target/runtime posture, anonymous and direct-origin
+denial, complete-set detachment refusal, owner identity, both route mounts, critical product
+journeys, accessibility, and synthetic-state cleanup. It rereads the active generation and both
+targets after the journey and writes one private immutable result only if every gate still passes.
+
+The operator performs no infrastructure apply, App Platform mutation, provider-profile change,
+owner creation, rollback, restoration, detachment, or destruction. Do not use
+`make qualify-private-demo` for M12; that wrapper remains the completed M11/IAP flow. An interrupted
+or failed run has no success record and may be rerun after resolving the bounded failure. A
+successful exact rerun reports `unchanged` without opening another browser.
+
 ## Failure triage
 
 - **Qdrant unavailable or incompatible:** keep runtime retrieval unavailable; never regenerate or

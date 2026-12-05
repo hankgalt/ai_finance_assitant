@@ -150,15 +150,18 @@ class PrincipalRepository:
         self,
         *,
         challenge: str,
-        integration_bundle_digest: str,
         expires_at: datetime,
+        integration_bundle_digest: str | None = None,
         now: datetime | None = None,
     ) -> None:
         """Arm one short-lived browser challenge without enabling request-driven admission."""
 
         observed = now or datetime.now(UTC)
         _validate_bootstrap_challenge(challenge)
-        if re.fullmatch(r"sha256:[0-9a-f]{64}", integration_bundle_digest) is None:
+        if (
+            integration_bundle_digest is not None
+            and re.fullmatch(r"sha256:[0-9a-f]{64}", integration_bundle_digest) is None
+        ):
             raise ValueError("invalid Platform Integration Bundle digest")
         if (
             observed.tzinfo is None
@@ -337,7 +340,6 @@ class PrincipalRepository:
                 "owner_principal_id",
                 "consumed_at",
                 "bootstrap_method",
-                "platform_integration_bundle_digest",
                 "identity_contract_version",
             )
         ):

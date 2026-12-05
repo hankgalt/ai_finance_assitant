@@ -1,0 +1,36 @@
+{
+  "schema_version": "1",
+  "status": "slice_4_candidate_image_policy",
+  "application_id": "finance-assistant",
+  "source_repository": "hankgalt/ai_finance_assitant",
+  "repository_identity": {
+    "repository_id": "1435001816",
+    "repository_owner_id": "2118128",
+    "github_environment": "staging",
+    "immutable_subject_claims": true
+  },
+  "publication": {
+    "workflow": ".github/workflows/images.yml",
+    "protected_pull_request_targets": ["main", "feat/app-platform-migration"],
+    "required_pull_request_check": "build-scan",
+    "candidate_trigger": "manual_exact_pushed_revision",
+    "release_trigger": "main_push",
+    "scan_severity": ["HIGH", "CRITICAL"],
+    "unfixed_findings_ignored": true,
+    "provenance_attestation_required": true,
+    "revision_tag_mutable": false
+  },
+  "source_repositories": {
+    "backend": "ghcr.io/hankgalt/ai-finance-assitant-backend",
+    "frontend": "ghcr.io/hankgalt/ai-finance-assitant-frontend",
+    "cloud_sql_proxy": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:7d156a5c466e31596afd6c8ed134f19c207a297418392fdad2686524ca4e7a3c"
+  },
+  "destination": {
+    "repository_id": "finance-containers",
+    "backend_image": "finance-assistant-backend",
+    "frontend_image": "finance-assistant-frontend",
+    "cloud_sql_proxy_image": "cloud-sql-proxy",
+    "manifest_copy": "digest_preserving"
+  },
+  "secret_payloads_recorded": false
+}

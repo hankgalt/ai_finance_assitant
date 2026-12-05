@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.26 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-01
+Version 3.27 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-03
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -37,6 +37,7 @@ boundary and must not imply implementation progress.
 | Milestone implementation, status, dependency, or delivery evidence | [Milestone dashboard](plans/README.md) → [sequencing index](04_implementation_plan.md) → owning milestone plan → every requirement, ADR, design, evaluation, policy, research, contract, and evidence source linked by that plan |
 | Capability policy, provider, model, source-use, or dependency decision | Product-behavior route → relevant [policy index](policies/README.md) and [research index](research/README.md); research informs a decision but does not replace accepted authority |
 | Security, identity, deployment, infrastructure, or operator action | Product-behavior route → relevant threat/security material named by the owning plan → [repository layout](repository_layout.md) → deployment contracts and [release/operator documentation](release/README.md); external mutation requires its documented operator entry point and approval boundary |
+| Exception handling, external interactions, diagnostic logging, or debug behavior | Owning task route → [engineering standards index](engineering/README.md) → [error-handling and diagnostic-logging standard](engineering/error_handling_and_diagnostic_logging.md) → affected entry-point and boundary tests |
 | App Platform adoption or cross-project integration | Finance product-behavior route first → [M12 staging-adoption plan](plans/016_M12_app_platform_staging_adoption.md) → [App Platform migration handoff](integrations/app_platform_migration_handoff.md) and its indexed supporting reviews; external App Platform documents never override Finance authority |
 | Repository layout, path ownership, or durable artifact placement | [ADR-029](adr/0029-capability-owned-repository-assets.md) → [repository layout](repository_layout.md) → owning capability index and every affected path consumer |
 | Documentation governance, plan organization, or evidence maintenance | Owning document and directory index → [milestone dashboard](plans/README.md) when work status could change → current authorities whose meaning or links are affected; historical evidence is read only when the maintenance task names it |
@@ -55,6 +56,8 @@ boundary and must not imply implementation progress.
   completed coursework evaluation as historical evidence.
 - [Product backlog](06_backlog.md) records unscheduled candidate work. A backlog item is not
   implementation authority and does not change the current milestone or next work item.
+- [Engineering standards](engineering/README.md) own mandatory cross-cutting implementation rules
+  and their incremental-adoption boundaries.
 - [Domain glossary](../GLOSSARY.md) owns canonical product terminology.
 - [Repository layout](repository_layout.md) owns capability placement for committed data,
   artifacts, contracts, tests, infrastructure, and cross-product evidence.

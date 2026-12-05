@@ -1,8 +1,9 @@
 locals {
   jobs = {
     migration = {
-      name     = "migrate"
-      identity = "migration"
+      name                      = "migrate"
+      identity                  = "migration"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -11,8 +12,9 @@ locals {
       ]
     }
     qualification = {
-      name     = "qualify"
-      identity = "runtime"
+      name                      = "qualify"
+      identity                  = "runtime"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -23,8 +25,9 @@ locals {
       ]
     }
     retention = {
-      name     = "retention"
-      identity = "retention"
+      name                      = "retention"
+      identity                  = "retention"
+      requires_bootstrap_secret = false
       command = [
         "python",
         "-m",
@@ -36,7 +39,7 @@ locals {
 
   database_usernames = {
     for identity, email in var.service_account_emails :
-    identity => trimsuffix(email, ".gserviceaccount.com")
+    identity => trimsuffix(email, ".gserviceaccount.com") if email != null
   }
 
   database_usernames_uri_encoded = {

@@ -1,13 +1,14 @@
 {
   "schema_version": "1",
   "status": "compatibility_qualified",
-  "recorded_at": "2026-12-01",
+  "recorded_at": "2026-12-03",
   "environment": "synthetic_staging",
   "authority": {
     "requirement": "PR-018",
-    "milestone_slice": "M12 Slice 3",
+    "milestone_slice": "M12 Slice 4",
     "decisions": [
       "ADR-033",
+      "ADR-034",
       "ADR-035"
     ],
     "evaluation": "EVAL-21-04"
@@ -18,7 +19,7 @@
     "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
     "terraform_root": "infrastructure/terraform/qualification/app-platform-foundation-plan"
   },
-  "command": "cd backend && .venv/bin/python -m ai_finance_assistant.deployment.foundation_plan",
+  "command": "cd infrastructure/python && .venv/bin/python -m finance_assistant_infrastructure.foundation_plan",
   "topology": "manual_private_service_connect_endpoint",
   "resource_count": 56,
   "resource_type_counts": {

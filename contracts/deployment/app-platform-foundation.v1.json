@@ -19,8 +19,9 @@
     "bucket": "PROJECT_ID-aifa-tf-staging",
     "prefixes": [
       "bootstrap",
+      "delivery",
       "foundation",
-      "workloads"
+      "attachments"
     ],
     "public_access_prevention": "enforced",
     "uniform_bucket_level_access": true,

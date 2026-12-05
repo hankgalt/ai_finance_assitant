@@ -382,6 +382,10 @@ def test_cloud_sql_destroy_drops_application_database_before_iam_users() -> None
 
 def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> None:
     terraform = _terraform_text()
+    historical_edge = (TERRAFORM_ROOT / "modules/private_edge/main.tf").read_text(encoding="utf-8")
+    app_platform_attachments = (
+        TERRAFORM_ROOT / "modules/app_platform_attachments/main.tf"
+    ).read_text(encoding="utf-8")
 
     assert "google_secret_manager_regional_secret_version" not in terraform
     assert 'resource "google_secret_manager_secret_version"' not in terraform
@@ -389,8 +393,17 @@ def test_terraform_never_owns_secret_payloads_or_anonymous_workload_access() -> 
     assert "oauth2_client_secret_wo" in terraform
     assert "oauth2_client_secret =" not in terraform
     assert "password =" not in terraform
-    assert terraform.count('role     = "roles/run.invoker"') == 1
-    assert "local.iap_service_agent" in terraform
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', terraform)) == 3
+    assert len(re.findall(r'role\s*=\s*"roles/run.viewer"', terraform)) == 2
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', historical_edge)) == 1
+    assert "member   = local.iap_service_agent" in historical_edge
+    assert len(re.findall(r'role\s*=\s*"roles/run.invoker"', app_platform_attachments)) == 2
+    assert len(re.findall(r'role\s*=\s*"roles/run.viewer"', app_platform_attachments)) == 2
+    assert "for_each = local.edge_access" in app_platform_attachments
+    assert "role   = each.value.role" in app_platform_attachments
+    assert "member = var.platform_identity.edge_caller_reference" in app_platform_attachments
+    assert app_platform_attachments.count("default_uri_disabled = false") == 2
+    assert "default_uri_disabled = true" not in app_platform_attachments
     assert "allUsers" not in terraform
     assert "INGRESS_TRAFFIC_ALL" not in terraform
 
@@ -1255,10 +1268,13 @@ def test_cloud_sql_operator_jobs_are_iam_only_digest_pinned_and_vpc_scoped() -> 
     assert re.search(r'value\s*=\s*"postgres"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_DSN"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_STORAGE_EXPECTED_SCHEMA_VERSION"', jobs)
+    assert "AIFA_POSTGRES_BOOTSTRAP_ROLE" not in jobs
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RUNTIME_ROLE"', jobs)
     assert re.search(r'name\s*=\s*"AIFA_POSTGRES_RETENTION_ROLE"', jobs)
     assert "value_source" not in jobs
     assert "secret_key_ref" not in jobs
+    assert "AIFA_OWNER_BOOTSTRAP_CHALLENGE_SECRET_RESOURCE" not in jobs
+    assert "owner_bootstrap_challenge_secret_id" not in jobs
     assert "password" not in jobs.lower()
     assert 'strcontains(var.backend_image, "@sha256:")' in variables
     assert 'strcontains(var.cloud_sql_proxy_image, "@sha256:")' in variables
@@ -1406,7 +1422,7 @@ def test_terraform_workflow_is_credential_free_and_contains_no_remote_plan_or_ap
     assert "terraform/environments/staging-workloads" in historical_gate
     assert "terraform/environments/staging-edge" in historical_gate
     assert "terraform/environments/app-platform-staging-foundation" in current_gate
-    assert "ai_finance_assistant.deployment.foundation_plan" in current_gate
+    assert "finance_assistant_infrastructure.foundation_plan" in current_gate
     assert "id-token: write" not in workflow
     assert "google-github-actions/auth@" not in workflow
     assert "staging-plan:" not in workflow

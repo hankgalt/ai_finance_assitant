@@ -3,108 +3,109 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 from copy import deepcopy
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from ai_finance_assistant.deployment.app_platform import (
-    HandoffSelection,
+from ai_finance_assistant.platform_integration import (
+    FinanceAttachmentReadback,
+    HandoffIntent,
     PlatformIntegrationBundle,
     build_application_handoff_request,
+    build_infrastructure_integration_input,
     canonical_document_bytes,
+    consume_finance_attachment_readback,
     consume_platform_integration_bundle,
     document_digest,
-)
-from ai_finance_assistant.deployment.detachment import (
-    DestructionExpectation,
-    DetachmentRefusal,
-    run_guarded_target_destruction,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_ROOT = REPO_ROOT / "backend/data/qualification/deployment/app-platform"
 COMPATIBILITY_CONTRACT = REPO_ROOT / "contracts/deployment/app-platform-compatibility.v1.json"
 ADOPTION_CONTRACT = REPO_ROOT / "contracts/deployment/app-platform-adoption.v1.json"
-DETACHMENT_GUARD = REPO_ROOT / "infrastructure/terraform/scripts/require-app-platform-detachment.sh"
-DETACHMENT_SCHEMA = (
-    REPO_ROOT / "contracts/deployment/app-platform-detachment-evidence.v1.schema.json"
+INFRASTRUCTURE_INPUT = (
+    FIXTURE_ROOT / "finance-infrastructure-integration-input.staging.synthetic.v1.json"
 )
-DESTRUCTION_EXPECTATION_SCHEMA = (
-    REPO_ROOT / "contracts/deployment/app-platform-destruction-expectation.v1.schema.json"
+INFRASTRUCTURE_INPUT_SCHEMA = (
+    REPO_ROOT / "contracts/deployment/finance-infrastructure-integration-input.v1.schema.json"
 )
+ATTACHMENT_READBACK = FIXTURE_ROOT / "attachment-readback.staging.expected.v1.json"
 
 
 def _fixture(name: str) -> dict[str, Any]:
+    """Load one committed synthetic object without provider access or mutation."""
+
     return cast(
         dict[str, Any],
         json.loads((FIXTURE_ROOT / name).read_text(encoding="utf-8")),
     )
 
 
-def _consume_bundle(document: dict[str, Any] | None = None) -> PlatformIntegrationBundle:
+def _consume_bundle(
+    document: dict[str, Any] | None = None,
+    *,
+    qualification_kind: str = "release",
+) -> PlatformIntegrationBundle:
+    """Validate a supplied or default synthetic bundle against its canonical digest."""
+
     selected = document or _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     return consume_platform_integration_bundle(
+        selected,
+        expected_digest=document_digest(selected),
+        qualification_kind=cast(Any, qualification_kind),
+    )
+
+
+def _intent(document: dict[str, Any] | None = None) -> HandoffIntent:
+    """Validate a supplied or default application-owned handoff intent."""
+
+    selected = document or _fixture("handoff-intent.staging.synthetic.v1.json")
+    return HandoffIntent.model_validate(selected)
+
+
+def _readback(document: dict[str, Any] | None = None) -> FinanceAttachmentReadback:
+    """Digest-validate a supplied or default infrastructure attachment readback."""
+
+    selected = document or _fixture(ATTACHMENT_READBACK.name)
+    return consume_finance_attachment_readback(
         selected,
         expected_digest=document_digest(selected),
     )
 
 
-def _destruction_expectation() -> DestructionExpectation:
-    return DestructionExpectation(
-        environment="staging",
-        application_id="finance-assistant",
-        platform_source_revision="1111111111111111111111111111111111111111",
-        generation=2,
-        generation_digest=(
-            "sha256:6666666666666666666666666666666666666666666666666666666666666666"
-        ),
-        integration_bundle_digest=(
-            "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03"
-        ),
-        attachments={
-            "web": (
-                "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-frontend"
-            ),
-            "api": (
-                "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:finance-backend"
-            ),
-        },
-    )
-
-
 def test_valid_readbacks_build_one_canonical_finance_handoff_request() -> None:
-    bundle = _consume_bundle()
-    selection = HandoffSelection.model_validate(
-        _fixture("handoff-selection.staging.synthetic.v1.json")
-    )
+    """Build the exact complete request from two valid synthetic target readbacks."""
 
-    request = build_application_handoff_request(bundle, selection)
+    bundle = _consume_bundle()
+    intent = _intent()
+    readback = _readback()
+
+    request = build_application_handoff_request(bundle, intent, readback)
 
     assert request.model_dump(mode="json", exclude_none=True) == _fixture(
         "application-handoff-request.staging.expected.v1.json"
     )
 
 
-def test_handoff_selection_excludes_post_registration_owner_bootstrap_state() -> None:
-    invalid = _fixture("handoff-selection.staging.synthetic.v1.json")
+def test_handoff_intent_excludes_post_registration_owner_bootstrap_state() -> None:
+    """Reject owner-bootstrap state before request construction or platform interaction."""
+
+    invalid = _fixture("handoff-intent.staging.synthetic.v1.json")
     invalid["owner_bootstrap"] = {"bootstrap": "consumed"}
 
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(invalid)
+        HandoffIntent.model_validate(invalid)
 
 
 def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
+    """Keep bundle and request serialization compatible with the pinned platform digest rules."""
+
     bundle_document = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     bundle = _consume_bundle(bundle_document)
-    selection = HandoffSelection.model_validate(
-        _fixture("handoff-selection.staging.synthetic.v1.json")
-    )
-    request = build_application_handoff_request(bundle, selection)
+    intent = _intent()
+    request = build_application_handoff_request(bundle, intent, _readback())
 
     assert (
         canonical_document_bytes(bundle)
@@ -119,19 +120,47 @@ def test_bundle_and_request_use_platform_canonical_json_digests() -> None:
     )
 
 
+def test_validated_bundle_projects_one_bounded_infrastructure_input() -> None:
+    """The application interface emits the exact closed document consumed by infrastructure."""
+
+    bundle_document = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle_digest = document_digest(bundle_document)
+    bundle = consume_platform_integration_bundle(
+        bundle_document,
+        expected_digest=bundle_digest,
+    )
+
+    integration_input = build_infrastructure_integration_input(
+        bundle,
+        integration_bundle_digest=bundle_digest,
+    )
+
+    assert integration_input.model_dump(mode="json") == _fixture(INFRASTRUCTURE_INPUT.name)
+    assert document_digest(integration_input) == (
+        "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57"
+    )
+    schema = cast(
+        dict[str, Any],
+        json.loads(INFRASTRUCTURE_INPUT_SCHEMA.read_text(encoding="utf-8")),
+    )
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == set(type(integration_input).model_fields)
+    assert "oauth_client_id" not in integration_input.model_dump(mode="json")
+
+
 @pytest.mark.parametrize(
     ("field", "invalid_value"),
     [
         ("contract_version", 2),
         ("application_id", "another-application"),
         ("access_mode", "authenticated"),
-        ("platform_source_authority", "candidate"),
-        ("qualification_status", "unqualified"),
     ],
 )
 def test_bundle_consumer_refuses_wrong_version_application_or_authority(
     field: str, invalid_value: object
 ) -> None:
+    """Reject bundle contract, application, source, qualification, or policy drift in memory."""
+
     bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     bundle[field] = invalid_value
 
@@ -139,7 +168,58 @@ def test_bundle_consumer_refuses_wrong_version_application_or_authority(
         _consume_bundle(bundle)
 
 
+def test_candidate_qualification_accepts_and_preserves_candidate_platform_posture() -> None:
+    """Allow joint Candidate qualification without silently promoting Platform authority."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle["platform_source_authority"] = "candidate"
+    bundle["qualification_status"] = "unqualified"
+
+    consumed = _consume_bundle(bundle, qualification_kind="candidate")
+    projection = build_infrastructure_integration_input(
+        consumed,
+        integration_bundle_digest=document_digest(bundle),
+    )
+
+    assert projection.platform_source_authority == "candidate"
+    assert projection.qualification_status == "unqualified"
+
+
+def test_dirty_staging_test_accepts_candidate_platform_posture_without_release_authority() -> None:
+    """Use the Candidate-compatible bundle only for an explicitly nonqualifying dirty test."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle["platform_source_authority"] = "candidate"
+    bundle["qualification_status"] = "unqualified"
+
+    consumed = _consume_bundle(bundle, qualification_kind="dirty")
+
+    assert consumed.platform_source_authority == "candidate"
+    assert consumed.qualification_status == "unqualified"
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("platform_source_authority", "candidate"),
+        ("qualification_status", "unqualified"),
+    ],
+)
+def test_release_qualification_requires_accepted_qualified_platform_source(
+    field: str, invalid_value: str
+) -> None:
+    """Prevent Candidate Platform posture from acquiring Finance Release authority."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+    bundle[field] = invalid_value
+
+    with pytest.raises(ValueError, match="release qualification requires"):
+        _consume_bundle(bundle)
+
+
 def test_bundle_consumer_refuses_a_digest_mismatch() -> None:
+    """Reject a changed bundle before returning validated application integration facts."""
+
     bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
 
     with pytest.raises(ValueError, match="integration bundle digest mismatch"):
@@ -149,7 +229,22 @@ def test_bundle_consumer_refuses_a_digest_mismatch() -> None:
         )
 
 
-def test_bundle_and_selection_refuse_json_type_coercion() -> None:
+def test_bundle_consumer_refuses_an_unknown_qualification_kind() -> None:
+    """Fail closed when a caller attempts to bypass the Candidate/Release policy choice."""
+
+    bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
+
+    with pytest.raises(ValueError, match="qualification kind is unsupported"):
+        consume_platform_integration_bundle(
+            bundle,
+            expected_digest=document_digest(bundle),
+            qualification_kind=cast(Any, "unknown"),
+        )
+
+
+def test_bundle_intent_and_readback_refuse_json_type_coercion() -> None:
+    """Reject coerced bundle, intent, and readback values before a request can exist."""
+
     string_generation = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     string_generation["generation"] = "1"
     with pytest.raises(ValueError):
@@ -160,29 +255,37 @@ def test_bundle_and_selection_refuse_json_type_coercion() -> None:
     with pytest.raises(ValueError):
         _consume_bundle(numeric_boolean)
 
-    string_revision = _fixture("handoff-selection.staging.synthetic.v1.json")
+    string_revision = _fixture("handoff-intent.staging.synthetic.v1.json")
     string_revision["attachment_revision"] = "1"
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(string_revision)
+        HandoffIntent.model_validate(string_revision)
 
-    numeric_readiness = _fixture("handoff-selection.staging.synthetic.v1.json")
+    numeric_readiness = _fixture(ATTACHMENT_READBACK.name)
     numeric_readiness["targets"][0]["ready"] = 1
     with pytest.raises(ValueError):
-        HandoffSelection.model_validate(numeric_readiness)
+        _readback(numeric_readiness)
+
+    with pytest.raises(ValueError, match="attachment readback digest mismatch"):
+        consume_finance_attachment_readback(
+            _fixture(ATTACHMENT_READBACK.name),
+            expected_digest="sha256:" + "9" * 64,
+        )
 
 
 def test_bundle_consumer_and_request_builder_refuse_prohibited_material() -> None:
+    """Keep secrets, state, member data, payloads, and placeholders out of integration documents."""
+
     credential_marker = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     credential_marker["identity"]["oauth_client_id"] = "ya29.not-a-client-id"
     with pytest.raises(ValueError, match="prohibited material"):
         _consume_bundle(credential_marker)
 
     bundle = _consume_bundle()
-    placeholder = _fixture("handoff-selection.staging.synthetic.v1.json")
+    placeholder = _fixture("handoff-intent.staging.synthetic.v1.json")
     placeholder["catalogue_summary"] = "TODO replace-me"
-    selection = HandoffSelection.model_validate(placeholder)
+    intent = HandoffIntent.model_validate(placeholder)
     with pytest.raises(ValueError, match="prohibited material"):
-        build_application_handoff_request(bundle, selection)
+        build_application_handoff_request(bundle, intent, _readback())
 
 
 @pytest.mark.parametrize(
@@ -196,69 +299,84 @@ def test_bundle_consumer_and_request_builder_refuse_prohibited_material() -> Non
         ("audience", "urn:comfforts:app-platform:audience:another-application"),
     ],
 )
-def test_request_builder_refuses_target_posture_mismatches(
+def test_readback_and_request_builder_refuse_target_posture_mismatches(
     field: str, invalid_value: object
 ) -> None:
-    bundle = _consume_bundle()
-    selection_value = _fixture("handoff-selection.staging.synthetic.v1.json")
-    selection_value["targets"][0][field] = invalid_value
-    selection = HandoffSelection.model_validate(selection_value)
+    """Reject invalid literal or bundle-mismatched posture before a request can exist."""
 
-    with pytest.raises(ValueError, match="target readback does not match integration bundle"):
-        build_application_handoff_request(bundle, selection)
+    readback_value = _fixture(ATTACHMENT_READBACK.name)
+    readback_value["targets"][0][field] = invalid_value
+
+    with pytest.raises(ValueError):
+        build_application_handoff_request(_consume_bundle(), _intent(), _readback(readback_value))
 
 
 def test_request_builder_refuses_an_unapproved_finance_service_name() -> None:
+    """Reject a provider reference that names a service outside the accepted attachment mapping."""
+
     bundle = _consume_bundle()
-    selection_value = _fixture("handoff-selection.staging.synthetic.v1.json")
-    selection_value["targets"][0]["resource_reference"] = (
+    readback_value = _fixture(ATTACHMENT_READBACK.name)
+    readback_value["targets"][0]["resource_reference"] = (
         "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:alternate-backend"
     )
-    selection = HandoffSelection.model_validate(selection_value)
+    readback = _readback(readback_value)
 
     with pytest.raises(ValueError, match="target readback does not match integration bundle"):
-        build_application_handoff_request(bundle, selection)
+        build_application_handoff_request(bundle, _intent(), readback)
 
 
 def test_request_builder_refuses_partial_duplicate_or_incorrect_attachment_sets() -> None:
+    """Reject partial, duplicate, stale, or incorrectly routed readback and intent input."""
+
     bundle = _consume_bundle()
-    valid = _fixture("handoff-selection.staging.synthetic.v1.json")
-    invalid_selections = []
+    valid = _fixture(ATTACHMENT_READBACK.name)
+    invalid_readbacks = []
 
     missing_api = deepcopy(valid)
     missing_api["targets"] = missing_api["targets"][1:]
-    invalid_selections.append(missing_api)
+    invalid_readbacks.append(missing_api)
 
     duplicate_web = deepcopy(valid)
     duplicate_web["targets"][0]["attachment_id"] = "web"
-    invalid_selections.append(duplicate_web)
+    invalid_readbacks.append(duplicate_web)
 
     duplicate_resource = deepcopy(valid)
     duplicate_resource["targets"][0]["resource_reference"] = duplicate_resource["targets"][1][
         "resource_reference"
     ]
-    invalid_selections.append(duplicate_resource)
+    invalid_readbacks.append(duplicate_resource)
 
     wrong_api_route = deepcopy(valid)
-    wrong_api_route["targets"][0]["forwarding_mode"] = "strip_attachment_mount"
-    invalid_selections.append(wrong_api_route)
+    wrong_api_route["targets"][0]["forwarding_mode"] = "preserve"
+    invalid_readbacks.append(wrong_api_route)
 
-    stale_revision = deepcopy(valid)
-    stale_revision["previous_attachment_revision"] = 1
-    invalid_selections.append(stale_revision)
-
-    for value in invalid_selections:
+    for value in invalid_readbacks:
         with pytest.raises(ValueError):
-            selection = HandoffSelection.model_validate(value)
-            build_application_handoff_request(bundle, selection)
+            readback = _readback(value)
+            build_application_handoff_request(bundle, _intent(), readback)
+
+    stale_intent = _fixture("handoff-intent.staging.synthetic.v1.json")
+    stale_intent["previous_attachment_revision"] = 1
+    with pytest.raises(ValueError):
+        HandoffIntent.model_validate(stale_intent)
+
+    mismatched_readback = _fixture(ATTACHMENT_READBACK.name)
+    mismatched_readback["application_source_revision"] = "6" * 40
+    with pytest.raises(ValueError, match="does not match handoff intent"):
+        build_application_handoff_request(bundle, _intent(), _readback(mismatched_readback))
 
 
 def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> None:
+    """Keep external digests and Finance/App Platform ownership claims exact and non-mutating."""
+
     compatibility = cast(
         dict[str, Any], json.loads(COMPATIBILITY_CONTRACT.read_text(encoding="utf-8"))
     )
     adoption = cast(dict[str, Any], json.loads(ADOPTION_CONTRACT.read_text(encoding="utf-8")))
 
+    assert compatibility["status"] == "slice_4_credential_free_compatibility_qualified"
+    assert compatibility["qualification_claim"] == ("slice_4_credential_free_compatibility_only")
+    assert adoption["status"] == "slice_4_credential_free_compatibility_qualified"
     assert compatibility["platform"]["review_revision"] == (
         "b408bdfbc496de9d992c75b1e3f983748b7d573f"
     )
@@ -286,6 +404,18 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
         ),
     }
     assert compatibility["finance_schemas"] == {
+        "attachment_readback_v1": (
+            "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923"
+        ),
+        "infrastructure_integration_input_v1": (
+            "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721"
+        ),
+        "migration_readback_v1": (
+            "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0"
+        ),
+        "deployment_operator_records_v1": (
+            "sha256:a435997d2074b157823b0ba9856042a1684ede34c1ba086efae4d5d02183eb5f"
+        ),
         "detachment_evidence_v1": (
             "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3"
         ),
@@ -296,7 +426,13 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert compatibility["finance_outputs"] == ["application-handoff-request.v1"]
     assert compatibility["finance_inputs"] == [
         "platform-integration-bundle.v3",
-        "exact-finance-target-readback",
+        "finance-attachment-readback.v1",
+    ]
+    assert compatibility["finance_internal_interfaces"] == [
+        "finance-infrastructure-integration-input.v1",
+        "finance-migration-readback.v1",
+        "finance-attachment-readback.v1",
+        "finance-deployment-operator-records.v1",
     ]
     assert compatibility["finance_candidate_qualification_inputs"] == [
         "exact-owner-bootstrap-readback"
@@ -325,178 +461,3 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert adoption["ownership"]["app_platform"]["application_state"] == "prohibited"
     assert adoption["destruction_boundary"]["maximum_evidence_validity_seconds"] == 600
     assert adoption["external_mutation_authorized"] is False
-
-
-def test_current_complete_detachment_evidence_allows_the_guarded_mutation() -> None:
-    evidence = _fixture("detachment-evidence.staging.synthetic.v1.json")
-    calls: list[str] = []
-
-    def mutation() -> str:
-        calls.append("terraform-init")
-        return "allowed"
-
-    result = run_guarded_target_destruction(
-        evidence,
-        _destruction_expectation(),
-        now=datetime(2026, 11, 30, 0, 5, tzinfo=UTC),
-        mutation=mutation,
-    )
-
-    assert result == "allowed"
-    assert calls == ["terraform-init"]
-
-
-def test_missing_active_stale_partial_or_mismatched_evidence_refuses_before_mutation() -> None:
-    valid = _fixture("detachment-evidence.staging.synthetic.v1.json")
-    invalid_documents: list[dict[str, Any]] = [{}]
-
-    active = deepcopy(valid)
-    active["registration_lifecycle"] = "active"
-    active["routing_active"] = True
-    invalid_documents.append(active)
-
-    partial = deepcopy(valid)
-    partial["attachments"] = partial["attachments"][:1]
-    invalid_documents.append(partial)
-
-    wrong_generation = deepcopy(valid)
-    wrong_generation["generation"] = 1
-    invalid_documents.append(wrong_generation)
-
-    wrong_bundle = deepcopy(valid)
-    wrong_bundle["integration_bundle_digest"] = "sha256:" + "9" * 64
-    invalid_documents.append(wrong_bundle)
-
-    wrong_target = deepcopy(valid)
-    wrong_target["attachments"][0]["resource_reference"] = (
-        "urn:comfforts:app-platform:gcp:cloud-run:123456789012:us-west1:wrong-backend"
-    )
-    invalid_documents.append(wrong_target)
-
-    expired = deepcopy(valid)
-    expired["expires_at"] = "2026-11-30T00:04:00Z"
-    invalid_documents.append(expired)
-
-    overlong = deepcopy(valid)
-    overlong["expires_at"] = "2026-11-30T00:10:01Z"
-    invalid_documents.append(overlong)
-
-    def unexpected_mutation() -> None:
-        raise AssertionError("mutation ran before detachment validation")
-
-    for document in invalid_documents:
-        with pytest.raises(DetachmentRefusal):
-            run_guarded_target_destruction(
-                document,
-                _destruction_expectation(),
-                now=datetime(2026, 11, 30, 0, 5, tzinfo=UTC),
-                mutation=unexpected_mutation,
-            )
-
-
-def test_detachment_guard_refuses_json_type_coercion_before_mutation() -> None:
-    evidence = _fixture("detachment-evidence.staging.synthetic.v1.json")
-    evidence["generation"] = "2"
-
-    def unexpected_mutation() -> None:
-        raise AssertionError("mutation ran after a coerced evidence value")
-
-    with pytest.raises(DetachmentRefusal):
-        run_guarded_target_destruction(
-            evidence,
-            _destruction_expectation(),
-            now=datetime(2026, 11, 30, 0, 5, tzinfo=UTC),
-            mutation=unexpected_mutation,
-        )
-
-    expectation = _destruction_expectation().model_dump(mode="json")
-    expectation["generation"] = "2"
-    with pytest.raises(ValueError):
-        DestructionExpectation.model_validate(expectation)
-
-
-def test_shell_guard_refuses_before_a_substituted_terraform_command(
-    tmp_path: Path,
-) -> None:
-    evidence = _fixture("detachment-evidence.staging.synthetic.v1.json")
-    evidence["registration_lifecycle"] = "active"
-    evidence["routing_active"] = True
-    evidence_path = tmp_path / "detachment.json"
-    evidence_path.write_text(json.dumps(evidence), encoding="utf-8")
-    expectation_path = tmp_path / "expectation.json"
-    expectation_path.write_text(_destruction_expectation().model_dump_json(), encoding="utf-8")
-
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    sentinel = tmp_path / "terraform-called"
-    terraform = fake_bin / "terraform"
-    terraform.write_text('#!/usr/bin/env bash\ntouch "$MUTATION_SENTINEL"\n', encoding="utf-8")
-    terraform.chmod(0o755)
-    environment = os.environ.copy()
-    environment["PATH"] = f"{fake_bin}:{environment['PATH']}"
-    environment["MUTATION_SENTINEL"] = str(sentinel)
-
-    completed = subprocess.run(
-        [
-            "bash",
-            "-c",
-            '"$1" "$2" "$3" && terraform init',
-            "guard-test",
-            str(DETACHMENT_GUARD),
-            str(evidence_path),
-            str(expectation_path),
-        ],
-        cwd=REPO_ROOT,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert completed.returncode != 0
-    assert "detachment evidence refused before mutation" in completed.stderr
-    assert not sentinel.exists()
-
-
-def test_detachment_evidence_has_a_closed_finance_owned_machine_contract() -> None:
-    schema = cast(dict[str, Any], json.loads(DETACHMENT_SCHEMA.read_text(encoding="utf-8")))
-
-    assert schema["$id"] == (
-        "urn:comfforts:finance-assistant:deployment:app-platform-detachment-evidence:v1"
-    )
-    assert schema["additionalProperties"] is False
-    assert set(schema["required"]) == {
-        "application_id",
-        "attachments",
-        "contract_version",
-        "document_kind",
-        "environment",
-        "expires_at",
-        "generation",
-        "generation_digest",
-        "integration_bundle_digest",
-        "observed_at",
-        "platform_source_revision",
-        "readback_complete",
-        "registration_lifecycle",
-        "routing_active",
-    }
-    assert schema["properties"]["registration_lifecycle"] == {"const": "suspended"}
-    assert schema["properties"]["routing_active"] == {"const": False}
-    assert schema["properties"]["readback_complete"] == {"const": True}
-    assert [
-        item["properties"]["attachment_id"]["const"]
-        for item in schema["properties"]["attachments"]["prefixItems"]
-    ] == ["api", "web"]
-    assert schema["properties"]["attachments"]["items"] is False
-
-    expectation_schema = cast(
-        dict[str, Any],
-        json.loads(DESTRUCTION_EXPECTATION_SCHEMA.read_text(encoding="utf-8")),
-    )
-    assert expectation_schema["$id"] == (
-        "urn:comfforts:finance-assistant:deployment:app-platform-destruction-expectation:v1"
-    )
-    assert expectation_schema["additionalProperties"] is False
-    assert expectation_schema["properties"]["attachments"]["required"] == ["web", "api"]
-    assert expectation_schema["properties"]["attachments"]["additionalProperties"] is False

@@ -40,7 +40,9 @@ from ai_finance_assistant.persistence.postgres import PostgresDatabase, _postgre
 from ai_finance_assistant.persistence.privileges import (
     apply_database_role_policy,
     database_role_policy_statements,
+    database_role_policy_verification_statements,
     migration_default_privilege_statements,
+    owner_bootstrap_table_privilege_statements,
 )
 from ai_finance_assistant.persistence.qualification import (
     prepare_qualification,
@@ -74,6 +76,7 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
         database='aifa"db',
         schema="public",
         migration_role="aifa-migration@example.iam",
+        bootstrap_role="aifa-bootstrap@example.iam",
         runtime_role="aifa-runtime@example.iam",
         retention_role="aifa-retention@example.iam",
     )
@@ -100,6 +103,42 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
     assert 'GRANT SELECT, DELETE ON TABLES TO "aifa-retention@example.iam"' in migration_defaults
     assert "FOR ROLE" not in migration_defaults
 
+    bootstrap_grants = "\n".join(
+        owner_bootstrap_table_privilege_statements(
+            schema="public",
+            bootstrap_role="aifa-bootstrap@example.iam",
+        )
+    )
+    assert 'TABLE "public"."application_principals"' in bootstrap_grants
+    assert 'TABLE "public"."principal_bootstrap_state"' in bootstrap_grants
+    assert (
+        'GRANT SELECT ON TABLE "public"."schema_migrations" '
+        'TO "aifa-bootstrap@example.iam"' in bootstrap_grants
+    )
+    assert 'INSERT, UPDATE, DELETE ON TABLE "public"."schema_migrations"' not in bootstrap_grants
+    assert "sessions" not in bootstrap_grants
+
+
+def test_database_role_policy_verification_is_read_only_and_fails_closed() -> None:
+    statements = database_role_policy_verification_statements(
+        database='aifa"db',
+        schema="public",
+        migration_role="aifa-migration@example.iam",
+        bootstrap_role="aifa-bootstrap@example.iam",
+        runtime_role="aifa-runtime@example.iam",
+        retention_role="aifa-retention@example.iam",
+    )
+    rendered = "\n".join(statements)
+
+    assert "has_database_privilege" in rendered
+    assert "has_schema_privilege" in rendered
+    assert "pg_db_role_setting" in rendered
+    assert "RAISE EXCEPTION 'Finance database role policy verification failed'" in rendered
+    assert "GRANT " not in rendered
+    assert "ALTER ROLE" not in rendered
+    assert "DELETE " not in rendered
+    assert "DROP " not in rendered
+
 
 @pytest.mark.postgres
 def test_database_role_policy_separates_migration_runtime_and_retention() -> None:
@@ -110,24 +149,36 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
     suffix = uuid4().hex
     schema = f"aifa_roles_{suffix}"
     migration_role = f"aifa_migration_{suffix}"
+    bootstrap_role = f"aifa_bootstrap_{suffix}"
     runtime_role = f"aifa_runtime_{suffix}"
     retention_role = f"aifa_retention_{suffix}"
     with psycopg.connect(root_dsn, autocommit=True) as admin:
         database = admin.info.dbname
         assert database is not None
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        for role in (migration_role, runtime_role, retention_role):
+        for role in (migration_role, bootstrap_role, runtime_role, retention_role):
             admin.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
         apply_database_role_policy(
             admin,
             database=database,
             schema=schema,
             migration_role=migration_role,
+            bootstrap_role=bootstrap_role,
             runtime_role=runtime_role,
             retention_role=retention_role,
         )
+        for statement in database_role_policy_verification_statements(
+            database=database,
+            schema=schema,
+            migration_role=migration_role,
+            bootstrap_role=bootstrap_role,
+            runtime_role=runtime_role,
+            retention_role=retention_role,
+        ):
+            admin.execute(statement)
 
     migration_dsn = make_conninfo(root_dsn, user=migration_role)
+    bootstrap_dsn = make_conninfo(root_dsn, user=bootstrap_role)
     runtime_dsn = make_conninfo(root_dsn, user=runtime_role)
     retention_dsn = make_conninfo(root_dsn, user=retention_role)
     try:
@@ -136,6 +187,7 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
                 storage_backend="postgres",
                 postgres_dsn=migration_dsn,
             ),
+            bootstrap_role=bootstrap_role,
             runtime_role=runtime_role,
             retention_role=retention_role,
             schema=schema,
@@ -156,6 +208,16 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 runtime.execute("CREATE TABLE runtime_must_not_create(value INTEGER)")
 
+        with psycopg.connect(bootstrap_dsn, autocommit=True) as bootstrap:
+            assert bootstrap.execute("SELECT COUNT(*) FROM application_principals").fetchone()
+            bootstrap.execute(
+                "UPDATE principal_bootstrap_state SET challenge_digest = NULL WHERE singleton = 1"
+            )
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                bootstrap.execute("SELECT COUNT(*) FROM sessions")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                bootstrap.execute("CREATE TABLE bootstrap_must_not_create(value INTEGER)")
+
         with psycopg.connect(retention_dsn, autocommit=True) as retention:
             assert retention.execute("DELETE FROM privilege_probe").rowcount == 1
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -165,7 +227,7 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
     finally:
         with psycopg.connect(root_dsn, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
-            for role in (migration_role, runtime_role, retention_role):
+            for role in (migration_role, bootstrap_role, runtime_role, retention_role):
                 admin.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
                 admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
 

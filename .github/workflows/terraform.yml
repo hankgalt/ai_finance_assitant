@@ -5,33 +5,35 @@ on:
     paths:
       - ".github/workflows/terraform.yml"
       - "Makefile"
-      - "backend/src/ai_finance_assistant/deployment/gcp_project*.py"
-      - "backend/src/ai_finance_assistant/deployment/foundation_plan.py"
+      - "backend/src/ai_finance_assistant/platform_integration/**"
       - "backend/data/qualification/deployment/app-platform/**"
-      - "backend/tests/test_app_platform_foundation.py"
+      - "backend/tests/test_app_platform_handoff.py"
+      - "backend/tests/test_platform_identity.py"
+      - "backend/tests/test_runtime_config.py"
       - "backend/tests/test_staging_infrastructure.py"
-      - "backend/tests/test_gcp_project_operator.py"
       - "backend/tests/test_private_edge.py"
       - "backend/tests/test_live_provider_deployment.py"
       - "contracts/deployment/**"
       - "contracts/providers/**"
       - "infrastructure/terraform/**"
+      - "infrastructure/python/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/terraform.yml"
       - "Makefile"
-      - "backend/src/ai_finance_assistant/deployment/gcp_project*.py"
-      - "backend/src/ai_finance_assistant/deployment/foundation_plan.py"
+      - "backend/src/ai_finance_assistant/platform_integration/**"
       - "backend/data/qualification/deployment/app-platform/**"
-      - "backend/tests/test_app_platform_foundation.py"
+      - "backend/tests/test_app_platform_handoff.py"
+      - "backend/tests/test_platform_identity.py"
+      - "backend/tests/test_runtime_config.py"
       - "backend/tests/test_staging_infrastructure.py"
-      - "backend/tests/test_gcp_project_operator.py"
       - "backend/tests/test_private_edge.py"
       - "backend/tests/test_live_provider_deployment.py"
       - "contracts/deployment/**"
       - "contracts/providers/**"
       - "infrastructure/terraform/**"
+      - "infrastructure/python/**"
   workflow_dispatch:
 
 permissions:
@@ -53,9 +55,14 @@ jobs:
         with:
           version: 0.12.5
           enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          cache-dependency-glob: |
+            backend/uv.lock
+            infrastructure/python/uv.lock
       - name: Install locked backend test dependencies
         working-directory: backend
+        run: uv sync --frozen
+      - name: Install locked infrastructure Python test dependencies
+        working-directory: infrastructure/python
         run: uv sync --frozen
       - name: Validate current App Platform infrastructure
         run: make app-platform-infrastructure-check

@@ -204,3 +204,86 @@ Before scheduling implementation:
 7. retain the current reviewed operator paths until the replacement has qualified parity evidence
    and an explicit rollback path.
 
+## BL-003 — Owner-bound GitHub image operator authorization
+
+Status: **Security-policy review candidate — not scheduled**
+
+Trigger: before Finance describes its image creation or publication Make tasks as executable only
+by the repository owner, or before another milestone relies on repository-owner identity as an
+authorization gate.
+
+### Context
+
+The current `source-images-create` and `app-platform-source-images-create` tasks require a working
+GitHub CLI login and confirm that the configured repository is accessible. GitHub separately
+enforces repository permissions when a new workflow is dispatched. Finance does not currently
+compare the authenticated GitHub user with the repository owner, so an authorized collaborator
+may be able to dispatch the workflow, while an authenticated reader may reuse and validate an
+existing exact successful run.
+
+`app-platform-images-publish` also requires GitHub CLI authentication, resolves the active login,
+and supplies its token to Docker through standard input for GHCR access. It does not prove that
+the login belongs to the repository owner. Finance Artifact Registry publication is independently
+authorized by the active `gcloud` identity and Finance-project permissions after
+`platform-connect-check`; GitHub identity is not the GCP mutation authority. Candidate preflight
+currently proves GitHub authentication and exact repository state, not owner identity. App
+Platform owner bootstrap and Finance owner Principal identity are unrelated to GitHub repository
+ownership and must not be treated as substitutes.
+
+The committed image policy currently pins repository ID `1435001816`, repository owner ID
+`2118128`, and full name `hankgalt/ai_finance_assitant`. Numeric IDs are the durable identity
+selectors; GitHub login names are display/routing values that may change.
+
+This item records a policy question only. It does not make owner-only execution an M12 requirement
+or authorize a new identity restriction.
+
+### Review scope
+
+- Decide whether these operator tasks should require the exact repository owner, an explicit
+  allow-list of Finance delivery operators, repository write permission, a protected GitHub
+  environment, or another reviewed authorization policy. Document why the selected policy is
+  appropriate for both human operation and future automation.
+- If exact-owner authorization is selected, create one shared fail-closed verifier used by
+  Candidate preflight, `source-images-create`, `app-platform-source-images-create`, and
+  `app-platform-images-publish`. Avoid separate identity logic in each command.
+- Verify through bounded GitHub API readback that the authenticated numeric user ID equals the
+  accepted operator ID, the repository numeric ID equals `1435001816`, the repository owner ID
+  equals `2118128`, and the canonical full name is `hankgalt/ai_finance_assitant`. Treat numeric
+  IDs as authoritative and handle a renamed owner or repository through an explicit policy update.
+- Keep GitHub and GCP authorization independent. GitHub verification may authorize source-workflow
+  operation and GHCR access; it must not replace active `gcloud` account, exact project, billing,
+  service, service-agent, IAM, Artifact Registry, or provider readback checks.
+- Decide whether read-only reuse of an already successful exact workflow should also require the
+  owner or whether the stronger restriction applies only to dispatch and Artifact Registry
+  mutation. Do not accidentally turn read-only validation into mutation authority.
+- Preserve explicit approval prompts after identity verification and immediately before a new
+  workflow dispatch, first Artifact Registry publication, or publication revalidation. Identity
+  verification alone is not operator acknowledgment.
+- Keep GitHub tokens, GCP credentials, registry credentials, assertions, raw API responses, and
+  unnecessary personal data out of arguments, logs, records, and evidence. Retain only bounded
+  non-secret identity facts if an accepted evidence gate requires them.
+- Define automation behavior before adopting owner-only checks. A future GitHub App, bot, workload
+  identity, controller, or release service must use an explicitly accepted machine-operator policy
+  rather than impersonating the human repository owner or weakening the human path.
+- Add deterministic tests for the exact owner, a write-authorized collaborator, an authenticated
+  reader, wrong repository or owner IDs, renamed login with stable numeric ID, unavailable or
+  malformed API readback, existing-run reuse, dispatch, and Artifact Registry publication.
+
+### Promotion and acceptance gates
+
+Before scheduling implementation:
+
+1. adopt a Finance-owned security requirement defining the authorized operator population and the
+   operations to which it applies;
+2. accept an ADR for human and machine operator identity, immutable selectors, provider-boundary
+   separation, failure behavior, audit evidence, and recovery when the designated owner is
+   unavailable;
+3. assign the change to a milestone and evaluation case without retroactively claiming that prior
+   M12 operation was owner-bound;
+4. prove that GitHub owner verification cannot bypass or replace GCP authorization and that GCP
+   authorization cannot dispatch a GitHub workflow;
+5. prove fail-closed behavior for collaborators and ambiguous identity readback while preserving
+   the selected read-only reuse policy; and
+6. qualify operator recovery, repository/owner rename handling, and any machine-operator path
+   before making owner-only verification a release dependency.
+

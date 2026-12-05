@@ -9,10 +9,26 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { formatPrincipalLabel } from "../../src/app/identityPresentation";
+import type { PrincipalView } from "../../src/types/contracts";
+
 const targetPath = "/finance_assistant/";
 const apiRoot = "/finance_assistant/api";
-const ownerEmail = "vtalwar.w@comfforts.com";
+const targetOrigin =
+  process.env.AIFA_DEPLOYMENT_TARGET_ORIGIN ?? "https://apps.comfforts.com";
+const ownerEmail =
+  process.env.AIFA_DEPLOYMENT_OWNER_EMAIL ?? "vtalwar.w@comfforts.com";
+const identityMode = process.env.AIFA_DEPLOYMENT_IDENTITY_MODE ?? "iap";
+const priorEvidenceCount = Number.parseInt(
+  process.env.AIFA_PRIOR_EVIDENCE_COUNT ?? "5",
+  10,
+);
 const enabled = process.env.AIFA_RUN_DEPLOYED_QUALIFICATION === "true";
+const appPlatformCandidate =
+  process.env.AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION === "true";
+const marketHistoryStartDate =
+  process.env.AIFA_DEPLOYMENT_MARKET_START_DATE ?? "";
+const marketHistoryEndDate = process.env.AIFA_DEPLOYMENT_MARKET_END_DATE ?? "";
 const revision = process.env.AIFA_DEPLOYMENT_REVISION ?? "";
 const evidencePath = process.env.AIFA_DEPLOYMENT_EVIDENCE_TEMP ?? "";
 const priorEvidencePath = process.env.AIFA_PRIOR_EVIDENCE_FILE ?? "";
@@ -24,14 +40,6 @@ const portfolioFixture = fileURLToPath(
 );
 
 type JsonObject = Record<string, unknown>;
-
-interface PrincipalView {
-  principal_id: string;
-  email: string;
-  role: string;
-  status: string;
-  identity_mode: string;
-}
 
 interface DependencyCheck {
   name: string;
@@ -91,7 +99,7 @@ interface PriorEvidence {
 
 test.skip(
   !enabled,
-  "Run only through make qualify-private-demo after the reviewed operator preflight.",
+  "Run only through a reviewed deployed-qualification operator entry point.",
 );
 
 function apiPath(path: string): string {
@@ -104,7 +112,7 @@ async function jsonResponse<T>(
 ): Promise<T> {
   expect(
     response.ok(),
-    `${label}: ${response.status()} ${await response.text()}`,
+    `${label}: unexpected HTTP status ${response.status()}`,
   ).toBeTruthy();
   return (await response.json()) as T;
 }
@@ -156,14 +164,16 @@ test("qualifies the assembled credential-free private demo", async ({
 }) => {
   expect(revision).toMatch(/^[0-9a-f]{40}$/);
   expect(evidencePath).not.toBe("");
-  expect(priorEvidencePath).not.toBe("");
-  const priorEvidence = JSON.parse(
-    readFileSync(priorEvidencePath, "utf8"),
-  ) as PriorEvidence[];
-  expect(priorEvidence).toHaveLength(5);
+  const priorEvidence = appPlatformCandidate
+    ? []
+    : (JSON.parse(readFileSync(priorEvidencePath, "utf8")) as PriorEvidence[]);
+  if (!appPlatformCandidate) {
+    expect(priorEvidencePath).not.toBe("");
+    expect(priorEvidence).toHaveLength(priorEvidenceCount);
+  }
 
   console.log(
-    `Complete Google/IAP sign-in as ${ownerEmail} in the opened Chrome window. ` +
+    `Complete Google authentication${appPlatformCandidate ? " as the retained Finance owner" : ` as ${ownerEmail}`} in the opened Chrome window. ` +
       "The qualification resumes automatically after the application shell loads.",
   );
   await page.goto(targetPath, { waitUntil: "domcontentloaded" });
@@ -182,11 +192,11 @@ test("qualifies the assembled credential-free private demo", async ({
     );
     principalId = identity.principal_id;
     expect(identity).toMatchObject({
-      email: ownerEmail,
       role: "owner",
       status: "active",
-      identity_mode: "iap",
+      identity_mode: identityMode,
     });
+    if (!appPlatformCandidate) expect(identity.email).toBe(ownerEmail);
 
     const health = await jsonResponse<HealthSummary>(
       await request.get(apiPath("/health")),
@@ -199,7 +209,9 @@ test("qualifies the assembled credential-free private demo", async ({
     );
     for (const name of [
       "storage.postgresql",
-      "security.iap_identity",
+      identityMode === "app_platform"
+        ? "security.app_platform_identity"
+        : "security.iap_identity",
       "provider.market",
       "provider.news",
       "provider_cache.rights",
@@ -220,7 +232,7 @@ test("qualifies the assembled credential-free private demo", async ({
       "tax_education_active",
     );
 
-    await expect(page.getByText(`${ownerEmail} · owner`)).toBeVisible();
+    await expect(page.getByText(formatPrincipalLabel(identity))).toBeVisible();
     await expectNoSeriousAxeViolations(page);
 
     await expect
@@ -360,11 +372,32 @@ test("qualifies the assembled credential-free private demo", async ({
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Market" }).click();
-    await page.getByRole("button", { name: "View market data" }).click();
+    const marketQuery = page.getByRole("region", {
+      name: "Price history",
+      exact: true,
+    });
+    if (appPlatformCandidate) {
+      expect(marketHistoryStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryStartDate <= marketHistoryEndDate).toBeTruthy();
+      await marketQuery
+        .getByRole("textbox", { name: "From", exact: true })
+        .fill(marketHistoryStartDate);
+      await marketQuery
+        .getByRole("textbox", { name: "To", exact: true })
+        .fill(marketHistoryEndDate);
+    }
+    await marketQuery
+      .getByRole("button", { name: "View market data", exact: true })
+      .click();
     await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
-    await expect(
-      page.getByRole("table", { name: "Daily provider observations" }),
-    ).toBeVisible();
+    const historyTable = page.getByRole("table", {
+      name: "Daily provider observations",
+    });
+    await expect(historyTable).toBeVisible();
+    if (appPlatformCandidate) {
+      await expect(historyTable.getByRole("row")).toHaveCount(3);
+    }
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Goals" }).click();
@@ -464,15 +497,15 @@ test("qualifies the assembled credential-free private demo", async ({
     cleanupPassed,
     "all qualification-created Sessions were deleted",
   ).toBeTruthy();
-  const evidence = {
+  const legacyEvidence = {
     schema_version: "1",
     status: "qualified",
     qualification_revision: revision,
     generated_at: new Date().toISOString(),
-    target: "https://apps.comfforts.com/finance_assistant",
+    target: `${targetOrigin}/finance_assistant`,
     access: {
       owner: ownerEmail,
-      identity_mode: "iap",
+      identity_mode: identityMode,
       anonymous: "denied_by_prior_edge_evidence",
       direct_origin: "denied_by_prior_edge_evidence",
     },
@@ -487,7 +520,9 @@ test("qualifies the assembled credential-free private demo", async ({
     },
     prior_evidence: priorEvidence,
     journeys: {
-      owner_iap_identity: "passed",
+      [identityMode === "app_platform"
+        ? "owner_app_platform_identity"
+        : "owner_iap_identity"]: "passed",
       managed_readiness_and_active_knowledge: "passed",
       assistant_run_and_sse_replay: "passed",
       portfolio_import_snapshot_and_context: "passed",
@@ -506,6 +541,46 @@ test("qualifies the assembled credential-free private demo", async ({
     ],
     secret_payloads_recorded: false,
   };
+  const appPlatformEvidence = {
+    schema_version: "2",
+    status: "qualified",
+    qualification_revision: revision,
+    generated_at: new Date().toISOString(),
+    route_intent: "/finance_assistant",
+    access: {
+      identity_mode: "app_platform",
+      active_owner_verified: true,
+      anonymous: "denied_by_operator_readback",
+      direct_origin: "denied_by_operator_readback",
+    },
+    deployed_images: {
+      backend: process.env.AIFA_DEPLOYED_BACKEND_IMAGE,
+      frontend: process.env.AIFA_DEPLOYED_FRONTEND_IMAGE,
+    },
+    provider_boundary: {
+      provider_mode: "credential_free",
+      model_mode: "credential_free",
+      live_provider_secrets_present: false,
+    },
+    journeys: {
+      owner_app_platform_identity: "passed",
+      managed_readiness_and_active_knowledge: "passed",
+      assistant_run_and_sse_replay: "passed",
+      portfolio_import_snapshot_and_context: "passed",
+      credential_free_market_provenance: "passed",
+      goal_projection: "passed",
+      history_archive_and_delete: "passed",
+      inspector_run_event_reconciliation: "passed",
+      accessibility_critical_views:
+        "passed_no_serious_or_critical_axe_findings",
+      synthetic_state_cleanup: "passed",
+    },
+    cleanup: "passed",
+    secret_payloads_recorded: false,
+    identity_values_recorded: false,
+    browser_state_recorded: false,
+  };
+  const evidence = appPlatformCandidate ? appPlatformEvidence : legacyEvidence;
   writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`, {
     encoding: "utf8",
     mode: 0o600,

@@ -39,8 +39,13 @@ variable "monthly_budget_usd" {
   }
 }
 
-variable "state_bucket_name" {
+variable "delivery_service_account_email" {
   type = string
+
+  validation {
+    condition     = can(regex("^finance-staging-plan@${var.project_id}\\.iam\\.gserviceaccount\\.com$", var.delivery_service_account_email))
+    error_message = "delivery_service_account_email must be the Finance staging delivery identity."
+  }
 }
 
 variable "integration_bundle_digest" {
@@ -110,20 +115,4 @@ variable "database_tier" {
     condition     = contains(["db-f1-micro", "db-g1-small"], var.database_tier)
     error_message = "database_tier must be an approved disposable staging tier."
   }
-}
-
-variable "repository" {
-  type = string
-}
-
-variable "repository_id" {
-  type = string
-}
-
-variable "repository_owner_id" {
-  type = string
-}
-
-variable "ref" {
-  type = string
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "status": "slice_1_credential_free_contract_implementation",
+  "status": "slice_4_credential_free_compatibility_qualified",
   "application_id": "finance-assistant",
   "platform": {
     "repository": "comfforts/apps-platform",
@@ -18,12 +18,22 @@
     "verified_identity_context_v2": "sha256:76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
   },
   "finance_schemas": {
+    "attachment_readback_v1": "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923",
+    "infrastructure_integration_input_v1": "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721",
+    "migration_readback_v1": "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0",
+    "deployment_operator_records_v1": "sha256:a435997d2074b157823b0ba9856042a1684ede34c1ba086efae4d5d02183eb5f",
     "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
     "destruction_expectation_v1": "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
   },
   "finance_inputs": [
     "platform-integration-bundle.v3",
-    "exact-finance-target-readback"
+    "finance-attachment-readback.v1"
+  ],
+  "finance_internal_interfaces": [
+    "finance-infrastructure-integration-input.v1",
+    "finance-migration-readback.v1",
+    "finance-attachment-readback.v1",
+    "finance-deployment-operator-records.v1"
   ],
   "finance_candidate_qualification_inputs": [
     "exact-owner-bootstrap-readback"
@@ -46,10 +56,15 @@
   },
   "fixtures": [
     "backend/data/qualification/deployment/app-platform/platform-integration-bundle.staging.synthetic.v3.json",
-    "backend/data/qualification/deployment/app-platform/handoff-selection.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/migration-readback.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/cloud-run-provider-readback.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/attachment-readback.staging.expected.v1.json",
+    "backend/data/qualification/deployment/app-platform/handoff-intent.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/application-handoff-request.staging.expected.v1.json",
     "backend/data/qualification/deployment/app-platform/detachment-evidence.staging.synthetic.v1.json"
   ],
-  "qualification_claim": "none_credential_free_implementation_only",
+  "qualification_claim": "slice_4_credential_free_compatibility_only",
   "external_mutation_authorized": false
 }

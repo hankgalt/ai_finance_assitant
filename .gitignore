@@ -14,7 +14,11 @@ Thumbs.db
 !.env/
 .env/*
 !.env/.gcp.env.example
+!.env/.finance.env.example
 !/frontend/.env.test
+
+# Private append-only Finance deployment transactions and Terraform assets
+.operator-records/
 
 # Python environments, caches, and reports
 .venv/

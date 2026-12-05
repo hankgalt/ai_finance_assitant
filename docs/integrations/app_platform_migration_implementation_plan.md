@@ -24,8 +24,8 @@ adopted authority is:
 - `ADR-031` — App Platform shared edge and complete attachment set;
 - `ADR-032` — Platform Identity authentication and Finance authorization;
 - `ADR-033` — greenfield Finance Application State;
-- `ADR-034` — operator-armed, browser-authenticated Finance owner bootstrap after candidate route
-  activation;
+- `ADR-034` — standalone, operator-armed, browser-authenticated initial-owner bootstrap after
+  candidate route activation;
 - `ADR-035` — Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
   binding to exact Platform Integration Bundle network references;
 - `M12` — new-project staging adoption and qualification;
@@ -323,14 +323,20 @@ subject, or email in bootstrap state.
 
 The first-owner bootstrap must:
 
-1. run only after the candidate route is active and only for a verified Platform identity;
-2. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
-3. force a Platform logout/login ceremony before the dedicated Finance route can consume the
+1. run only after the candidate route is active and the same Candidate transaction contains exact
+   registration and active-generation readback;
+2. use a dedicated in-network Finance Cloud Run job against deployed Cloud SQL rather than a local
+   persistence default;
+3. require the operator-armed, short-lived, one-use Finance challenge and an empty Principal table;
+4. permit only the dedicated bootstrap service account to read the temporary challenge version,
+   destroy that version before browser login, and retain no payload;
+5. force a Platform logout/login ceremony before the dedicated Finance route can consume the
    challenge;
-4. atomically create the owner Principal from the assertion's verified issuer/subject and consume
+6. atomically create the owner Principal from the assertion's verified issuer/subject and consume
    the durable marker; and
-5. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
-   bundle digest, and identity-contract version.
+7. return only bounded readback containing the Principal ID, consumed time, bootstrap method,
+   bundle digest, and identity-contract version, then bind it to the exact source, execution,
+   generation, and transaction-document digests in immutable operator evidence.
 
 Unknown later subjects are denied until Finance explicitly provisions them. Email remains optional
 display metadata and never selects or transfers a Principal.
@@ -516,20 +522,28 @@ Branch: `feat/platform-project-foundation`
 
 Branch: `feat/platform-application-attachments`
 
-- deploy `finance-frontend` and `finance-backend` through separate Finance-owned definitions;
+- split the mixed backend deployment package so application bundle/handoff behavior remains under
+  `backend/src/ai_finance_assistant/platform_integration/` and provider/Terraform/lifecycle tooling
+  becomes an independently installable package under `infrastructure/python/`;
+- exchange only digest-bound versioned Finance documents across that seam; the infrastructure
+  package never imports the backend and never manages the former M11 deployment;
+- build and test-deploy `finance-frontend` and `finance-backend` through separate Finance-owned
+  definitions; test deployment is local, synthetic, or disposable and is not Candidate evidence;
 - apply exact shared audience/network and per-target caller grants;
 - preserve web `/finance_assistant` and backend `/api` origin contracts;
 - run schema migrations before backend traffic; and
 - generate one Application Handoff Request v1 only from two passing Finance provider readbacks.
 
-**Exit:** both attachments pass deterministic policy tests and application-side status; neither is
-registered yet.
+**Exit:** the package seam and both attachments pass deterministic policy, runtime, and
+application-side readback tests; a complete test request can be produced only from both passing
+readbacks. Neither target is registered, Candidate-qualified, or treated as the exact Candidate
+deployment.
 
 ### Finance Slice 5 — knowledge and Candidate Qualification
 
 Branch: `feat/platform-adoption-qualification`
 
-- release fresh Finance/Tax collections and keys;
+- release and qualify fresh Finance/Tax collections and keys before workload deployment;
 - deploy the exact clean committed and pushed Candidate Source targets with
   `environment=qualification`;
 - produce the Candidate Source Application Handoff Request and use the platform compiler and
@@ -583,9 +597,11 @@ candidate/release evidence.
 7. The Platform Operator runs `application-handoff-check`, then `application-handoff`, inspects the
    compiled Version 3 attachment bundle and registration intent, and runs `platform-register`.
    Registration independently reads both targets and activates neither mapping unless both pass.
-8. Run the explicit Finance owner-bootstrap command, complete its Platform logout/login ceremony,
-   consume the short-lived challenge through the dedicated route, and read back the atomically
-   created owner, then qualify login, restricted admission, both application-side verifiers,
+8. Run standalone `make bootstrap-owner`, require the operator to validate the live backend and
+   schema-v6 singleton, use and remove its temporary Data API/IAM database capability, complete the
+   Platform logout/login ceremony, consume the challenge through the dedicated route, and read back
+   the atomically created owner plus immutable application-operation evidence; then qualify login,
+   restricted admission, both application-side verifiers,
    longest-mount routing, product parity, direct-origin denial, data isolation, provider gates,
    failure isolation, accessibility, redaction, and application permissions.
 9. Exercise whole-generation rollback and restore the reviewed predecessor. Preserve separate

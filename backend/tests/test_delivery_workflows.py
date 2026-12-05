@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_ROOT = REPO_ROOT / ".github/workflows"
 DELIVERY_CONTRACT = REPO_ROOT / "contracts/deployment/delivery-policy.v1.json"
+APP_PLATFORM_IMAGE_POLICY = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
 DELIVERY_EVIDENCE = REPO_ROOT / "backend/artifacts/release/deployment/delivery-controls.v1.json"
 APP_PLATFORM_HANDOFF = REPO_ROOT / "docs/integrations/app_platform_migration_handoff.md"
 APP_PLATFORM_ASSETS = REPO_ROOT / "docs/integrations/app_platform_migration_assets.md"
@@ -95,6 +96,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "USER 10001:10001" in backend
     assert "HF_HUB_OFFLINE=1" in backend
     assert "FastEmbedEncoder" in backend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in runtime_stage
 
     _pinned_stage_image(
         frontend,
@@ -125,6 +127,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "infrastructure/container/frontend/runtime/uv.lock" in frontend
     assert "COPY backend/pyproject.toml" not in frontend
     assert "COPY contracts/ /workspace/contracts/" in frontend
+    assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in frontend_runtime_stage
 
 
 def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
@@ -316,11 +319,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert (
-        "Status: **In progress — Slices 0 through 2 are complete on the protected integration "
-        "branch; Slice 3 implementation and Compatibility Qualification are complete on its "
-        "feature branch" in normalized_m12_plan
-    )
+    assert "Status: **In progress — Slices 0 through 4 are complete" in normalized_m12_plan
+    assert "Slice 5 is current" in normalized_m12_plan
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan
@@ -329,7 +329,10 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "cloud mutation" in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan
     assert "Candidate evidence is never release evidence" in normalized_m12_plan
-    assert "a pull request's base branch does not make its head revision" in normalized_m12_plan
+    assert "Qualification-neutral Documentation Change" in normalized_m12_plan
+    assert "does not become a Candidate Source" in normalized_m12_plan
+    assert "descendant documentation revision is not qualified" in normalized_m12_plan
+    assert "A pull request's base branch does not make its head revision" in normalized_m12_plan
     assert "staging Release Qualification" in normalized_m12_plan
     assert "Its branch SHA is not release-qualified" in normalized_m12_plan
     assert "no Terraform apply is required" in normalized_m12_plan
@@ -436,16 +439,22 @@ def test_trivy_scans_pin_a_supported_action_and_scanner_version() -> None:
     assert images.count(PINNED_TRIVY_VERSION) == 4
 
 
-def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
+def test_image_pipeline_scans_before_exact_candidate_or_main_publish() -> None:
     images = _workflow("images.yml")
+    policy = json.loads(APP_PLATFORM_IMAGE_POLICY.read_text(encoding="utf-8"))
     trigger = images.split("permissions:", maxsplit=1)[0]
     pull_request_job = images.split("  build-scan:\n", maxsplit=1)[1].split(
         "  build-scan-publish:\n", maxsplit=1
     )[0]
     publish_job = images.split("  build-scan-publish:\n", maxsplit=1)[1]
     main_push_guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    manual_guard = "github.event_name == 'workflow_dispatch'"
 
-    assert re.search(r"^  pull_request:\n    branches: \[main\]$", trigger, re.MULTILINE)
+    assert re.search(
+        r"^  pull_request:\n    branches: \[main, feat/app-platform-migration\]$",
+        trigger,
+        re.MULTILINE,
+    )
     assert "if: github.event_name == 'pull_request'" in pull_request_job
     assert "permissions:\n      contents: read" in pull_request_job
     assert "packages: write" not in pull_request_job
@@ -454,6 +463,15 @@ def test_image_pipeline_scans_pull_requests_before_main_publish() -> None:
     assert pull_request_job.count("scan-type: image") == 2
     assert "if: github.event_name != 'pull_request'" in publish_job
     assert publish_job.count(main_push_guard) == 4
+    assert publish_job.count(manual_guard) == 5
+    assert "expected_source_revision:" in trigger
+    assert 'test "$GITHUB_SHA" = "$EXPECTED_SOURCE_REVISION"' in publish_job
+    assert "attest-build-provenance" in publish_job
+    assert policy["publication"]["protected_pull_request_targets"] == [
+        "main",
+        "feat/app-platform-migration",
+    ]
+    assert policy["publication"]["required_pull_request_check"] == "build-scan"
 
 
 def test_cloud_identity_smoke_is_manual_environment_gated_and_keyless() -> None:
@@ -487,6 +505,7 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
     assert "AIFA_FRONTEND_STATIC_ROOT=/app/frontend" in frontend
     assert not (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").exists()
+    assert '"--no-access-log"' in backend
 
     compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
     image_references = re.findall(r"^\s+image:\s+(\S+)$", compose, re.MULTILINE)
@@ -571,7 +590,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
     dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     codeowners = (REPO_ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
 
-    assert dependabot.count("package-ecosystem:") == 6
+    assert dependabot.count("package-ecosystem:") == 7
     for ecosystem in ("github-actions", "pip", "npm", "docker"):
         assert f"package-ecosystem: {ecosystem}" in dependabot
     github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
@@ -586,6 +605,7 @@ def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> Non
         'directory: "/infrastructure/container/frontend"', maxsplit=1
     )[1]
     assert 'directory: "/infrastructure/container/frontend/runtime"' in dependabot
+    assert 'directory: "/infrastructure/python"' in dependabot
     assert "dependency-name: python" in backend_docker_updates
     assert "version-update:semver-major" in backend_docker_updates
     assert "version-update:semver-minor" in backend_docker_updates

@@ -2,20 +2,21 @@
 
 ## M12 operator-selected project boundary
 
-M12 Slice 3 removes the former project as an active configuration default. Before any Finance GCP
-operator script, export the exact Finance-owned project context:
+M12 removes the former project as an active configuration default. Record the exact Finance-owned
+project context in `.env/.gcp.env` or export it explicitly:
 
 ```bash
 export FA_GCP_PROJECT_ID=<new-finance-project-id>
 export FA_GCP_PROJECT_NUMBER=<provider-assigned-project-number>
 ```
 
-Every relevant script validates both values against provider readback and passes them to Terraform
-as `TF_VAR_project_id` and `TF_VAR_project_number`. Scripts never depend on, or change, the active
+Every relevant script validates both values against provider readback before using them. Scripts
+never depend on, or change, the active
 `gcloud` project. State bucket names, registry references, service-account names, IAM audiences,
 and workflow inputs are derived from the selected context. The selected Finance registry must also
-contain the digest-preserving Cloud SQL Auth Proxy mirror named by
-`FA_CLOUD_SQL_PROXY_IMAGE`; no workload plan may reuse a mirror from another project.
+contain the digest-preserving Cloud SQL Auth Proxy mirror resolved into the immutable attachment
+record; it is generated deployment data, not an environment variable, and no workload plan may
+reuse a mirror from another project.
 
 For a project that may not exist, copy the allow-listed local template, select the exact creation
 inputs, and run the separate helper:
@@ -26,13 +27,15 @@ cp .env/.gcp.env.example .env/.gcp.env
 make gcp-project-bootstrap-check
 make gcp-project-bootstrap
 # Add the provider-assigned project number returned above to .env/.gcp.env.
+make enable-platform-connect
 make gcp-project-check
 ```
 
 `gcp-project-bootstrap` is idempotent and requires interactive confirmation before a mutation. It
-creates or repairs only the exact project, parent, billing link, and the Resource Manager, Service
-Usage, and Cloud Storage APIs needed for Terraform bootstrap. It creates no state bucket, registry,
-identity, workload, database, network connection, App Platform route, or registration. Existing
+creates or repairs only the exact project, parent, billing link, the Resource Manager, Compute,
+IAM, Cloud Run, Service Usage, and Cloud Storage APIs, and the Finance-owned Cloud Run service-agent
+posture required before App Platform can connect the project. It creates no state bucket, registry,
+workload, database, network connection, App Platform route, or registration. Existing
 projects under another parent, number mismatches, inactive lifecycle, and incomplete post-mutation
 readback fail closed. Google may intentionally report that a globally unique project ID is either
 inaccessible or unused. Only that exact provider response enters a confirmation-labelled
@@ -40,6 +43,20 @@ create-only path: project creation must succeed before billing or API mutation, 
 existing ID, missing create permission, or global collision stops safely. Other ambiguous read
 failures remain closed. `gcp-project-check` is read-only and additionally requires the
 operator-supplied project number.
+
+`enable-platform-connect` is the focused idempotent repair path for an already created project. It
+first requires approval to read the active gcloud account and exact project. If any prerequisite is
+missing, it lists only the missing API, Cloud Run service identity, or normal
+`roles/run.serviceAgent` binding and asks for separate installation approval. Approval enables only
+the missing `cloudresourcemanager.googleapis.com`, `compute.googleapis.com`,
+`iam.googleapis.com`, `run.googleapis.com`, and `serviceusage.googleapis.com` services,
+materializes only the project-number-derived Google-managed Cloud Run service agent when absent,
+and additively ensures its normal unconditional role inside the Finance project. It performs fresh
+readback and creates no Shared VPC association or App Platform resource. `platform-connect-check`
+is the non-mutating alias used by later live operator targets. Readback checks the exact
+unconditional project-policy binding rather than attempting the unsupported direct IAM lookup of a
+Google-managed service agent; approved repair validates the email returned by Service Usage's
+idempotent materialization operation before ensuring the binding.
 
 Mutation failures never reflect raw provider output. Known project-ID collisions,
 project-creation authorization failures, and billing-link quota exhaustion are translated into
@@ -55,21 +72,22 @@ not create a second project.
 
 `gcp-project-bootstrap-check` is the non-mutating readiness gate consumed by the actual bootstrap.
 It validates the same local configuration, active `gcloud` account, exact parent, billing account,
-and any readable existing-project posture, then reports `Create`, `Repair`, or `No change`. For an
+required services, exact Cloud Run service-agent project-policy binding, and any readable existing
+project posture, then reports `Create`, `Repair`, or `No change`. For an
 inaccessible-or-unused ID it can prove that the surrounding inputs are ready, but it cannot prove
 global ID availability or `resourcemanager.projects.create` permission without attempting the
 confirmed create. The actual bootstrap repeats this same readiness path immediately before asking
 for approval.
 
-Both helper commands first show the locally selected project and parent, confirm that a billing
-account was configured while redacting its details, and require approval before invoking any
-`gcloud` read. That first prompt authorizes only read-only inspection of the active CLI identity and
-exact selected resources. If bootstrap would create or repair anything, it then shows the resolved
-active account, parent name/state, a constant marker that the selected billing account passed
-provider validation, and the action in a separate mutation prompt. Readiness and final JSON output
-similarly expose only a billing-validation boolean, never the billing identifier, display name, or
-provider state. Declining either prompt exits before the corresponding provider access; a complete
-no-op rerun has no mutation prompt.
+The bootstrap-readiness, bootstrap, and platform-connect repair commands first show the locally
+selected project and parent, confirm that a billing account was configured while redacting its
+details, and require approval before invoking any `gcloud` read. That first prompt authorizes only
+read-only inspection of the active CLI identity and exact selected resources. If bootstrap or
+platform-connect preparation would create or repair anything, the command then shows the resolved
+scope and action in a separate mutation prompt. Readiness and final JSON output expose only a
+billing-validation boolean, never the billing identifier, display name, or provider state.
+Declining either applicable prompt exits before the corresponding provider access; a complete
+platform-connect rerun has no mutation prompt.
 
 The four creation choices above are explicit operator inputs: project ID, project display name,
 billing-account ID, and exactly one organization/folder ID. No organization display-name variable
@@ -81,29 +99,41 @@ output. This is confirmation-only discovery: the helper never chooses from the a
 organizations, folders, or billing accounts and never substitutes the active `gcloud` project.
 Unreadable, mismatched, inactive, or closed selections fail before confirmation or mutation.
 
-Both project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
-only the six documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
+All project helper tasks load repository-local `.env/.gcp.env` when it exists. The parser accepts
+only the seven documented `FA_GCP_*` keys, treats the file as data rather than executable shell, and
 rejects malformed, unsupported, or duplicate entries. An explicitly exported value takes
 precedence over the corresponding file entry, including an explicitly empty value used to clear
-one parent choice. The local file is ignored by Git and is never updated automatically. Later
-Terraform and deployment scripts still require the validated project ID and number to be exported
-as described above.
+one parent choice. The local file is ignored by Git and is never updated automatically. Project
+bootstrap and application runtime setup both load this file; an explicit exported value retains
+precedence.
 
-## M12 App Platform foundation
+## M12 App Platform infrastructure layers
 
-M12 Slice 3 is implemented by three new roots:
+M12 Slice 3 established the credential-free foundation design. Slice 4 separates its live
+operation into four independently reviewed state layers:
 
 1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
-2. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
+2. `environments/app-platform-staging-delivery/` owns the required project APIs, immutable
+   `finance-containers` Artifact Registry repository, and keyless delivery identity;
+3. `environments/app-platform-staging-foundation/` owns the Finance application foundation with a
    GCS backend; and
-3. `qualification/app-platform-foundation-plan/` composes both layers without a backend so CI can
-   plan and review the complete foundation without credentials or cloud state.
+4. `environments/app-platform-staging-attachments/` owns the complete Finance `web`/`api` Cloud
+   Run service family.
 
-The foundation owns only Finance resources: required APIs, immutable Artifact Registry, staging
-Workload Identity Federation, least-privilege service accounts and IAM, alert-only budget, secret
-metadata without payloads, Cloud SQL PostgreSQL, migration/qualification/retention jobs, and the
-ADR-035 database endpoint/private DNS resources. It does not define either Cloud Run attachment
-service, an App Platform registration, Platform State, public DNS/OAuth, or former-project cleanup.
+`qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
+a backend so CI can plan and review their complete 56-resource posture without credentials or
+cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
+attachment family.
+
+All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
+Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
+service accounts and IAM, alert-only budget, secret metadata without payloads, Cloud SQL
+PostgreSQL, migration/qualification/retention jobs, and the ADR-035 database endpoint/private DNS
+resources. Initial-owner bootstrap uses a temporary operator capability and therefore contributes
+no durable foundation job, service account, database user, or challenge-secret resource.
+Attachments own exactly the separate private frontend/backend Cloud Run services and
+their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
+State, public DNS/OAuth, or former-project cleanup.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -121,8 +151,9 @@ Run the compatibility gate with:
 make app-platform-foundation-check
 ```
 
-The command validates the committed synthetic bundle and input, writes variables and a binary plan
-only inside a temporary directory, sets a non-credential placeholder token, runs
+The command validates the committed synthetic application-produced infrastructure input and its
+independently pinned digest, writes variables and a binary plan only inside a temporary directory,
+sets a non-credential placeholder token, runs
 `terraform plan -refresh=false`, policy-reviews the JSON plan, and emits only a secret-free summary.
 It rejects resource-type/count drift, non-Finance projects, unapproved Platform references, public
 database access, a database that permits unencrypted connections, a non-PSC database, non-private
@@ -132,14 +163,14 @@ expanded variables or a binary plan.
 Use the scoped infrastructure gates according to the authority being checked:
 
 ```bash
-make app-platform-infrastructure-check  # current M12 Slice 3 roots, plan, and contracts
+make app-platform-infrastructure-check  # current M12 roots, plans, and contracts
 make historical-infrastructure-check    # retained M11 roots and regression contracts
 make infrastructure-check               # both scopes; aggregate maintenance convenience
 ```
 
 The required Terraform `static-validation` job runs the current and historical scopes as separate
 steps, so both remain merge-blocking without conflating their authority. Only
-`app-platform-infrastructure-check` qualifies the active App Platform foundation. The historical
+`app-platform-infrastructure-check` qualifies the active App Platform Finance infrastructure. The historical
 job prevents accidental breakage of retained M11 implementation and evidence, but passing it does
 not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
 one recursive Terraform formatting prerequisite.
@@ -150,6 +181,250 @@ credential-free evidence is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
 Candidate gates.
+
+## M12 App Platform attachment operation
+
+Slice 4 adds separate attachment roots without merging their state with the foundation:
+
+1. `environments/app-platform-staging-attachments/` composes the Finance-owned
+   `finance-frontend` and `finance-backend` services and their exact edge-caller grants; and
+2. `qualification/app-platform-attachments-plan/` composes the same module without a backend for
+   credential-free, refresh-free policy review.
+
+Both Cloud Run services use internal-only ingress and carry the exact Platform assertion audience
+as a service-level `comfforts.com/identity-audience` annotation plus the literal
+`APP_PLATFORM_ASSERTION_AUDIENCE` runtime variable. Revision-template annotations and
+`internal-and-cloud-load-balancing` ingress do not satisfy App Platform target readback. Each
+service retains its provider-derived HTTPS `run.app` URI because Shared Edge resolves that target
+at request time; internal ingress and exact Invoker IAM, rather than URI removal, enforce private
+access.
+
+Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
+global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
+preference into supported operator recipes—not verification or application test processes—with an
+explicit process value taking precedence. Copy
+`.env/.finance.env.example` to `.env/.finance.env` only for optional non-secret runtime diagnostic
+and observability overrides. It cannot select a stage, source/attachment revision, image,
+provider/model mode, database/Qdrant output, Platform or migration document, path, digest, project,
+billing account, organization, or folder. Those values are derived from the exact repository,
+validated Platform input, generated foundation/build/migration records, and target environment.
+
+```bash
+cp .env/.finance.env.example .env/.finance.env
+make app-platform-candidate-preflight QUALIFICATION_KIND=candidate
+make app-platform-deployment-intent QUALIFICATION_KIND=candidate
+make app-platform-attachments-check
+```
+
+The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, an active gcloud
+project equal to `FA_GCP_PROJECT_ID`, and application-default authentication; exact GCP project
+identity, billing, parent, lifecycle, and bootstrap-service readback against `.env/.gcp.env`; a
+clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` branch for
+`candidate` or `main` for `release`; and the complete current M12 Terraform and two-attachment
+contract gate. It does not print authenticated identities, billing details, access tokens, or raw
+provider output and never changes the active gcloud configuration.
+
+`QUALIFICATION_KIND=dirty` is the staging-only testing exception: it accepts `main` or any other
+branch with a clean or modified worktree and digest-binds the exact local source snapshot. It does
+not require `HEAD` to equal its upstream for preflight or intent creation. The dirty transaction can
+exercise infrastructure and handoff machinery but cannot qualify Candidate or Release source,
+count as a Release predecessor, or be promoted. The remote source-image stage separately requires
+exact `HEAD` on the selected branch's upstream because GitHub cannot build local-only source;
+uncommitted runtime changes are not included in its images.
+
+Intent creation requires separate approval before provider inspection and before writing the exact
+derived transaction. It creates owner-private mode-0600 records in ignored
+`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`, segregates private Terraform
+assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
+The attachment gate validates both roots, runs the synthetic seven-resource plan, rejects
+partial/public/wrong network or identity posture, tests all-or-none provider normalization and
+handoff construction, and exercises the application identity/runtime policy. Neither command
+applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.
+
+Bundle import takes the immutable deployment ID, externally received Platform Integration Bundle
+path, and App Platform-produced canonical digest. It does not accept an operator-selected Finance
+integration-input path. The wrapper generates that versioned least-data projection through the
+application package in a mode-0700 temporary directory, passes it to the independent infrastructure
+package, persists the canonical mode-0600 transaction inputs, and removes the temporary projection
+on success or failure.
+
+Once the later Candidate workflow has populated build, foundation, knowledge, migration, and
+integration records, validate the exact transaction rather than restating those values:
+
+```bash
+make app-platform-attachment-input-check DEPLOYMENT_ID=<exact-deployment-id>
+```
+
+Live transaction entry points first run `platform-connect-check`, which performs exact read-only
+Finance project/API/Cloud Run service-agent readback. Their capability-specific validation remains
+credential-free after that shared prerequisite gate. Deterministic compatibility targets such as
+`app-platform-infrastructure-check`, `app-platform-foundation-check`, and
+`app-platform-attachments-check` deliberately do not call a live provider and remain suitable for
+CI.
+
+The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
+separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
+action counts, and policy result. The Slice 4 apply entry point rechecks those bindings, displays
+the exact selected values and effects, obtains explicit approval, and applies only `plan.tfplan`
+without replanning. Slice 4 owns the live credential-free Candidate deployment and its records;
+Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
+profile and then proves credential-free restoration.
+
+Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
+Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
+superseded resources are residual managed state. The first successor foundation may retire only
+the exact eight-resource set, with no creates, after a separate planning approval and a second
+saved-plan apply approval. Before apply, the operator path proves the legacy PostgreSQL role owns
+no objects or cross-database dependencies, removes its obsolete grants/settings through temporary
+cleanup-verified Data API access, and only then lets Terraform delete its Cloud SQL IAM user. Since
+Terraform apply is not atomic, a recovery plan may contain the exact surviving subset after a
+partial provider apply. The applied transition verifies that none of the legacy addresses remains
+in Terraform state; unrelated deletion still fails closed. This retirement is not performed by
+`make bootstrap-owner`, and later deployments do not repeat it.
+
+Bootstrap preserves that plan/apply separation while making the state bucket reusable across
+immutable deployment transactions. Before planning, Finance reads the exact bucket and
+`bootstrap/default.tfstate`. If both are absent, the transaction records `local_create`,
+materializes the reviewed configuration with a local backend, applies once to a protected local
+state path, checkpoints the exact plan/state lineage and serial, pushes that state through a
+separate GCS backend context, and requires exact remote readback. If valid managed state is already
+present, the transaction records `remote_reuse`, materializes a GCS-backed configuration, and plans
+directly against the existing bucket. A bucket without its exact managed state, changed state
+identity, unexpected state resource family, or changed/added/symbolic-linked configuration fails
+closed. The checkpoint resumes an interruption after local apply without applying the plan twice.
+`app-platform-layer-plan` and `app-platform-layer-apply` remain distinct expert interfaces. The
+normal `app-platform-layer-deploy` interface preserves their separate approvals while sequencing
+input, exact plan, apply without replanning, and output readback in one resumable invocation.
+
+After an explicitly authorized later deployment, `make app-platform-attachments-readback` performs
+only bounded `gcloud run services describe` and IAM-policy reads for both exact targets. It emits
+one `finance-attachment-readback.v1` document only if both services are Ready and match the exact
+Finance project, source/image, service account, Shared VPC, identity configuration, private ingress,
+and edge caller. Supply `DEPLOYMENT_ID=<exact-deployment-id>`; the command creates canonical
+`attachments/readback.v1.json` mode 0600 inside that transaction, refuses to overwrite it, and
+reflects no provider values to the terminal. A missing or invalid target yields no partial document.
+
+### Repeatable Candidate transaction
+
+After the Slice 4 implementation revision is committed and pushed, run the owner-driven workflow:
+
+```bash
+make app-platform-candidate
+```
+
+The ten-stage wizard preflights the exact non-`main` revision; receives and application-validates
+the Platform Integration Bundle against the independent digest returned by `platform-outputs`;
+creates one immutable Candidate transaction; uses the intent-bound Make task to reuse, resume, or
+explicitly dispatch and wait for the exact revision source-image workflow;
+creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
+`attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
+release without persisting key payloads; delegates to the separate approval-gated
+`app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
+before executing the exact migration job; compiles the complete
+handoff and stops at the App Platform boundary. Platform registration and read-only registration
+verification are separate operator steps. After the route is active, `make bootstrap-owner` runs
+the standalone one-time application lifecycle with temporary Data API/IAM database access and no
+deployment transaction or App Platform task. Each
+Terraform operation still presents its selected identity, project, source, layer, and effects and
+requires explicit approval before provider access and mutation.
+
+The same layer flow is available without the end-to-end wizard:
+
+```bash
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=bootstrap
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=delivery
+make app-platform-images-publish DEPLOYMENT_ID=<id>
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=foundation
+make finance-knowledge-release DEPLOYMENT_ID=<id>
+make app-platform-database-privileges DEPLOYMENT_ID=<id>
+make app-platform-migrate DEPLOYMENT_ID=<id>
+make app-platform-attachment-resolution DEPLOYMENT_ID=<id>
+make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=attachments
+```
+
+After the stepwise operator separately creates the handoff and App Platform registers the complete
+generation, run `make bootstrap-owner`. The old bundle/digest-parameterized
+local backend command is not a deployment interface: it could select SQLite on the operator laptop
+and cannot reach the PSC-only Cloud SQL database.
+
+`app-platform-images-publish`—and its singular `app-platform-image-publish` compatibility
+alias—owns Artifact Registry Docker-helper readiness. The operator does not
+run `gcloud auth configure-docker` separately: when a missing target requires a copy, the task
+reuses an exact existing regional `gcloud` helper or asks before configuring and read-verifying it.
+New single-manifest copies disable Buildx's index preference and require exact revision-tag
+digest readback. A legacy wrapper created by the earlier default is reusable without mutation only
+when it contains exactly the attested source manifest and that digest remains readable in the
+Finance registry. Multi-child or unrelated wrappers fail closed. An exact publication replay
+performs no Docker-configuration mutation.
+
+Each layer invocation validates and skips exact completed stages. The individual
+input/plan/apply/output tasks use the same logic: an exact stage reports `unchanged`, an absent stage
+is created, and a partial or mismatched stage fails closed instead of being overwritten. Delivery
+cannot start without bootstrap output, and foundation cannot start without delivery output and the
+exact immutable image publication. Attachments additionally require complete foundation output and
+the exact resolved knowledge, migration, image, identity, database, and Platform inputs for both
+targets. Plans reconcile remote state with creates, no-ops, and layer-specific allow-listed
+in-place updates; any delete, replacement, unsafe update, or resource-family drift is rejected
+before apply, except for the separately approved exact legacy owner-bootstrap retirement or its
+identity-validated residual recovery described above.
+
+On a Terraform failure, normal mode reports the failed operation, exit code, and a bounded redacted
+provider diagnostic. Development operators can add redacted command/root/timing context without
+printing environments or Terraform stdout:
+
+```bash
+make app-platform-layer-deploy \
+  DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
+```
+
+The ignored transaction retains bundle/projection inputs, saved and rendered plans, plan/apply/
+output records, Qdrant contract and least-data evidence, migration readback, attachment resolution,
+target readback, handoff family, and qualification output under
+`.operator-records/staging/candidate/<deployment-id>/`. Run
+`make finance-knowledge-release DEPLOYMENT_ID=<id>` after foundation output. It derives the
+transaction posture and computes a stable digest over the deployable collection artifacts and
+qualification policy; evaluation rerun timestamps do not change that identity. If a directly
+published release in the same Finance project has the exact digest and complete qualification and
+key-cleanup evidence, the wizard displays its source deployment, endpoint, and runtime version and
+asks whether to reuse it. Approval accesses only the enabled runtime-key version, performs exact
+read-only target/version/current-and-rollback-collection/alias validation, and writes an explicit
+source-evidence binding. It skips `qdrant-up`, `knowledge-finance`, `knowledge-tax`,
+`knowledge-validate`, transfer, activation, rollback mutation, and release-key access.
+
+No match, operator denial, drift, or incomplete cleanup follows the full publication flow. The
+operator creates each Qdrant key and pastes it directly into the corresponding GCP Secret Manager
+page. The wizard displays the static names `finance-staging-qdrant-runtime-api-key` and
+`finance-staging-qdrant-release-api-key` and requires approval before opening the consoles; it does
+not ask the operator to provide either name. No key payload is entered in the terminal or persisted
+in a document. Qualification accesses selected versions through process substitution only. The
+runtime key remains one positive enabled Secret Manager version, while every temporary release key
+is revoked in Qdrant and its Secret Manager version destroyed immediately after successful
+knowledge publication, before database migration and attachment resolution. Final application
+qualification verifies rather than performs that cleanup.
+`app-platform-candidate` delegates to this same Make interface.
+
+`make app-platform-database-privileges DEPLOYMENT_ID=<id>` is the explicit prerequisite to
+`app-platform-migrate`. It ports the M11 security sequence without importing former state: exact
+application-owned SQL is displayed, separately approved, installed with a temporary operator IAM
+database user and temporarily enabled Cloud SQL Data API. The operator behaviorally verifies the
+exact IAM identity and `cloudsqlsuperuser` membership through a read-only Data API query rather
+than relying on the Cloud SQL user-list role projection. It then runs the reviewed assertion
+script and guarantees deletion/disablement plus provider readback. Immutable private
+operation/result records make the task resumable and idempotent. Migration refuses missing or
+mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
+records, and reuses a successful exact provider readback without launching a second job.
+Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
+error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
+migration operator flows; raw provider output, SQL, identities, environment values, and secrets
+remain omitted.
+
+Current App Platform `main` publishes registration and detachment entry points but does not publish
+its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
+Make/CLI surface. That limitation does not block credential-free or live-provider Candidate
+qualification. It is a Slice 6 entry blocker: Accepted Source staging qualification cannot begin
+until App Platform emits exact source- and generation-bound rollback/restoration evidence through a
+supported interface and Finance validates that evidence. Finance never accepts an arbitrary
+evidence path, treats product evidence as rollback proof, or invokes a Platform-internal module.
 
 ## Historical M11 Terraform
 

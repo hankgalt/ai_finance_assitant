@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.27 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-01
+Version 1.33 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-04
 
 ## 1. Architecture principles
 
@@ -579,6 +579,20 @@ does not assume unrestricted PostgreSQL superuser semantics. Cloud SQL Data API 
 only while the reviewed grant script runs and is disabled on success or interruption; it is not a
 durable path around the private workload boundary.
 
+M12 retains this database privilege boundary as an explicit transaction rather than hiding it in
+Terraform or the migration job. After foundation output and knowledge qualification,
+`app-platform-database-privileges` derives the exact database and three service-account roles,
+binds the application-rendered SQL by digest, obtains separate scope and SQL approvals, temporarily
+reuses or enables the Data API, reuses or creates the intent-bound operator's exact
+`cloudsqlsuperuser` IAM database identity, applies and read-verifies the grants, and removes both
+temporary capabilities in a mandatory cleanup path. A partial operation reuses any surviving
+capability on its next run instead of requiring a clean initial posture; an exact operator identity
+that lacks the required role set is replaced within the approved operation. Fresh cleanup readback is
+part of success evidence. `app-platform-migrate` consumes
+that evidence by digest, rejects a concurrent exact execution, and records either one successful
+schema-v6 readback or a separate bounded failed-attempt record; failure never becomes migration
+success evidence.
+
 The qualification command writes only namespaced synthetic state for two Principals, proves
 cross-Principal denial and restart durability, leaves an expired retention probe, and can verify
 that marker independently on a recovered target. The source retention job and final verification
@@ -650,6 +664,16 @@ The Shared Edge selects the longest matching mount. App Platform validates both 
 activates or restores them as one immutable generation. If either target is absent, stale,
 incorrectly owned, publicly invokable, on the wrong network/audience/stage, or otherwise invalid,
 neither activates. The frontend must therefore be a verifying runtime, not static Nginx alone.
+Each target carries the platform-readable `application_id=finance-assistant` and
+`state_owner=application` labels, permits internal ingress only with the Invoker IAM check enabled,
+retains its provider-derived HTTPS `run.app` URI for Shared Edge resolution,
+exposes the exact assertion audience through both the service-level
+`comfforts.com/identity-audience` annotation and `APP_PLATFORM_ASSERTION_AUDIENCE` environment
+variable, and grants the exact edge caller both `roles/run.viewer` and `roles/run.invoker`.
+The retained target URI does not permit ordinary direct access; internal ingress and exact Invoker
+IAM remain the access boundary. Finance readback rejects a disabled, absent, or malformed URI.
+Revision-template annotations do not satisfy platform target readback. Finance's
+`AIFA_APP_PLATFORM_*` runtime values remain present independently for application verification.
 
 ### 15.2 Identity and authorization flow
 
@@ -666,16 +690,34 @@ Membership is coarse admission only; Finance remains authoritative for Principal
 owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
 Email is optional display metadata, never identity or authority. Finance first emits the complete
 Application Handoff Request from bundle-bound target readback and App Platform activates the
-candidate route. Finance then runs one explicit `bootstrap-owner` operator command with the exact
-integration bundle and digest. The command writes a short-lived one-use challenge, opens an App
-Platform logout journey returning to the Finance bootstrap route, and waits while the intended
-owner completes login. Finance independently verifies the resulting assertion, requires an empty
-Principal table and unused durable marker, atomically creates the owner, consumes the challenge and
-marker, and reads back the owner Principal plus method, time, integration-bundle digest, and
-identity-contract version. It stores no assertion, email, session material, or durable copy of
-current Platform Membership. Ordinary runtime requests never bootstrap a Principal; later subjects
-are denied until a Finance Principal is explicitly provisioned. Platform logout ends the Platform
-Session; Finance Session archive and deletion remain separate application operations.
+candidate route. Finance then runs the standalone one-time application operation
+`make bootstrap-owner`. It validates the configured Finance project, active gcloud identity, live
+backend posture, schema v6, existing singleton bootstrap row, and empty Principal store. After
+explicit approvals it temporarily enables the Cloud SQL Data API and creates that operator as an
+IAM database user with only the roles needed to inspect and atomically arm the application-owned
+bootstrap tables. It generates a short-lived challenge in memory, stores only its digest and
+expiry in PostgreSQL, and opens the App Platform logout/login journey. It creates no Cloud Run job,
+Secret Manager payload, durable bootstrap service account, deployment amendment, or Platform
+operation.
+The intended owner completes login through the Finance bootstrap route. Finance independently
+verifies the resulting assertion, requires bootstrap protocol version 2, an empty Principal table,
+and an unused durable marker. The authenticated GET atomically creates the owner and consumes the
+challenge and marker; it requires no second browser confirmation or application-cookie round trip.
+The operator polls every three seconds, reports bounded progress, and reads back the owner Principal
+plus method, time, and identity-contract version. The operator writes a
+mode-0600 standalone approval/result pair, then removes the temporary database user and disables
+the Data API on every exit path. It stores no challenge, assertion, issuer, subject, email, session
+material, database configuration, or durable copy of current Platform Membership. The durable
+singleton is the idempotency authority: a valid already-consumed owner returns `unchanged` without
+another browser ceremony, while invalid state or another live challenge fails closed. Ordinary
+runtime requests never bootstrap a Principal; later subjects are denied until a Finance Principal
+is explicitly provisioned. Platform logout ends the Platform Session; Finance Session archive and
+deletion remain separate application operations.
+An interrupted attempt reuses an existing Data API posture or the exact active operator IAM
+database user, creates only a missing prerequisite, re-verifies the complete capability, and
+guarantees the same final cleanup. Verified cleanup always appends a digest-bound record to the
+current attempt and also records recovery against a matching incomplete prior attempt when one
+exists; that prior record is provenance rather than permission to reuse temporary capability.
 
 ### 15.3 Handoff and lifecycle
 
@@ -689,6 +731,238 @@ into one Version 2 Registration Generation. Candidate route activation then enab
 browser-authenticated owner-bootstrap ceremony, whose exact Finance readback gates Candidate
 Qualification rather than request construction.
 
+The application/infrastructure seam is document-based. Application-owned bundle validation,
+infrastructure-input projection, exact target-readback consumption, and handoff construction live
+under `backend/src/ai_finance_assistant/platform_integration/`. GCP project operation, Terraform
+qualification, project/target readback, and detachment execution live in the independently
+installable `infrastructure/python/` package. The application package emits a closed, digest-bound,
+non-secret Finance infrastructure-input document; infrastructure emits a closed
+attachment-readback document only after the complete target set validates.
+Neither package imports the other, and infrastructure never reimplements Platform bundle or
+handoff validation.
+
+The repeatable Candidate operation is one private immutable Finance transaction, not a set of
+ambient deployment variables. The application validates the Platform bundle and compiles the
+complete handoff. The infrastructure package persists only that narrow projection, derives all
+four Terraform layers, verifies and mirrors exact image digests, binds fresh-knowledge and
+schema-migration evidence, reads both targets, and returns one complete attachment readback. The
+operator wizard sequences those interfaces and retains owner-private inputs, plans, records,
+readbacks, handoff documents, and qualification evidence under the target environment and
+qualification kind. It never persists Qdrant or provider credential payloads.
+Deployment-intent presentation output is not a machine contract: the end-to-end wizard supplies a
+private caller-owned result path, and the deployment CLI writes the bounded intent result there at
+mode 0600 after durable creation. The wizard parses only that document, so interactive prompts and
+Make output cannot alter transaction selection. Standalone intent creation continues to print the
+same bounded result for the human operator without requiring a result path.
+
+Knowledge release has one resumable staged/end-to-end operator interface:
+`make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate, Release, or dirty-test
+posture, deployment stage, source revision, project, runtime profile, and completed foundation from
+the immutable transaction. Application revision is release provenance, not knowledge identity. A
+stable knowledge-artifact digest covers the ordered collection contract, current and rollback
+manifests, qrels, baseline evaluation result, and qualification policy while excluding the
+evaluation rerun timestamp. Before building, the wizard searches only the same Finance project for
+a directly published release with that digest and complete rollback, runtime-write-denial,
+release-key-revocation, and Secret Manager destruction evidence. It never chains reuse records.
+
+When the operator approves reuse, Finance requires the exact recorded runtime Secret Manager
+version to remain enabled and the prior release-key version to remain destroyed. Runtime-key-only
+readback then verifies the target Qdrant version, both current and rollback collection manifests,
+point counts and compatibility, and every active alias. The current transaction records the live
+readback and the source contract/evidence digests; it does not rebuild collections, access a
+release-key payload, or claim that the prior transfer and rollback operations ran again. A missing,
+declined, stale, drifted, partially cleaned, or differently digested release falls back to the full
+publication flow.
+
+For full publication, the operator creates the read-only runtime key and short-lived manage/write
+release key in Qdrant, then pastes each payload directly into its separate GCP Secret Manager
+resource; the wizard displays and requires approval for the static names
+`finance-staging-qdrant-runtime-api-key` and `finance-staging-qdrant-release-api-key` rather than
+asking the operator to provide names. Finance never asks for either payload in the terminal. The
+transaction binds only exact positive numeric versions and non-secret identifiers, runs the local
+Finance/Tax build and validation interfaces, transfers and evaluates collections, proves alias
+rollback/restoration and runtime write denial, and immediately requires Qdrant release-key
+revocation plus Secret Manager version destruction. Final application qualification verifies that
+cleanup evidence; it does not defer or perform the cleanup. Database migration remains a separate,
+subsequently approved operator action. The Candidate wizard delegates to this same interface.
+
+Handoff construction has one operator interface for staged and end-to-end operation:
+`make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact
+intent, bundle, recorded bundle digest, and complete attachment readback; compiles the expected
+request in an owner-private temporary directory; and displays the Finance revision, attachment
+revision, Platform posture, generation, and input/output digests. First creation requires explicit
+`y/N` approval and uses no-overwrite publication. An exact rerun verifies content and returns
+`unchanged` without rewriting or prompting, while any conflicting durable request fails closed.
+The Candidate wizard calls that same interface after target readback. This local operation neither
+registers the application nor mutates provider or Platform state.
+
+Finance qualification kind and App Platform source posture are independent facts. A Candidate
+Deployment Intent may consume a staging bundle whose `platform_source_authority` is `candidate`
+and whose `qualification_status` is `unqualified`, because the joint deployment is the work being
+qualified. It may also consume stronger Platform posture, but records the exact values without
+promotion. A Release Deployment Intent requires `accepted` plus `qualified`. Bundle import derives
+this rule from the immutable Deployment Intent, retains both Platform values in the Finance
+infrastructure projection and Platform-integration record, and rechecks Release admission at the
+infrastructure persistence seam. The Finance handoff-preparation wizard accepts the qualification
+kind when it performs source/project preflight and creates the immutable Deployment Intent. Bundle
+import then derives its admissible Platform posture from that intent; an operator parameter cannot
+create or promote Release authority.
+
+Registration is not rollback evidence. Candidate qualification requires exact complete-generation
+activation and failure isolation, but neither the credential-free nor live-provider Candidate gate
+mutates the active generation to prove rollback. Before Slice 6 may begin Accepted Source staging
+qualification, Finance requires the canonical App Platform operator interface to roll back the
+active complete generation, read it back, and restore it with exact Platform source and generation
+digests. Finance stops Slice 6 if that interface is unavailable; it does not import or call App
+Platform internal modules to bypass the public ownership boundary, and it does not accept an
+arbitrary operator-supplied file as rollback evidence. Finance retains the exact prerequisite
+Platform Integration Bundle and its independently returned digest as transaction input. Platform
+handoff, registration, and active-generation results remain authoritative in the App Platform
+repository; Finance reads them in place through the separate registration-verification surface
+when that gate is required. The bundle digest must match the received bytes before Finance projects
+or imports the document.
+
+Project setup and application deployment both load only the operator-selected project identity,
+billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
+overrides). `.env/.finance.env` is a separate,
+strict non-secret runtime-override profile limited to diagnostics and observability; it cannot
+select a project, target environment, qualification kind, stage, source or attachment revision,
+image, provider/model mode, secret, data service, document path, or digest. Every M12 deployment
+starts from a policy-derived `credential_free` provider/model profile. The owner-only `live`
+profile is a later immutable activation transaction bound to an already qualified deployment; it
+never edits the base intent or enters either environment file. Neither file is executed as shell
+code or committed, and local developer credentials in `backend/.env` never enter cloud deployment
+tooling.
+
+Before App Platform connects the Finance project, the Finance-owned project lifecycle requires
+Resource Manager, Compute, IAM, Cloud Run, and Service Usage APIs; the exact project-number-derived
+Google-managed Cloud Run service identity; and that identity's normal additive
+`roles/run.serviceAgent` binding in the Finance project. `enable-platform-connect` performs one
+read-only inspection approval, displays only missing prerequisite labels, and obtains a separate
+repair approval before enabling missing APIs, materializing the missing identity, or ensuring the
+role. Because Google-managed service agents do not reside in the customer project and cannot be
+[accessed directly](https://cloud.google.com/iam/docs/service-account-types#service_agents)
+through the IAM service-account API, readback uses the exact unconditional project-policy binding
+that Google documents for
+[Cloud Run Shared VPC readiness](https://cloud.google.com/run/docs/configuring/shared-vpc-direct-vpc).
+Approved repair uses Service Usage's idempotent
+[identity materialization command](https://cloud.google.com/sdk/gcloud/reference/beta/services/identity/create)
+and validates its returned email before ensuring that binding. App Platform does not repair this
+posture: it owns the later Shared VPC association and host-network/subnet grants. Every live
+Finance transaction entry point consumes the same strict project-prerequisite validator;
+credential-free compatibility and plan-policy targets remain provider-independent.
+
+One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
+`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Before any provider read, the
+operator approves inspection of the active `gcloud` identity and exact project; after Git/project
+readback derives the exact source snapshot, publication posture, monotonic attachment revision,
+and workload label, the
+operator separately approves the displayed intent. A changed input creates a new transaction; no
+record is promoted or edited. Production intent remains M13 authority and cannot be created by the
+M12 entry point.
+
+`qualification_kind=dirty` is a staging-only testing posture, not qualification authority. It
+accepts `main` or any other branch with either a clean or modified worktree and binds an exact
+digest of that local source snapshot while excluding generated knowledge evidence. It records
+whether `HEAD` currently equals its upstream but does not make publication a dirty-intent or
+preflight eligibility rule. Every later local operator step rechecks the immutable branch,
+revision, clean posture, and snapshot digest. Dirty transactions may exercise the same
+plan/apply/readback/handoff machinery, but cannot satisfy Candidate or Release gates, cannot count
+as the Candidate predecessor of a Release intent, and cannot be promoted. The GitHub image builder
+can run only when exact `HEAD` is available on the selected branch's upstream; uncommitted
+backend/frontend runtime changes are outside those images and require a normal pushed Candidate to
+be qualification evidence.
+
+Subsequent private transaction directories segregate bounded records from Terraform assets and
+from imported/generated inputs. Platform bundles, Finance integration inputs, migration and target
+readbacks, handoff/compiled registration documents, saved `plan.tfplan`, rendered `plan.json`, and
+apply/readback records stay outside Git. A validated-plan record binds both private-plan digests,
+the exact intent and input-record digests, tool versions, action counts, and policy result. Apply
+must later consume that exact saved plan without replanning and append a separate result. Provider
+readback—not the local record alone—establishes current cloud state; committed EVAL-21 evidence
+retains only the least-data revision/digest/generation/result links required for qualification.
+Destructive replacements remain refused except for one recovery case: the exact
+`owner_bootstrap` Cloud Run job may be replaced only when Terraform marks that stable
+project/location/name identity as tainted, provider readback reports zero executions, and the
+replacement preserves the identity. The validated-plan record counts that replacement as one
+delete and one create, and the operator must still approve the exact saved plan before apply.
+The operator supplies the externally produced Platform bundle path and independent digest, but
+never supplies a Finance integration-input path. Bundle import application-validates the source,
+derives Candidate, Release, or nonqualifying dirty-test admission from the selected immutable
+Deployment Intent,
+generates the deterministic least-data projection in an owner-private temporary directory, imports
+the canonical projection into the fixed transaction path, and removes the temporary artifact on
+success or failure.
+
+The live Finance transaction is layered `bootstrap` → `delivery` → `foundation` → `attachments`.
+`bootstrap` first reads the exact bucket and `bootstrap/default.tfstate`. A first deployment records
+the absent posture, creates the protected state bucket through transaction-local state, checkpoints
+the applied plan/state identity, pushes it into that bucket's own prefix, and requires exact
+readback. A successor transaction with valid managed state records remote reuse and plans directly
+against it; a bucket without the exact managed state fails closed. `delivery` enables the reviewed
+APIs and creates the immutable Artifact Registry plus keyless delivery identity before any image publication. The intent-bound source-image
+operation derives the exact clean pushed branch and revision from Git, requires them to match the
+Deployment Intent, and reuses, resumes, or explicitly dispatches the existing GitHub workflow. The
+workflow applies the same High/Critical scan and provenance attestation as automatic `main`
+publication while publishing revision-tagged source images to GHCR. Pull requests targeting either
+protected `main` or `feat/app-platform-migration` must emit the read-only `build-scan` job, and the
+shared active branch ruleset requires that exact check before merge. Finance separately verifies
+the backend/frontend attestations against both the intent revision and source branch, promotes
+those manifests and the pinned Cloud SQL proxy into the Finance registry without digest change,
+and freezes the three readbacks in the transaction. A publication replay rereads source provenance
+and every target tag, returns `unchanged` without copy or record rewrite only for exact agreement,
+and refuses rather than repairs a missing or conflicting recorded target. Only then may
+`foundation` create Finance state, identities, secrets, jobs, and private connectivity. Every layer
+uses its own remote-state prefix, private derived variable file,
+reviewed saved plan, exact-plan apply, and non-sensitive output binding. Plan policy permits only
+creates, no-ops, and layer-specific allow-listed in-place updates; it rejects deletes,
+replacements, unsafe updates, and resource-family drift. No Terraform `-target`, ambient image
+variable, mutable tag, or replan-at-apply is an accepted shortcut.
+
+All four layers expose one resumable operator interface:
+`make app-platform-layer-deploy DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>`. It recomputes the exact
+record-derived input, validates every existing input/plan/apply/output artifact and digest, skips
+only stages that still match, and refuses partial or contradictory evidence. Planning and apply
+remain separate internal operations with separate approval; apply consumes the displayed saved-plan
+digest without replanning, and output readback follows only a successful apply. Delivery requires
+validated bootstrap output. Foundation additionally requires the source-bound immutable image
+publication and validated delivery output before creating input. Attachments require completed
+foundation, migration and knowledge resolution, and the complete two-target input contract.
+`deploy-prepare-finance`, which is also the Candidate wizard's sole Finance-preparation delegate,
+calls this same interface once for each layer. The individual input, plan, apply, and output
+tasks—and the specialized attachment input tasks—use the same idempotent stage
+implementation: create only when absent, return unchanged after exact validation, and fail closed
+on partial or mismatched evidence. Normal failures retain a bounded redacted provider diagnostic;
+development debug mode additionally reports redacted command/root/timing context without process
+environments, Terraform stdout, credentials, or unbounded provider output.
+
+Finance infrastructure execution has one global debug control: `FA_DEBUG`. Its persistent
+non-secret selection may reside in ignored `.env/.gcp.env`; the top-level Makefile reads and
+injects only that key into supported infrastructure operator recipes without shell evaluation,
+while an explicitly exported value takes precedence. Verification and application test processes
+do not inherit the file selection: backend tests continue to select tracked `backend/.test.env`,
+and infrastructure tests use explicit fixtures. A command-local `--debug` flag may enable the same
+behavior for a direct invocation, but operator modules must not define separate debug environment
+variables. The shared diagnostics interface emits static phase
+messages and, only in debug mode, bounded exit codes, output sizes, response shapes, retry states,
+allow-listed provider error codes, and exception types. It never emits raw provider streams,
+document keys or values, commands containing SQL, identities, environment values, credentials, or
+secret payloads. Terraform/layer deployment, database-privilege initialization, and database
+migration are the initial consumers; other execution flows adopt the same interface whenever they
+are next modified.
+
+Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
+canonical readback placement, build/foundation/knowledge/migration producers, and separately
+confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and
+qualifies that revision in the credential-free profile at the live App Platform staging route.
+Slice 5 keeps the same source revision, creates a separate owner-only live-provider activation,
+qualifies it, and proves credential-free restoration. Slice 6 repeats both profiles sequentially
+for the distinct accepted `main` revision.
+
+The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
+remain historical regression inputs and are never imported, migrated, reconciled, queried as an
+execution dependency, or cleaned by the active package. Former-project work remains gated by M14.
+
 Target destruction fails before Terraform initialization or mutation unless Finance receives
 current detachment evidence bound to the environment, application, generation, integration-bundle
 digest, and both resource references. Missing, active, stale, partial, or mismatched evidence is a
@@ -697,15 +971,25 @@ hard refusal. Finance never reads Platform State as a substitute.
 ### 15.4 Qualification and environment progression
 
 Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
-adapters, policies, identity verification, and lifecycle guards without registering Finance. A
-Finance Candidate deployment then creates both unregistered targets from one exact committed,
-clean, pushed integration-branch revision. Candidate Source Qualification temporarily registers
-that revision through App Platform staging and exercises real shared-edge identity, routing,
-network, IAM, product, failure, rollback, and restoration behavior. Candidate success is a
-prerequisite for merge but is not release qualification. Any non-`main` revision can produce only
-Candidate evidence for its exact latest SHA. After the cumulative Candidate-qualified revision
-merges, staging Release Qualification binds the distinct exact accepted `main` revision, reconciles
-it to staging, and repeats the entire gate. Candidate evidence does not qualify the Accepted Source.
+adapters, policies, identity verification, and lifecycle guards without registering Finance. Slice
+4 then qualifies fresh Finance/Tax knowledge, creates both targets from one exact committed, clean,
+pushed non-`main` revision, and registers the complete set through App Platform staging. Its exit
+requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
+product, failure-isolation, detachment-refusal, cleanup, and truthful-evidence results while
+provider/model mode remains `credential_free`; it does not exercise whole-generation rollback.
+Slice 5 activates the mutually exclusive owner-only live-provider profile on that same exact
+Candidate SHA, repeats its provider-specific product/readiness gate, and proves restoration to
+credential-free. Both Candidate layers are prerequisites for merge but are not release
+qualification. A post-qualification Qualification-neutral Documentation Change may record the
+observed result without rebuilding or redeploying the Candidate, but the descendant revision is not
+qualified and the Slice 5 activation remains bound to the exact Slice 4 Candidate SHA. The Slice 5
+entry flow must derive that SHA from the immutable Slice 4 result and reject any intervening change
+outside the qualification-neutral documentation boundary. After the Candidate source merges,
+Slice 6 first requires and exercises whole-generation
+rollback and restoration, binds the distinct exact accepted `main` revision, reconciles it to
+staging, and repeats credential-free and live-provider qualification sequentially. Candidate
+evidence does not qualify the Accepted Source, and neither profile's evidence substitutes for the
+other.
 
 M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
 production activation. Non-`main` M13 revisions can produce only production Candidate evidence;

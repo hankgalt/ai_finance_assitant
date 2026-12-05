@@ -70,6 +70,15 @@ supersede the historical M3 result. The merged-main M11 activation for revision
 attribution without retaining their payloads, qualifying only the approved owner-only posture.
 Credential-free remains the default and rollback target.
 
+M12 does not inherit that live result. App Platform staging adoption first qualifies one exact
+owner-only Candidate and one exact accepted `main` Release in `credential_free` mode. Each revision
+then receives a separate owner-only `live` activation and qualification against the new Finance
+project, App Platform route, current provider accounts, numeric Secret Manager versions, and current
+rights/budgets. The two modes are mutually exclusive at runtime and are never represented as
+simultaneously available. Every live gate proves restoration to credential-free. Additional
+Finance Principals, ordinary-user credential-free access, principal-aware provider selection,
+per-Principal caches/budgets, and non-owner live-provider rights remain separately gated work.
+
 ## Opt-in live account qualification
 
 Tests marked `live_provider` are excluded by the default Pytest configuration and by all ordinary repository gates. After both credentials and explicit terms-approval flags are configured in the ignored `backend/.env`, run:

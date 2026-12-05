@@ -55,7 +55,8 @@ class OwnerBootstrapReadback(BaseModel):
     owner_principal_id: Identifier
     consumed_at: AwareDatetime
     bootstrap_method: Literal["app_platform_authenticated_login"]
-    platform_integration_bundle_digest: str = Field(
+    platform_integration_bundle_digest: str | None = Field(
+        default=None,
         min_length=71,
         max_length=71,
         pattern=r"^sha256:[0-9a-f]{64}$",

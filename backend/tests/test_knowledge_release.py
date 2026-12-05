@@ -34,9 +34,11 @@ from ai_finance_assistant.knowledge.release import (
     KnowledgeRelease,
     KnowledgeReleaseContract,
     ProviderBoundaryContract,
+    QualifiedKnowledgeReleaseVerifier,
     ReleaseKeyRevocationProbe,
     SnapshotDescription,
     _deployed_provider_boundary,
+    _runtime_profile_boundary,
 )
 from ai_finance_assistant.knowledge.representations import DeterministicTestEncoder
 from ai_finance_assistant.knowledge.store import ActivationResult
@@ -368,6 +370,37 @@ def test_release_reuses_exact_remote_collections_without_snapshot_writes(tmp_pat
     assert source_snapshots.deleted == []
 
 
+def test_qualified_release_reuse_requires_exact_live_collections_and_aliases(
+    tmp_path: Path,
+) -> None:
+    """Read back reusable knowledge without rebuilding or mutating Qdrant."""
+
+    contract, manifests = _contract(tmp_path)
+    runtime = FakeReleaseStore()
+    runtime.manifests.update(manifests)
+    for spec in contract.collections:
+        runtime.aliases[spec.alias] = spec.current_collection
+    verifier = QualifiedKnowledgeReleaseVerifier(
+        contract=contract,
+        repo_root=tmp_path,
+        runtime_store=runtime,
+        target_snapshots=FakeSourceSnapshots(),
+    )
+
+    result = verifier.verify()
+
+    assert result["passed"] is True
+    assert result["target_qdrant_version"] == "1.20.0"
+    assert len(result["collections"]) == 4
+    assert len(result["aliases"]) == 2
+    assert all(item["passed"] for item in result["collections"])
+    assert all(item["passed"] for item in result["aliases"])
+
+    runtime.aliases[contract.collections[0].alias] = contract.collections[0].rollback_collection
+    with pytest.raises(ValueError, match="active alias differs"):
+        verifier.verify()
+
+
 def test_release_accepts_only_the_approved_milestone_artifact_path_relocation(
     tmp_path: Path,
 ) -> None:
@@ -514,6 +547,39 @@ def test_deployed_provider_boundary_accepts_only_credential_free_configuration(
 
     assert _deployed_provider_boundary(path) == {
         "service": "aifa-staging-backend",
+        "provider_mode": "credential_free",
+        "model_mode": "credential_free",
+        "forbidden_provider_environment_names_present": False,
+        "passed": True,
+    }
+
+
+def test_runtime_profile_boundary_allows_knowledge_before_attachment_deployment(
+    tmp_path: Path,
+) -> None:
+    """Use the immutable credential-free intent before a backend service exists."""
+
+    path = tmp_path / "runtime-profile.json"
+    path.write_text(
+        json.dumps(
+            {
+                "contract_version": 1,
+                "document_kind": "finance-runtime-profile",
+                "application_id": "finance-assistant",
+                "target_environment": "staging",
+                "qualification_kind": "candidate",
+                "deployment_stage": "qualification",
+                "provider_mode": "credential_free",
+                "model_mode": "credential_free",
+                "backend_overrides": {"AIFA_LOG_LEVEL": "INFO"},
+                "secret_payloads_recorded": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _runtime_profile_boundary(path) == {
+        "source": "immutable_runtime_profile",
         "provider_mode": "credential_free",
         "model_mode": "credential_free",
         "forbidden_provider_environment_names_present": False,

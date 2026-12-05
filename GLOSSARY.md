@@ -21,6 +21,17 @@ roll back as one complete set.
 validated attachment set requested for platform registration. It is derived from target readback
 and is not a patch or Platform State.
 
+**Finance Infrastructure Integration Input:** The closed, digest-bound, non-secret Finance
+projection of one validated Platform Integration Bundle used by independently packaged
+infrastructure tooling. It contains only the Platform source posture, application project, network,
+caller, assertion-trust, and target-adapter facts required for Finance infrastructure; it is not
+the Platform bundle, Platform State, registration authority, or a cloud-mutation approval.
+
+**Finance Attachment Readback:** The Finance-normalized, non-secret proof emitted only after both
+`api` and `web` Cloud Run targets pass exact ownership, revision, image, identity, network, ingress,
+caller, and readiness validation. It is an input to handoff construction, not Platform State or a
+registration decision.
+
 **Application State:** Finance-owned infrastructure state, runtime configuration, secrets, and
 product data used to operate Finance Assistant. It excludes App Platform's shared resources and
 registration records.
@@ -35,12 +46,48 @@ registration records.
 
 **Candidate Source:** An exact frozen Finance revision on a branch other than `main`, including a
 work branch or the integration branch, used for Candidate Qualification before acceptance. A source
-change invalidates affected Candidate evidence, and Candidate evidence is never release evidence.
-The branch targeted by a pull request does not change this classification.
+change invalidates affected Candidate evidence unless it is a Qualification-neutral Documentation
+Change. That exception does not qualify the descendant revision or turn Candidate evidence into
+release evidence. The branch targeted by a pull request does not change this classification.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
 Candidate.
+
+**Deployment Intent:** An immutable, operator-approved Finance record binding one exact source
+snapshot and publication posture, Finance project, target environment, operation kind, derived
+workload label, runtime profile, and monotonic attachment revision. Candidate and Release intents
+require clean published source; a **Dirty Test Deployment** may bind clean or modified local source.
+Later plan, apply, readback, handoff, and qualification records refer to its digest; they never
+update it.
+
+**Dirty Test Deployment:** A staging-only operator transaction bound to an exact local-source
+snapshot from any branch, whether clean or modified. It may exercise deployment machinery but is
+neither Candidate nor Release Qualification and grants no acceptance authority.
+_Avoid_: Dirty qualification, local Candidate
+
+**Operator Record:** One immutable private document in a Finance deployment transaction. Operator
+records establish approved intent and execution history, while Terraform/provider readback remains
+authoritative for current cloud state and committed least-data evidence remains authoritative for a
+qualification claim. Operator records, saved plans, expanded plan JSON, and private handoff
+artifacts stay outside Git.
+
+**Qualification-neutral Documentation Change:** A post-qualification committed change limited to
+truthfully recording observed delivery status or evidence, maintaining documentation links and
+indexes, correcting non-executable prose, or synchronizing a deterministic assertion that checks
+only those documentation facts. It changes no requirement, accepted decision, evaluation semantic,
+security control, public contract, product/evaluation test, fixture, dependency, build or workflow
+input, infrastructure, runtime configuration, operator behavior, or machine evidence. It does not
+invalidate the recorded qualification, inherit that qualification, or replace the exact qualified
+source revision.
+
+**Platform Source Authority:** App Platform's independent classification of the exact platform
+revision named by a Platform Integration Bundle as `candidate` or `accepted`. It does not classify
+the Finance source revision and does not itself grant Finance Release authority.
+
+**Platform Qualification Status:** App Platform's independent `qualified` or `unqualified`
+evidence posture for a Platform Integration Bundle. Finance Candidate Qualification may consume an
+unqualified posture, while Finance Release Qualification requires a qualified posture.
 
 **Coursework release:** The product release submitted for the capstone, including all mandatory rubric evidence.
 

@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "status": "adopted_finance_contract_implementation_in_progress",
+  "status": "slice_4_credential_free_compatibility_qualified",
   "application_id": "finance-assistant",
   "environment": "staging",
   "route_intent": "/finance_assistant",
@@ -48,7 +48,8 @@
     "complete_desired_set": true,
     "partial_patch_allowed": false,
     "canonical_additional_order": "attachment_id",
-    "emit_only_after_all_target_readbacks_pass": true
+    "emit_only_after_all_target_readbacks_pass": true,
+    "target_claim_source": "finance-attachment-readback.v1"
   },
   "destruction_boundary": {
     "detachment_required": true,

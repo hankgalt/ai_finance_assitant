@@ -2,8 +2,27 @@ QDRANT_URL ?= http://127.0.0.1:6333
 DEPLOYMENT_ENVIRONMENT ?= staging
 INTEGRATION_BUNDLE ?=
 INTEGRATION_BUNDLE_DIGEST ?=
+QUALIFICATION_KIND ?= candidate
+TARGET_ENVIRONMENT ?= staging
+DEPLOYMENT_ID ?=
+APPS_PLATFORM_REPOSITORY ?=
 
-.PHONY: backend-sync backend-dev backend-check frontend-install frontend-dev frontend-check \
+# Persist the one non-secret operator debug preference in the ignored project environment file.
+# An explicitly exported FA_DEBUG value takes precedence. The value is never evaluated as shell.
+FA_DEBUG_FILE_VALUE := $(strip $(shell awk -F= '/^[[:space:]]*FA_DEBUG[[:space:]]*=/{value=$$0; sub(/^[^=]*=/, "", value); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value); print value}' .env/.gcp.env 2>/dev/null))
+FA_DEBUG ?= $(FA_DEBUG_FILE_VALUE)
+FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
+	gcp-project-check platform-connect-check enable-platform-connect \
+	app-platform-layer-plan app-platform-layer-apply \
+	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
+	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
+	app-platform-attachments-readback deploy-prepare-finance \
+	app-platform-registration-verify app-platform-candidate-qualify bootstrap-owner \
+	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
+$(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
+
+.PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
+	infrastructure-python-check frontend-install frontend-dev frontend-check \
 	qdrant-up qdrant-status qdrant-stop qdrant-check knowledge-finance knowledge-tax \
 	knowledge-validate knowledge-check calculations-check providers-check assistant-check \
 	model-check api-check product-ui-check inspector-check qualification-check release-check \
@@ -17,8 +36,17 @@ INTEGRATION_BUNDLE_DIGEST ?=
 	managed-state-postgres-check delivery-check infrastructure-format-check \
 	historical-infrastructure-check app-platform-infrastructure-check infrastructure-check \
 	container-build \
-	gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
 	app-platform-contracts-check app-platform-foundation-check \
+	app-platform-source-check \
+	source-images-create app-platform-images-publish \
+	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
+	app-platform-layer-output \
+	app-platform-attachments-check app-platform-attachment-input-check \
+	app-platform-attachment-input-create \
+	app-platform-handoff-create \
+	app-platform-registration-verify app-platform-candidate-qualify \
+	deploy-prepare-finance \
+	app-platform-candidate-preflight app-platform-candidate \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
 	rotate-qdrant-runtime-key-staging private-edge-up private-edge-down qualify-private-demo \
 	live-providers-staging-up live-providers-staging-down
@@ -40,6 +68,17 @@ backend-check:
 	cd backend && uv run ruff check .
 	cd backend && uv run mypy
 	cd backend && uv run pytest --cov=ai_finance_assistant --cov-report=term-missing
+
+## Install or synchronize pinned Finance infrastructure Python dependencies with uv.
+infrastructure-python-sync:
+	cd infrastructure/python && uv sync
+
+## Run independent infrastructure Python formatting, lint, typing, and deterministic tests.
+infrastructure-python-check:
+	cd infrastructure/python && uv run ruff format --check .
+	cd infrastructure/python && uv run ruff check .
+	cd infrastructure/python && uv run mypy
+	cd infrastructure/python && uv run pytest -q
 
 
 
@@ -192,13 +231,17 @@ historical-infrastructure-check: infrastructure-format-check
 	cd infrastructure/terraform/environments/staging-edge && terraform init -backend=false && terraform validate
 	cd backend && uv run pytest -q tests/test_staging_infrastructure.py tests/test_private_edge.py tests/test_live_provider_deployment.py
 
-## Validate only the M12 App Platform foundation roots, plan, and Finance contracts.
-app-platform-infrastructure-check: infrastructure-format-check
+## Validate only the M12 App Platform Finance roots, plans, and contracts.
+app-platform-infrastructure-check: infrastructure-format-check infrastructure-python-check
 	cd infrastructure/terraform/app-platform-bootstrap && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/environments/app-platform-staging-delivery && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/environments/app-platform-staging-foundation && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/environments/app-platform-staging-attachments && terraform init -backend=false && terraform validate
 	cd infrastructure/terraform/qualification/app-platform-foundation-plan && terraform init -backend=false && terraform validate
-	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
-	cd backend && uv run pytest -q tests/test_gcp_project_operator.py tests/test_app_platform_handoff.py tests/test_app_platform_foundation.py tests/test_delivery_workflows.py
+	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Run both the historical M11 and current M12 infrastructure regression gates.
 infrastructure-check: historical-infrastructure-check app-platform-infrastructure-check
@@ -226,44 +269,265 @@ rotate-qdrant-runtime-key-staging:
 
 
 
+## Operator runsProject and App Platform development and management tasks.
+.PHONY: app-platform-candidate-runs-preflight app-platform-deployment-intent \
+	app-platform-bundle-import app-platform-source-images-create \
+	app-platform-layer-deploy app-platform-image-publish \
+	finance-knowledge-release app-platform-database-privileges \
+	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-attachments-readback
+
+### Finance deployment & platform handoff runs preflight
+app-platform-candidate-runs-preflight:
+	@echo "Running Finance handoff-preparation preflight checks...\n"
+	@echo "\n Running verification...\n"
+	$(MAKE) verify
+	@echo "\n Running GCP project check...\n"
+	$(MAKE) gcp-project-check
+	@echo "\n Running Finance $(QUALIFICATION_KIND) source/project preflight...\n"
+	$(MAKE) app-platform-candidate-preflight QUALIFICATION_KIND="$(QUALIFICATION_KIND)"
+
+## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
+app-platform-deployment-intent:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
+		intent-create \
+		--qualification-kind "$(QUALIFICATION_KIND)" \
+		--target-environment "$(TARGET_ENVIRONMENT)" $(if $(strip $(DEPLOYMENT_INTENT_RESULT_FILE)),--result-file "$(abspath $(DEPLOYMENT_INTENT_RESULT_FILE))",)
+
+## Import one application-validated Platform bundle projection into an immutable transaction.
+app-platform-bundle-import:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
+	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	./infrastructure/terraform/scripts/import-app-platform-bundle.sh "$(DEPLOYMENT_ID)" "$(INTEGRATION_BUNDLE)" "$(INTEGRATION_BUNDLE_DIGEST)"
+
+## Build or reuse source images whose branch and revision exactly match one Deployment Intent.
+app-platform-source-images-create:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images --deployment-id "$(DEPLOYMENT_ID)"
+
+## Reconcile input, plan, apply, and output for one exact Finance Terraform layer.
+app-platform-layer-deploy:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_deployment --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Compatibility alias for the former singular image-publication task name.
+app-platform-image-publish: app-platform-images-publish
+
+## Reuse or publish transaction-bound Finance/Tax knowledge without terminal secret entry.
+finance-knowledge-release:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	./infrastructure/terraform/scripts/finance-knowledge-release.sh --deployment-id "$(DEPLOYMENT_ID)"
+
+## Install and verify base grants, then remove temporary database elevation and Data API access.
+app-platform-database-privileges:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)" --operation base
+
+## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
+app-platform-migrate:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
+
+## Resolve exact foundation, knowledge, image, and migration values for attachments.
+app-platform-attachment-resolution:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.resolution_cli --deployment-id "$(DEPLOYMENT_ID)"
+
+## Read and validate both deployed Cloud Run targets without changing provider or Platform state.
+app-platform-attachments-readback:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli readback --deployment-id "$(DEPLOYMENT_ID)"
+
+
+
 ## Project and App Platform development and management tasks.
+.PHONY: gcp-project-bootstrap-check gcp-project-bootstrap gcp-project-check \
+	platform-connect-check enable-platform-connect \
 
 ## Verify readiness for GCP project bootstrap without mutating cloud resources.
 gcp-project-bootstrap-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli bootstrap-check
 
 ## Create or repair only the operator-selected Finance GCP project boundary.
 gcp-project-bootstrap:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli bootstrap
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli bootstrap
 
 ## Read back and verify the exact operator-selected Finance GCP project.
 gcp-project-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.gcp_project_cli check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli check
+
+## Verify Finance-owned APIs and Cloud Run service-agent posture required by App Platform.
+platform-connect-check: gcp-project-check
+
+## Inspect and explicitly repair Finance-owned prerequisites for platform-connect-project.
+enable-platform-connect:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli enable-platform-connect
+
+## Verify exact active Candidate registration from durable App Platform-owned state.
+app-platform-registration-verify:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.registration_verification \
+		--deployment-id "$(DEPLOYMENT_ID)" \
+		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
+
+## Qualify one exact owner-only credential-free Candidate through the active App Platform route.
+app-platform-candidate-qualify:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
+	@test -d "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY must identify a directory" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_qualification \
+		--deployment-id "$(DEPLOYMENT_ID)" \
+		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
 ## Bootstrap the browser-authenticated initial App Platform owner exactly once.
 bootstrap-owner:
-	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
-	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
-	cd backend && uv run python -m ai_finance_assistant.identity.operator bootstrap-owner --integration-bundle "$(INTEGRATION_BUNDLE)" --expected-bundle-digest "$(INTEGRATION_BUNDLE_DIGEST)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.owner_bootstrap_operator
 
 ## Verify delivery workflows, release-bundle contracts, and pinned build policy.
 delivery-check:
 	cd backend && uv run pytest -q tests/test_delivery_workflows.py tests/test_release_bundle.py tests/test_app_platform_handoff.py
 
-## Verify credential-free App Platform handoff and destruction guards.
+## Verify credential-free App Platform handoff and infrastructure destruction guards.
 app-platform-contracts-check:
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py
+	cd infrastructure/python && uv run pytest -q tests/test_detachment.py
 
 ## Compile and policy-review the credential-free Finance-owned App Platform foundation plan.
 app-platform-foundation-check:
-	cd backend && uv run python -m ai_finance_assistant.deployment.foundation_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
+
+## Verify current qualifying or dirty-test source against one immutable deployment intent.
+app-platform-source-check:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_check --deployment-id "$(DEPLOYMENT_ID)"
+
+
+## Build, scan, attest, and publish the current clean pushed source images through GitHub Actions.
+source-images-create:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.source_images
+
+## Create or reuse one exact record-derived input for bootstrap, delivery, foundation, or attachments.
+app-platform-layer-input:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.layer_inputs_cli --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Create or reuse one exact policy-reviewed saved Terraform layer plan.
+app-platform-layer-plan:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator plan --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Apply once or reuse evidence for one previously validated exact saved Terraform layer plan.
+app-platform-layer-apply:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator apply --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Read and bind once, or reuse, one applied Terraform layer's explicit non-secret outputs.
+app-platform-layer-output:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(TERRAFORM_LAYER)" || (echo "TERRAFORM_LAYER is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.terraform_operator output --deployment-id "$(DEPLOYMENT_ID)" --layer "$(TERRAFORM_LAYER)"
+
+## Verify provenance and publish exact intent-bound images into the Finance registry by digest.
+app-platform-images-publish:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
+
+
+## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
+app-platform-attachments-check:
+	cd infrastructure/terraform/environments/app-platform-staging-attachments && terraform init -backend=false && terraform validate
+	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
+	cd infrastructure/python && uv run pytest -q tests/test_attachments.py tests/test_operator_records.py tests/test_package_boundary.py
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_runtime_config.py tests/test_platform_identity.py
+
+## Validate one exact immutable deployment transaction after read-only project validation.
+app-platform-attachment-input-check:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli check --deployment-id "$(DEPLOYMENT_ID)"
+
+## Create the private complete-set attachment variables for one immutable transaction.
+app-platform-attachment-input-create:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_cli input-create --deployment-id "$(DEPLOYMENT_ID)"
+
+## Reconcile all Finance-owned assets and exact readbacks required before Platform handoff.
+deploy-prepare-finance:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
+	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
+	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-migrate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-attachment-resolution DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="attachments"
+	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	@echo "Finance deployment $(DEPLOYMENT_ID) is ready for Application Handoff Request creation."
+
+## Create or verify one immutable complete-set Application Handoff Request after target readback.
+app-platform-handoff-create:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	./infrastructure/terraform/scripts/create-app-platform-handoff.sh "$(DEPLOYMENT_ID)"
+
+## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.
+app-platform-candidate-preflight:
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight --qualification-kind "$(QUALIFICATION_KIND)"
+	$(MAKE) app-platform-infrastructure-check
+	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
+
+## Prepare one Finance-owned deployment and stop at the App Platform handoff boundary.
+app-platform-candidate:
+	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
+	@test -f "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE must identify a regular file" >&2; exit 2)
+	@test -n "$(INTEGRATION_BUNDLE_DIGEST)" || (echo "INTEGRATION_BUNDLE_DIGEST is required" >&2; exit 2)
+	./infrastructure/terraform/scripts/app-platform-candidate.sh \
+		"$(QUALIFICATION_KIND)" \
+		"$(TARGET_ENVIRONMENT)" \
+		"$(abspath $(INTEGRATION_BUNDLE))" \
+		"$(INTEGRATION_BUNDLE_DIGEST)"
 
 
 
 ## Deterministic checks for backend, frontend, Qdrant, and knowledge collections.
 
-## Run the complete backend and frontend deterministic checks.
-verify: backend-check frontend-check
+## Run complete backend, frontend, and infrastructure Python deterministic checks.
+verify: backend-check frontend-check infrastructure-python-check
 
 ## Run application checks plus Qdrant integration and active-collection validation.
 knowledge-check: verify qdrant-check knowledge-validate
