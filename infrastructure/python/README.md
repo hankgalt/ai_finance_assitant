@@ -3,7 +3,8 @@
 This independently installable package owns Finance GCP project operations, credential-free
 Terraform plan qualification, GCP project and Cloud Run target readback, and
 fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
-all-or-none provider-readback adapter, and operator checks. It depends only on
+all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
+operator checks. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
 enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
@@ -296,6 +297,38 @@ assertion, issuer, subject, email, session material, database configuration, or 
 
 The operator does not read or execute r24's residual bootstrap job, challenge secret, service
 account, database user, deployment records, or Platform registration artifacts.
+
+After the owner exists and registration verification passes, qualify the exact credential-free
+Candidate through the live App Platform staging route:
+
+```bash
+make app-platform-candidate-qualify \
+  DEPLOYMENT_ID=<candidate-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+The task requires an exact clean, pushed Candidate source and asks for explicit approval before
+live checks or synthetic application writes. It directly reuses the registration-verification
+implementation; freshly rereads both Cloud Run services and IAM policies; proves anonymous Shared
+Edge admission and both direct origins are denied; rereads the runtime and destroyed Qdrant
+release-key versions, schema-v6 migration execution, and absence of temporary Cloud SQL Data
+API/IAM capability; and exercises missing, active, stale, partial, and mismatched
+detachment-evidence refusal entirely in memory without invoking a mutation. It then opens headed
+Chrome for App Platform login and runs the deployed owner product journey across the root `web`
+mount and longest-match `/api` mount.
+
+The browser creates only synthetic qualification state and must delete every created Session and
+product artifact before it can succeed. Browser media and authentication state are disabled. Its
+temporary least-data result is consumed and removed; raw provider documents, URLs, assertions,
+identity values, prompts, application values, and browser state are not retained. The operator
+rereads both targets, runtime cleanup, and the active registration after the browser journey and
+fails if any changed. Only complete success creates mode-0600
+`qualification/candidate-result.v1.json`; an exact later invocation returns that immutable result
+as `unchanged` without another approval or browser ceremony.
+
+This Finance-owned target runs no App Platform command, Terraform plan/apply, provider-profile
+transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
+Candidate result is neither Accepted Source staging evidence nor production qualification.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 

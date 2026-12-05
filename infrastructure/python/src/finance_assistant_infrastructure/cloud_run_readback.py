@@ -82,6 +82,14 @@ class ProviderTargetDocuments:
     iam_policy: Mapping[str, Any]
 
 
+@dataclass(frozen=True, slots=True)
+class CompleteAttachmentPosture:
+    """Fresh complete-set provider documents and their normalized validated readback."""
+
+    readback: FinanceAttachmentReadback
+    provider_documents: Mapping[str, ProviderTargetDocuments]
+
+
 class GcloudCloudRunProvider:
     """Read exact Cloud Run service and IAM documents through bounded gcloud commands."""
 
@@ -115,6 +123,44 @@ class GcloudCloudRunProvider:
             "Cloud Run IAM readback",
         )
         return ProviderTargetDocuments(service=service, iam_policy=policy)
+
+
+def read_complete_attachment_posture(
+    *,
+    configuration: AttachmentConfiguration,
+    integration: FinanceInfrastructureIntegrationInput,
+    provider: GcloudCloudRunProvider,
+    observed_at: datetime,
+) -> CompleteAttachmentPosture:
+    """Freshly read and validate the all-or-none Finance ``api`` and ``web`` target set.
+
+    The provider performs four read-only gcloud calls: service and IAM-policy readback for each
+    exact Finance service. Compilation rejects partial, stale, public, unready, misrouted,
+    incorrectly imaged, or incorrectly networked targets before a normalized result is returned.
+    Raw provider documents remain ephemeral and are never written by this function.
+    """
+
+    documents = {
+        "api": provider.read_target(
+            service_name="finance-backend",
+            project_id=configuration.project_id,
+            region=configuration.region,
+        ),
+        "web": provider.read_target(
+            service_name="finance-frontend",
+            project_id=configuration.project_id,
+            region=configuration.region,
+        ),
+    }
+    return CompleteAttachmentPosture(
+        readback=compile_attachment_readback(
+            configuration,
+            integration,
+            documents,
+            observed_at=observed_at,
+        ),
+        provider_documents=documents,
+    )
 
 
 def _json_object(value: str, description: str) -> dict[str, Any]:
@@ -202,6 +248,30 @@ def _container(
     if len(matches) != 1:
         raise CloudRunReadbackError(f"Cloud Run {container_name} container is unavailable")
     return matches[0]
+
+
+def environment_variable_names(
+    document: Mapping[str, Any],
+    *,
+    container_name: str,
+) -> frozenset[str]:
+    """Return only unique environment-variable names for one exact Cloud Run container.
+
+    The read-only helper accepts the same v2 or Knative service document as target compilation,
+    validates every environment entry name, and deliberately ignores literal and secret-backed
+    values. It is suitable for ephemeral qualification policy checks but must not be used to infer
+    that a referenced secret exists, is enabled, or contains an acceptable value.
+    """
+
+    container = _container(_service_template(document), container_name)
+    result: set[str] = set()
+    for item in _sequence(container.get("env", []), "Cloud Run environment"):
+        environment = _mapping(item, "Cloud Run environment entry")
+        name = environment.get("name")
+        if not isinstance(name, str) or not name or name in result:
+            raise CloudRunReadbackError("Cloud Run environment name is invalid")
+        result.add(name)
+    return frozenset(result)
 
 
 def _environment(container: Mapping[str, Any]) -> dict[str, str]:
@@ -322,8 +392,12 @@ def _normalize_ingress(document: Mapping[str, Any]) -> str:
     return "shared_edge_only"
 
 
-def _target_uri(document: Mapping[str, Any]) -> str:
-    """Return one provider-derived HTTPS run.app URI without retaining it as handoff input."""
+def target_uri(document: Mapping[str, Any]) -> str:
+    """Return one validated provider-derived HTTPS ``run.app`` URI.
+
+    Callers may use the URI only for ephemeral direct-origin denial probes. It is not an
+    application-owned identifier, handoff input, or retained qualification field.
+    """
 
     uri = document.get("uri")
     if uri is None:
@@ -436,7 +510,7 @@ def _compile_target(
     network, subnetwork, egress = _network(service, template)
     latest_revision = _ready_revision(service)
     _normalize_ingress(service)
-    _target_uri(service)
+    target_uri(service)
     _private_edge_access(documents.iam_policy, integration.identity.edge_caller_reference)
 
     if full_name is not None:

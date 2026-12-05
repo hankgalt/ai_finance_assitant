@@ -970,14 +970,16 @@ adapters, policies, identity verification, and lifecycle guards without register
 4 then qualifies fresh Finance/Tax knowledge, creates both targets from one exact committed, clean,
 pushed non-`main` revision, and registers the complete set through App Platform staging. Its exit
 requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
-product, failure, rollback, and restoration evidence while provider/model mode remains
-`credential_free`. Slice 5 activates the mutually exclusive owner-only live-provider profile on
-that same exact Candidate SHA, repeats its provider-specific product/readiness gate, and proves
-restoration to credential-free. Both Candidate layers are prerequisites for merge but are not
-release qualification. After that revision merges, Slice 6 binds the distinct exact accepted
-`main` revision, reconciles it to staging, and repeats credential-free and live-provider
-qualification sequentially. Candidate evidence does not qualify the Accepted Source, and neither
-profile's evidence substitutes for the other.
+product, failure-isolation, detachment-refusal, cleanup, and truthful-evidence results while
+provider/model mode remains `credential_free`; it does not exercise whole-generation rollback.
+Slice 5 activates the mutually exclusive owner-only live-provider profile on that same exact
+Candidate SHA, repeats its provider-specific product/readiness gate, and proves restoration to
+credential-free. Both Candidate layers are prerequisites for merge but are not release
+qualification. After that revision merges, Slice 6 first requires and exercises whole-generation
+rollback and restoration, binds the distinct exact accepted `main` revision, reconciles it to
+staging, and repeats credential-free and live-provider qualification sequentially. Candidate
+evidence does not qualify the Accepted Source, and neither profile's evidence substitutes for the
+other.
 
 M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
 production activation. Non-`main` M13 revisions can produce only production Candidate evidence;

@@ -70,6 +70,7 @@ KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
+QUALIFICATION_RESULT_RELATIVE_PATH = Path("qualification/candidate-result.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH = Path("staging/owner-bootstrap")
 OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH = Path("operation.v1.json")
@@ -277,6 +278,115 @@ class ImagePublicationRecord(_ClosedModel):
         failures = sorted(name for name, valid in comparisons.items() if not valid)
         if failures:
             raise ValueError(f"image publication disagrees: {', '.join(failures)}")
+        return self
+
+
+class CandidateQualificationOutcome(_ClosedModel):
+    """One bounded successful EVAL-21 Candidate outcome without application data."""
+
+    name: Literal[
+        "source_and_transaction",
+        "active_registration",
+        "attachment_posture",
+        "anonymous_and_direct_origin_denial",
+        "detachment_refusal",
+        "credential_free_runtime",
+        "knowledge_and_schema",
+        "temporary_capability_cleanup",
+        "owner_app_platform_identity",
+        "longest_mount_routing",
+        "assistant_rag_and_sse",
+        "portfolio_market_goals_history_inspector",
+        "accessibility",
+        "synthetic_state_cleanup",
+    ]
+    status: Literal["passed"] = "passed"
+
+
+class CandidateQualificationResult(_ClosedModel):
+    """Immutable secret-free result for one exact credential-free M12 Candidate."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-app-platform-candidate-qualification"] = (
+        "finance-app-platform-candidate-qualification"
+    )
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: Literal["candidate"] = "candidate"
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_revision: SourceRevision
+    integration_bundle_digest: Digest
+    route_intent: Literal["/finance_assistant"] = "/finance_assistant"
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    image_publication_digest: Digest
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    handoff_digest: Digest
+    handoff_request_digest: Digest
+    attachment_readback_digest: Digest
+    knowledge_release_evidence_digest: Digest
+    migration_readback_digest: Digest
+    database_privilege_result_digest: Digest
+    registration_generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    registration_generation_digest: Digest
+    active_revision_name: str = Field(pattern=r"^app-platform-edge-g[1-9][0-9]*-[0-9a-f]{12}$")
+    provider_mode: Literal["credential_free"] = "credential_free"
+    model_mode: Literal["credential_free"] = "credential_free"
+    outcomes: tuple[CandidateQualificationOutcome, ...]
+    cleanup: Literal["passed"] = "passed"
+    failures: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    skips: tuple[str, ...] = ()
+    limitations: tuple[
+        Literal[
+            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+            "live providers are not enabled or called by this credential-free result",
+            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+        ],
+        ...,
+    ]
+    qualified_at: AwareDatetime
+    status: Literal["qualified"] = "qualified"
+    secret_payloads_recorded: Literal[False] = False
+    identity_values_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+    browser_state_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_complete_result(self) -> CandidateQualificationResult:
+        """Require the complete canonical successful outcome set and no failure residue."""
+
+        expected = (
+            "source_and_transaction",
+            "active_registration",
+            "attachment_posture",
+            "anonymous_and_direct_origin_denial",
+            "detachment_refusal",
+            "credential_free_runtime",
+            "knowledge_and_schema",
+            "temporary_capability_cleanup",
+            "owner_app_platform_identity",
+            "longest_mount_routing",
+            "assistant_rag_and_sse",
+            "portfolio_market_goals_history_inspector",
+            "accessibility",
+            "synthetic_state_cleanup",
+        )
+        if tuple(outcome.name for outcome in self.outcomes) != expected:
+            raise ValueError("Candidate qualification outcomes are incomplete or unordered")
+        if self.failures or self.warnings or self.skips:
+            raise ValueError("qualified Candidate result cannot contain unresolved findings")
+        expected_limitations = (
+            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+            "live providers are not enabled or called by this credential-free result",
+            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+        )
+        if self.limitations != expected_limitations:
+            raise ValueError("Candidate qualification limitations are incomplete or unordered")
         return self
 
 
@@ -1178,6 +1288,106 @@ class OperatorRecordStore:
             != file_digest(directory / PLATFORM_BUNDLE_RELATIVE_PATH, "Platform Integration Bundle")
         ):
             raise OperatorRecordError("platform integration disagrees with transaction")
+        return record
+
+    def _candidate_qualification_bindings(
+        self,
+        directory: Path,
+        record: CandidateQualificationResult,
+    ) -> dict[str, bool]:
+        """Return every local immutable binding required by a Candidate result."""
+
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        images = self.load_image_publication(directory)
+        integration = self.load_platform_integration(directory)
+        return {
+            "Candidate": intent.qualification_kind == "candidate",
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": record.application_source_revision
+            == intent.application_source_revision,
+            "attachment revision": record.attachment_revision == intent.attachment_revision,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "platform source": record.platform_source_revision
+            == integration.platform_source_revision,
+            "integration bundle": record.integration_bundle_digest
+            == integration.integration_bundle_digest,
+            "intent": record.intent_digest == document_digest(intent),
+            "runtime profile": record.runtime_profile_digest == document_digest(profile),
+            "image publication": record.image_publication_digest == document_digest(images),
+            "backend image": record.backend_image == images.backend_image,
+            "frontend image": record.frontend_image == images.frontend_image,
+            "handoff request": record.handoff_request_digest
+            == document_digest(
+                read_private_json(
+                    directory / "handoff/application-handoff-request.v1.json",
+                    "Finance application handoff request",
+                )
+            ),
+            "attachment readback": record.attachment_readback_digest
+            == file_digest(
+                directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+                "Finance attachment readback",
+            ),
+            "knowledge evidence": record.knowledge_release_evidence_digest
+            == file_digest(
+                directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
+                "Finance knowledge-release evidence",
+            ),
+            "migration readback": record.migration_readback_digest
+            == file_digest(
+                directory / MIGRATION_READBACK_RELATIVE_PATH,
+                "Finance migration readback",
+            ),
+            "database privilege result": record.database_privilege_result_digest
+            == file_digest(
+                directory / DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
+                "Finance database privilege result",
+            ),
+        }
+
+    def write_candidate_qualification(
+        self,
+        deployment_directory: Path,
+        record: CandidateQualificationResult,
+    ) -> Path:
+        """Append one complete, owner-private Candidate qualification result.
+
+        The result is accepted only when every local digest remains bound to the exact Candidate
+        transaction. Platform registration facts and live outcomes are produced by the dedicated
+        qualification flow; this persistence seam never reads or mutates external state.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        bindings = self._candidate_qualification_bindings(directory, record)
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Candidate qualification result disagrees: {', '.join(failures)}"
+            )
+        path = directory / QUALIFICATION_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_candidate_qualification(
+        self,
+        deployment_directory: Path,
+    ) -> CandidateQualificationResult:
+        """Load and rebind one immutable Candidate qualification result."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / QUALIFICATION_RESULT_RELATIVE_PATH,
+            CandidateQualificationResult,
+            "Candidate qualification result",
+        )
+        bindings = self._candidate_qualification_bindings(directory, record)
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Candidate qualification result disagrees: {', '.join(failures)}"
+            )
         return record
 
     def create_owner_bootstrap_directory(self, operation_id: str) -> Path:

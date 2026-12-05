@@ -498,18 +498,16 @@ are active in generation 30. The standalone `bootstrap-owner` ceremony created o
 consumed the singleton bootstrap state, removed the temporary IAM database user, and disabled the
 Cloud SQL Data API. The owner is durable application state and is not rebound to later deployments.
 
-The only implementation gap is the dedicated M12 credential-free Candidate qualification entry
-point and its evidence contract. Complete Slice 4 in this order:
+The dedicated M12 credential-free Candidate qualification entry point and its evidence contract are
+implemented but have not yet produced live Candidate evidence. Complete Slice 4 in this order:
 
-1. Implement and test `app-platform-candidate-qualify` over the existing App Platform-capable
-   deployed Playwright journey.
-2. Commit and push that implementation and these authority updates. Because the source changes,
+1. Commit and push `app-platform-candidate-qualify` and these authority updates. Because the source changes,
    create a successor Candidate rather than attaching qualification to r31.
-3. Run the existing Candidate preparation flow, have App Platform compile/register the complete
+2. Run the existing Candidate preparation flow, have App Platform compile/register the complete
    handoff, and rerun read-only registration verification for the successor.
-4. Run `bootstrap-owner`; it must reread the existing owner and return `unchanged` without another
+3. Run `bootstrap-owner`; it must reread the existing owner and return `unchanged` without another
    browser ceremony.
-5. Run the credential-free Candidate qualification, retain its immutable secret-free result, and
+4. Run the credential-free Candidate qualification, retain its immutable secret-free result, and
    update the milestone dashboard plus this section to mark Slice 4 complete and Slice 5 current.
 
 #### Implemented operator and ownership model
@@ -528,6 +526,7 @@ point and its evidence contract. Complete Slice 4 in this order:
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
 | Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact or Finance write |
 | Initial owner | `bootstrap-owner` | Standalone one-time ADR-034 operation; durable singleton is the idempotency authority; later valid runs return `unchanged`; temporary database capability is always cleaned |
+| Credential-free Candidate qualification | `app-platform-candidate-qualify` | Approval-gated exact-source, registration, target, origin-denial, runtime-cleanup, detachment-refusal, owner product, accessibility, and cleanup checks; stable post-journey reread; one private immutable least-data result; no Platform or infrastructure mutation |
 | Diagnostics | `FA_DEBUG=1` through the shared infrastructure diagnostics boundary | Normal output is bounded and redacted; raw exception/provider detail is development-terminal-only and never enters immutable evidence |
 
 `make app-platform-candidate` remains a Finance-only handoff-preparation wizard. It performs
@@ -542,7 +541,7 @@ it. App Platform registration and Finance owner bootstrap are independent after 
 
 #### Candidate qualification entry point
 
-The remaining `app-platform-candidate-qualify` Make target requires `DEPLOYMENT_ID` and
+The implemented `app-platform-candidate-qualify` Make target requires `DEPLOYMENT_ID` and
 `APPS_PLATFORM_REPOSITORY`. It must use shared implementation rather than shelling out to another
 Make target or duplicating registration logic. One approved run must:
 
@@ -599,6 +598,10 @@ The Slice 4 implementation established:
   complete attachment readback, and Finance-only handoff preparation; and
 - the standalone ADR-034 owner lifecycle with protocol version 2, query-free production access
   logging, bounded polling, recovery-safe cleanup, and durable idempotency.
+- the Finance-owned `app-platform-candidate-qualify` flow with direct shared registration/readback
+  composition, fresh pre/post target and runtime checks, anonymous/direct-origin denial,
+  in-memory detachment-refusal proof, a headed App Platform product journey, mandatory synthetic
+  cleanup, and a mode-0600 least-data result contract.
 
 Selected failure and correction lineage is retained here because failed immutable transactions are
 part of the operator model:
@@ -615,14 +618,14 @@ part of the operator model:
 | r28 (`d21b3470e60a`) | Login returned through a two-step cookie protocol, no owner was created, and an interrupted cleanup left Data API enabled | Protocol v2 atomically consumes the operator challenge on authenticated return; later operations reuse residual temporary capability and always verify cleanup |
 | r29 (`ae1c9447385f`) | Database privileges incorrectly required temporary capability to start absent | Reuse and verify present Data API/user capability, create only missing capability, then clean both |
 | r30 (`fbf1c9fadbee`) | Backend exited before Uvicorn because Cloud Run string `"2"` could not satisfy integer `Literal[2]` | Runtime contract uses exact string `Literal["2"]` |
-| r31 (`5f2e0fa1babc`) | Finance deployment, atomic registration, registration verification, and owner bootstrap succeeded; Candidate product evidence remains absent | Preserve the owner and implement the dedicated M12 qualification entry point on a successor source revision |
+| r31 (`5f2e0fa1babc`) | Finance deployment, atomic registration, registration verification, and owner bootstrap succeeded; Candidate product evidence remains absent | Preserve the owner; the implemented qualifier must evaluate a newly deployed successor source revision |
 
-Latest deterministic verification before the qualification implementation:
+Latest deterministic verification for the qualification implementation:
 
 | Check | Actual result |
 |---|---|
-| `make app-platform-infrastructure-check` | Passed: 228 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
-| `make verify` | Passed: 575 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 228 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
+| `make app-platform-infrastructure-check` | Passed: 234 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
+| `make verify` | Passed: 575 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 234 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
 | focused registration and application-contract tests after the Slice 6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
 | r31 `app-platform-registration-verify` | Passed read-only: source `5f2e0fa1babc703eb6e2af05d81d34fe2e4106c3`, attachment revision 31, active generation 30 |
 | r31 `bootstrap-owner` | Passed: one active owner created, singleton consumed, temporary IAM database user removed, Data API disabled, no secret payload recorded |
@@ -634,12 +637,12 @@ issuer, subject, email, browser state, provider payload, prompt, application val
 state enters review artifacts. Direct origins remain non-public, both attachments verify Platform
 Identity independently, and diagnostic output follows the repository redaction standard.
 
-Current limitations: no M12 credential-free Candidate product result exists; the historical
-`qualify-private-demo` wrapper is M11/IAP-only and cannot qualify App Platform; live providers are
-not activated; ordinary-user Finance access is not qualified; App Platform whole-generation
-rollback/restoration is intentionally deferred to the Slice 6 entry gate; and backup/PITR, HA,
-load/soak, SLO/alerting, incident rehearsal, production activation, and former-project cleanup
-remain outside Slice 4.
+Current limitations: the M12 credential-free Candidate operator is implemented, but no live
+Candidate product result exists; the historical `qualify-private-demo` wrapper is M11/IAP-only and
+cannot qualify App Platform; live providers are not activated; ordinary-user Finance access is not
+qualified; App Platform whole-generation rollback/restoration is intentionally deferred to the
+Slice 6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting, incident rehearsal, production
+activation, and former-project cleanup remain outside Slice 4.
 
 
 ### Slice 5 — owner-only live-provider staging Candidate

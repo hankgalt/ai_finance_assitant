@@ -40,15 +40,14 @@ Status snapshot: 2026-12-04
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the registration, route, identity, product, cleanup, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Implement the dedicated M12 Candidate qualification operator entry point
-  over the existing App Platform-capable deployed Playwright journey, then produce and register a
-  successor Candidate because that tracked implementation changes the evaluated source revision.
-  The retained owner is reread and `bootstrap-owner` must return `unchanged`; it is not recreated.
-  Verify the successor's exact registration in place and run the credential-free EVAL-21
-  Candidate-applicable route, identity, direct-origin, product, cleanup, and evidence groups. The
-  historical M11 `qualify-private-demo` wrapper is not an M12 entry point. Whole-generation
-  rollback/restoration is deferred from both Candidate slices and is a mandatory Slice 6 entry gate
-  before Accepted Source staging qualification begins.
+- **Immediate next step:** Commit and push the implemented `app-platform-candidate-qualify` operator,
+  then produce and register a successor Candidate because that tracked implementation changes the
+  evaluated source revision. The retained owner is reread and `bootstrap-owner` must return
+  `unchanged`; it is not recreated. Verify the successor's exact registration in place and run the
+  credential-free EVAL-21 Candidate-applicable route, identity, origin-denial, detachment-refusal,
+  product, cleanup, and evidence groups. The historical M11 `qualify-private-demo` wrapper is not
+  an M12 entry point. Whole-generation rollback/restoration is deferred from both Candidate slices
+  and is a mandatory Slice 6 entry gate before Accepted Source staging qualification begins.
 - **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
   activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
   and prove credential-free restoration before the revision may proceed toward `main`.

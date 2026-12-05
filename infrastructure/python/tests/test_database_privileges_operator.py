@@ -19,6 +19,7 @@ from finance_assistant_infrastructure.database_privileges_operator import (
     data_api_enabled,
     database_context,
     temporary_owner_verified,
+    validate_qualification_privilege_cleanup,
     validate_role_policy_readback,
     verify_temporary_owner,
     wait_for_temporary_owner,
@@ -61,6 +62,62 @@ def test_database_context_rejects_missing_or_unexpected_foundation_values() -> N
     }
     with pytest.raises(DatabasePrivilegeOperatorError, match="managed-state interface"):
         database_context(document)
+
+
+def test_candidate_cleanup_rejects_any_human_iam_database_user_or_data_api() -> None:
+    """Qualification permits durable service accounts but no temporary human capability."""
+
+    class Runner:
+        """Return one user-list and one instance readback for each validation."""
+
+        def __init__(self, users: list[dict[str, str]], data_api: str) -> None:
+            self._responses = iter(
+                [
+                    CommandResult(0, json.dumps(users), ""),
+                    CommandResult(
+                        0,
+                        json.dumps(
+                            {
+                                "name": "aifa-staging-postgres",
+                                "settings": {"dataApiAccess": data_api},
+                            }
+                        ),
+                        "",
+                    ),
+                ]
+            )
+
+        def run(self, _arguments: Sequence[str]) -> CommandResult:
+            """Return the next deterministic read-only provider response."""
+
+            return next(self._responses)
+
+    durable = [
+        {
+            "name": "finance-backend@finance-app-staging.iam",
+            "type": "CLOUD_IAM_SERVICE_ACCOUNT",
+        }
+    ]
+    validate_qualification_privilege_cleanup(
+        Runner(durable, "DISALLOW_DATA_API"),  # type: ignore[arg-type]
+        project="finance-app-staging",
+        instance="aifa-staging-postgres",
+    )
+    with pytest.raises(DatabasePrivilegeOperatorError, match="capability residue"):
+        validate_qualification_privilege_cleanup(
+            Runner(
+                [*durable, {"name": "operator@example.com", "type": "CLOUD_IAM_USER"}],
+                "DISALLOW_DATA_API",
+            ),  # type: ignore[arg-type]
+            project="finance-app-staging",
+            instance="aifa-staging-postgres",
+        )
+    with pytest.raises(DatabasePrivilegeOperatorError, match="capability residue"):
+        validate_qualification_privilege_cleanup(
+            Runner(durable, "ALLOW_DATA_API"),  # type: ignore[arg-type]
+            project="finance-app-staging",
+            instance="aifa-staging-postgres",
+        )
 
 
 def test_temporary_owner_data_api_verification_is_exact() -> None:

@@ -475,6 +475,61 @@ def _validate_cleanup(
         )
 
 
+def validate_completed_privilege_cleanup(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    instance: str,
+    operator_account: str,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> None:
+    """Freshly prove that one completed privilege operation left no temporary capability.
+
+    The function performs only Cloud SQL instance and user readbacks. It requires the transaction's
+    temporary IAM database user to be absent and Data API access to be disabled. It never repairs,
+    deletes, patches, grants, executes SQL, or otherwise mutates provider or database state.
+    """
+
+    _validate_cleanup(
+        gcloud,
+        project=project,
+        instance=instance,
+        operator_account=operator_account,
+        diagnostics=diagnostics,
+    )
+
+
+def validate_qualification_privilege_cleanup(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    instance: str,
+    diagnostics: OperatorDiagnostics | None = None,
+) -> None:
+    """Freshly prove no temporary human IAM database capability remains.
+
+    Candidate qualification is later than both deployment privilege initialization and standalone
+    owner bootstrap, which may have used different operators. This read-only check therefore
+    requires every ``CLOUD_IAM_USER`` entry to be absent while permitting durable application
+    ``CLOUD_IAM_SERVICE_ACCOUNT`` users, and requires Data API access to be disabled. It performs
+    no cleanup or other mutation; residue is a qualification failure.
+    """
+
+    users = _users(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    temporary_users = [
+        item
+        for item in users
+        if isinstance(item, Mapping) and str(item.get("type", "")).upper() == "CLOUD_IAM_USER"
+    ]
+    api_enabled = data_api_enabled(
+        _instance(gcloud, project=project, instance=instance, diagnostics=diagnostics)
+    )
+    if temporary_users or api_enabled:
+        raise DatabasePrivilegeOperatorError(
+            "Candidate qualification found temporary database capability residue"
+        )
+
+
 def _execute_sql(
     gcloud: GcloudCommandRunner,
     *,

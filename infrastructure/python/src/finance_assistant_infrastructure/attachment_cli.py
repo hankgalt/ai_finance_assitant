@@ -24,7 +24,7 @@ from finance_assistant_infrastructure.cloud_run_readback import (
     CloudRunReadbackError,
     GcloudCloudRunProvider,
     SubprocessCommandRunner,
-    compile_attachment_readback,
+    read_complete_attachment_posture,
 )
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import load_project_environment
@@ -80,7 +80,7 @@ def _write_readback(path: Path, document: str) -> Literal["created", "unchanged"
     return "created"
 
 
-def _validated_inputs(
+def validated_attachment_inputs(
     *,
     project_environment_file: Path,
     records_root: Path,
@@ -90,7 +90,12 @@ def _validated_inputs(
     FinanceInfrastructureIntegrationInput,
     dict[str, object],
 ]:
-    """Load one immutable transaction and validate its two document bindings."""
+    """Load one immutable transaction and validate its two document bindings.
+
+    This shared application-infrastructure seam performs local, read-only validation only. It
+    returns the closed attachment configuration, validated Platform projection, and Terraform
+    variables without reading provider state or creating an operator record.
+    """
 
     configuration = load_attachment_configuration(
         project_environment_file=project_environment_file,
@@ -186,7 +191,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 )
             )
             return 0
-        configuration, integration, _variables = _validated_inputs(
+        configuration, integration, _variables = validated_attachment_inputs(
             project_environment_file=selected.project_environment_file,
             records_root=selected.records_root,
             deployment_directory=deployment_directory,
@@ -220,22 +225,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 diagnostics=OperatorDiagnostics("cloud-run-cli", debug=debug),
             )
         )
-        documents = {
-            "api": provider.read_target(
-                service_name="finance-backend",
-                project_id=configuration.project_id,
-                region=configuration.region,
-            ),
-            "web": provider.read_target(
-                service_name="finance-frontend",
-                project_id=configuration.project_id,
-                region=configuration.region,
-            ),
-        }
-        readback = compile_attachment_readback(
-            configuration,
-            integration,
-            documents,
+        posture = read_complete_attachment_posture(
+            configuration=configuration,
+            integration=integration,
+            provider=provider,
             observed_at=(
                 existing_readback.observed_at
                 if existing_readback is not None
@@ -244,7 +237,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
         readback_status = _write_readback(
             readback_path,
-            json.dumps(readback.model_dump(mode="json"), indent=2, sort_keys=True),
+            json.dumps(posture.readback.model_dump(mode="json"), indent=2, sort_keys=True),
         )
     except (
         AttachmentConfigurationError,

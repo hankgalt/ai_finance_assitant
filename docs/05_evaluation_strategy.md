@@ -183,6 +183,15 @@ The gate contains these required groups:
    Source, production, or former-project cleanup evidence; Slice 6 requires two distinct records
    bound to the exact accepted Finance `main` revision.
 
+The Slice 4 reviewed operator entry point is `make app-platform-candidate-qualify
+DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It directly composes the Finance
+registration verifier and target/runtime readbacks, uses the deployed App Platform Playwright
+journey, rereads the active registration and target/runtime posture after the journey, and writes a
+private immutable result only after complete cleanup. It performs no App Platform command,
+infrastructure apply, provider transition, owner creation, detachment, destruction, generation
+rollback, or restoration. The historical `make qualify-private-demo` remains EVAL-20/M11 evidence
+and cannot satisfy EVAL-21.
+
 M13 begins after M12 completes and extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce
 only Candidate evidence; production Release Qualification requires an exact accepted Finance
