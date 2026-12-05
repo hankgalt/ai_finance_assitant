@@ -74,6 +74,7 @@ IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH = Path("staging/owner-bootstrap")
 OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH = Path("operation.v1.json")
 OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH = Path("result.v1.json")
+OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH = Path("cleanup-recovery.v1.json")
 BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH = Path("terraform/bootstrap/backend-selection.v1.json")
 BOOTSTRAP_LOCAL_APPLY_CHECKPOINT_RELATIVE_PATH = Path(
     "terraform/bootstrap/local-apply-checkpoint.v1.json"
@@ -473,6 +474,25 @@ class OwnerBootstrapRecord(_ClosedModel):
     temporary_database_user_removed: Literal[True] = True
     data_api_disabled: Literal[True] = True
     challenge_cleared_or_consumed: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
+
+
+class OwnerBootstrapCleanupRecoveryRecord(_ClosedModel):
+    """Verified removal of temporary capability used by one bootstrap attempt."""
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-owner-bootstrap-cleanup-recovery"] = (
+        "finance-owner-bootstrap-cleanup-recovery"
+    )
+    operation_id: str = Field(pattern=r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$")
+    operation_digest: Digest
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    approved_at: AwareDatetime
+    recovered_at: AwareDatetime
+    approved: Literal[True] = True
+    temporary_database_user_removed: Literal[True] = True
+    data_api_disabled: Literal[True] = True
     secret_payloads_recorded: Literal[False] = False
 
 
@@ -1207,6 +1227,60 @@ class OperatorRecordStore:
         if directory.name != record.operation_id:
             raise OperatorRecordError("owner-bootstrap operation directory disagrees")
         return record
+
+    def find_latest_incomplete_owner_bootstrap_operation(
+        self,
+        *,
+        project_id: str,
+        project_number: str,
+        operator_account: str,
+    ) -> tuple[Path, OwnerBootstrapOperationRecord] | None:
+        """Find the newest matching attempt with neither result nor verified cleanup."""
+
+        root = self.root / OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH
+        try:
+            entries = sorted(root.iterdir(), key=lambda path: path.name, reverse=True)
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise OperatorRecordError("owner-bootstrap record root could not be read") from error
+        for directory in entries:
+            if re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}", directory.name) is None:
+                continue
+            if directory.is_symlink() or not directory.is_dir():
+                raise OperatorRecordError("owner-bootstrap operation directory is invalid")
+            if (directory / OWNER_BOOTSTRAP_RESULT_RELATIVE_PATH).exists():
+                continue
+            if (directory / OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH).exists():
+                continue
+            operation = self.load_owner_bootstrap_operation(directory)
+            if (
+                operation.project_id == project_id
+                and operation.project_number == project_number
+                and operation.operator_account == operator_account
+            ):
+                return directory, operation
+        return None
+
+    def write_owner_bootstrap_cleanup_recovery(
+        self,
+        operation_directory: Path,
+        record: OwnerBootstrapCleanupRecoveryRecord,
+    ) -> Path:
+        """Append verified cleanup evidence to one matching bootstrap attempt."""
+
+        directory = self._require_owner_bootstrap_directory(operation_directory)
+        operation = self.load_owner_bootstrap_operation(directory)
+        if (
+            record.operation_id != operation.operation_id
+            or record.operation_digest != document_digest(operation)
+            or record.project_id != operation.project_id
+            or record.project_number != operation.project_number
+        ):
+            raise OperatorRecordError("owner-bootstrap cleanup recovery disagrees with operation")
+        path = directory / OWNER_BOOTSTRAP_CLEANUP_RECOVERY_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
 
     def write_owner_bootstrap(
         self,

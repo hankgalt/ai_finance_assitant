@@ -35,17 +35,31 @@ its SHA-256 digest and ten-minute expiry to one atomic database update, clearing
 legacy integration-bundle provenance field on the unconsumed singleton. It opens the App Platform
 logout journey with the raw challenge only in the browser URL.
 The intended owner completes App Platform login; Finance independently verifies the signed
-application-bound assertion and atomically stores its immutable issuer and subject as an active
-owner Principal while consuming the singleton marker. The operator polls only bounded database
-result fields. It never records the challenge, assertion, issuer, subject, email, session material,
-database configuration, or provider payload.
+application-bound assertion and the authenticated GET atomically stores its immutable issuer and
+subject as an active owner Principal while consuming the singleton marker. The login return is the
+explicit browser ceremony; there is no second confirmation form or application-cookie exchange.
+The deployed backend advertises owner-bootstrap protocol version 2, which the operator must read
+back before arming a challenge. The operator polls bounded database result fields every three
+seconds, reports periodic progress, and stops when the ten-minute challenge expires. Production
+startup disables query-bearing Uvicorn access logs; Finance's structured request log records only
+the normalized path and bounded request metadata. The operation never records the challenge,
+assertion, issuer, subject, email, session material, database configuration, or provider payload.
 
 Every exit path clears the current attempt's unconsumed challenge digest, removes the temporary IAM
 database user, and disables the Data API. Success writes owner-private standalone evidence beneath
-`.operator-records/staging/owner-bootstrap/<operation-id>/`: an immutable approval record followed
-by a digest-linked result containing the Principal ID, role/status, consumption time, and verified
-cleanup claims. These records describe the one-time application lifecycle;
+`.operator-records/staging/owner-bootstrap/<operation-id>/`: an immutable approval record, a
+digest-linked cleanup record on every verified-cleanup path, and on success a result containing the
+Principal ID, role/status, consumption time, and verified cleanup claims. These records describe
+the one-time application lifecycle;
 they are not part of a deployment transaction or Application Handoff Request.
+
+If a prior matching attempt was interrupted after creating one or both temporary prerequisites, a
+later run may reuse them only when the latest incomplete local approval binds the same project,
+project number, and active operator. It displays the exact residual posture, obtains approval,
+creates only a missing counterpart, re-verifies both roles, and then executes the normal operation.
+Its final cleanup removes both prerequisites and appends digest-bound cleanup records to the prior
+interrupted attempt and the current attempt. Already-cleaned attempts cannot claim later residue.
+Unbound residue fails closed and is never adopted or removed implicitly.
 
 No Platform Integration Bundle digest, registration artifact, or prior deployment artifact is an
 input or output. Bootstrap proves the live application posture and first-owner database invariant;

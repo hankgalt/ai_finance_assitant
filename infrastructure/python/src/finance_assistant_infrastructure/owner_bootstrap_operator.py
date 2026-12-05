@@ -50,6 +50,7 @@ from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
     OperatorRecordStore,
+    OwnerBootstrapCleanupRecoveryRecord,
     OwnerBootstrapOperationRecord,
     OwnerBootstrapRecord,
 )
@@ -67,7 +68,9 @@ _PREFLIGHT_MARKER = "finance_owner_bootstrap_preflight_v1"
 _ARMED_MARKER = "finance_owner_bootstrap_armed_v1"
 _RESULT_MARKER = "finance_owner_bootstrap_result_v1"
 _CLEANUP_MARKER = "finance_owner_bootstrap_challenge_cleanup_v1"
-_POLL_ATTEMPTS = 600
+_POLL_ATTEMPTS = 200
+_POLL_INTERVAL_SECONDS = 3.0
+_PROGRESS_EVERY_ATTEMPTS = 10
 
 
 class OwnerBootstrapOperatorError(RuntimeError):
@@ -256,6 +259,7 @@ def _read_live_backend(
         raise OwnerBootstrapOperatorError("Finance backend container readback is invalid")
     environment = _literal_environment(cast(Mapping[str, Any], matches[0]))
     expected = {
+        "AIFA_OWNER_BOOTSTRAP_PROTOCOL_VERSION": "2",
         "AIFA_IDENTITY_MODE": "app_platform",
         "AIFA_APP_PLATFORM_ISSUER": _EXPECTED_ISSUER,
         "AIFA_STORAGE_BACKEND": "postgres",
@@ -452,14 +456,15 @@ def execute_owner_bootstrap(
         runtime_role=f"finance-backend@{configuration.project_id}.iam",
         retention_role=f"finance-retention@{configuration.project_id}.iam",
     )
-    if data_api_enabled(
+    initial_api_enabled = data_api_enabled(
         _instance(
             runner,
             project=configuration.project_id,
             instance=context.instance_name,
             diagnostics=diagnostics,
         )
-    ) or _temporary_user_exists(
+    )
+    initial_user_exists = _temporary_user_exists(
         _users(
             runner,
             project=configuration.project_id,
@@ -467,10 +472,38 @@ def execute_owner_bootstrap(
             diagnostics=diagnostics,
         ),
         account,
-    ):
-        raise OwnerBootstrapOperatorError(
-            "Cloud SQL Data API or operator database identity already exists outside this operation"
+    )
+    incomplete: tuple[Path, OwnerBootstrapOperationRecord] | None = None
+    recovery_approved_at: datetime | None = None
+    if initial_api_enabled or initial_user_exists:
+        incomplete = store.find_latest_incomplete_owner_bootstrap_operation(
+            project_id=configuration.project_id,
+            project_number=configuration.project_number,
+            operator_account=account,
         )
+        if incomplete is None:
+            raise OwnerBootstrapOperatorError(
+                "Cloud SQL Data API or operator database identity exists without a matching "
+                "incomplete owner-bootstrap operation"
+            )
+        _, incomplete_operation = incomplete
+        print("INCOMPLETE OWNER-BOOTSTRAP CLEANUP DETECTED", file=output)
+        print(f"Operation: {incomplete_operation.operation_id}", file=output)
+        print(f"Cloud SQL Data API enabled: {str(initial_api_enabled).lower()}", file=output)
+        print(
+            f"Temporary operator database user present: {str(initial_user_exists).lower()}",
+            file=output,
+        )
+        print(
+            "This run can reuse those exact prerequisites, create only a missing counterpart, "
+            "and remove both before exit.",
+            file=output,
+        )
+        if not confirm("Reuse this capability and guarantee cleanup in this run? [y/N] "):
+            raise OwnerBootstrapOperatorError(
+                "incomplete owner-bootstrap capability reuse was not approved"
+            )
+        recovery_approved_at = clock().astimezone(UTC)
 
     print("FINANCE INITIAL OWNER BOOTSTRAP", file=output)
     print(f"Project: {configuration.project_id} ({configuration.project_number})", file=output)
@@ -484,7 +517,9 @@ def execute_owner_bootstrap(
     )
     print("No deployment transaction, Cloud Run job, or App Platform task will run.", file=output)
     print("Temporary database access and the Data API are removed before exit.", file=output)
-    if not confirm("Create and later remove this temporary bootstrap capability? [y/N] "):
+    if incomplete is None and not confirm(
+        "Create and later remove this temporary bootstrap capability? [y/N] "
+    ):
         raise OwnerBootstrapOperatorError("owner bootstrap was not approved")
 
     now = clock().astimezone(UTC)
@@ -509,36 +544,44 @@ def execute_owner_bootstrap(
     cleanup_error: Exception | None = None
     initial_state: BootstrapState | None = None
     try:
-        diagnostics.phase("enable-data-api", "enabling the temporary SQL path")
-        _require_success(
-            runner,
-            [
-                "sql",
-                "instances",
-                "patch",
-                context.instance_name,
-                f"--project={configuration.project_id}",
-                "--data-api-access=ALLOW_DATA_API",
-            ],
-            "Cloud SQL Data API enablement",
-            diagnostics=diagnostics,
-        )
-        diagnostics.phase("create-temporary-user", "creating the operator IAM database identity")
-        _require_success(
-            runner,
-            [
-                "sql",
-                "users",
-                "create",
-                account,
-                f"--project={configuration.project_id}",
-                f"--instance={context.instance_name}",
-                "--type=CLOUD_IAM_USER",
-                f"--database-roles=cloudsqlsuperuser,{migration_role}",
-            ],
-            "temporary owner-bootstrap database user creation",
-            diagnostics=diagnostics,
-        )
+        if not initial_api_enabled:
+            diagnostics.phase("enable-data-api", "enabling the temporary SQL path")
+            _require_success(
+                runner,
+                [
+                    "sql",
+                    "instances",
+                    "patch",
+                    context.instance_name,
+                    f"--project={configuration.project_id}",
+                    "--data-api-access=ALLOW_DATA_API",
+                ],
+                "Cloud SQL Data API enablement",
+                diagnostics=diagnostics,
+            )
+        else:
+            diagnostics.phase("enable-data-api", "reusing the enabled temporary SQL path")
+        if not initial_user_exists:
+            diagnostics.phase(
+                "create-temporary-user", "creating the operator IAM database identity"
+            )
+            _require_success(
+                runner,
+                [
+                    "sql",
+                    "users",
+                    "create",
+                    account,
+                    f"--project={configuration.project_id}",
+                    f"--instance={context.instance_name}",
+                    "--type=CLOUD_IAM_USER",
+                    f"--database-roles=cloudsqlsuperuser,{migration_role}",
+                ],
+                "temporary owner-bootstrap database user creation",
+                diagnostics=diagnostics,
+            )
+        else:
+            diagnostics.phase("create-temporary-user", "reusing the operator IAM database identity")
         if not verify_temporary_owner(
             runner,
             project=configuration.project_id,
@@ -609,28 +652,56 @@ def execute_owner_bootstrap(
             )
             if not open_browser(_bootstrap_url(challenge)):
                 raise OwnerBootstrapOperatorError("owner-bootstrap browser could not be opened")
-            print("Waiting for the authenticated owner to be created...", file=output)
-            for attempt in range(_POLL_ATTEMPTS):
-                polled = _bootstrap_state(
-                    _execute_sql(
-                        runner,
-                        project_id=configuration.project_id,
-                        context=context,
-                        sql=owner_bootstrap_result_sql(),
-                        description="owner-bootstrap result readback",
-                        diagnostics=diagnostics,
-                    ),
-                    _RESULT_MARKER,
+            print(
+                "Complete App Platform login in the opened browser. Successful login consumes "
+                "the one-use challenge automatically; there is no second confirmation step.",
+                file=output,
+            )
+            print(
+                "Polling every 3 seconds until completion or the 10-minute challenge expires. "
+                "After login, completion normally appears on the next one or two polls.",
+                file=output,
+            )
+            try:
+                for attempt in range(_POLL_ATTEMPTS):
+                    polled = _bootstrap_state(
+                        _execute_sql(
+                            runner,
+                            project_id=configuration.project_id,
+                            context=context,
+                            sql=owner_bootstrap_result_sql(),
+                            description="owner-bootstrap result readback",
+                            diagnostics=diagnostics,
+                        ),
+                        _RESULT_MARKER,
+                    )
+                    if polled.consumed:
+                        _validate_completed_state(polled)
+                        completed_state = polled
+                        print("Owner creation observed; verifying cleanup...", file=output)
+                        break
+                    diagnostics.attempt("wait-for-owner", attempt + 1, _POLL_ATTEMPTS, "pending")
+                    if (attempt + 1) % _PROGRESS_EVERY_ATTEMPTS == 0:
+                        print(
+                            f"Still waiting for browser login ({attempt + 1} checks completed).",
+                            file=output,
+                        )
+                    if (
+                        polled.challenge_expires_at is None
+                        or polled.challenge_expires_at <= clock().astimezone(UTC)
+                    ):
+                        break
+                    if attempt + 1 < _POLL_ATTEMPTS:
+                        sleep(_POLL_INTERVAL_SECONDS)
+                if completed_state is None:
+                    raise OwnerBootstrapOperatorError("owner bootstrap timed out")
+            except KeyboardInterrupt:
+                print(
+                    "Interrupt received. Cleaning the armed challenge and temporary database "
+                    "capability now; wait for the cleanup result before returning to the shell.",
+                    file=output,
                 )
-                if polled.consumed:
-                    _validate_completed_state(polled)
-                    completed_state = polled
-                    break
-                diagnostics.attempt("wait-for-owner", attempt + 1, _POLL_ATTEMPTS, "pending")
-                if attempt + 1 < _POLL_ATTEMPTS:
-                    sleep(1.0)
-            if completed_state is None:
-                raise OwnerBootstrapOperatorError("owner bootstrap timed out")
+                raise
     finally:
         try:
             if challenge_digest is not None:
@@ -657,10 +728,37 @@ def execute_owner_bootstrap(
             )
         except Exception as error:
             cleanup_error = cleanup_error or error
+        try:
+            if cleanup_error is None:
+                recovered_at = clock().astimezone(UTC)
+                cleanup_records = [
+                    (operation_directory, operation, operation.approved_at),
+                ]
+                if incomplete is not None:
+                    incomplete_directory, incomplete_operation = incomplete
+                    assert recovery_approved_at is not None
+                    cleanup_records.append(
+                        (incomplete_directory, incomplete_operation, recovery_approved_at)
+                    )
+                for directory, cleaned_operation, approved_at in cleanup_records:
+                    store.write_owner_bootstrap_cleanup_recovery(
+                        directory,
+                        OwnerBootstrapCleanupRecoveryRecord(
+                            operation_id=cleaned_operation.operation_id,
+                            operation_digest=document_digest(cleaned_operation),
+                            project_id=cleaned_operation.project_id,
+                            project_number=cleaned_operation.project_number,
+                            approved_at=approved_at,
+                            recovered_at=recovered_at,
+                        ),
+                    )
+        except Exception as error:
+            cleanup_error = cleanup_error or error
         if cleanup_error is not None:
             raise OwnerBootstrapOperatorError(
                 "temporary owner-bootstrap capability cleanup was not verified"
             ) from cleanup_error
+        print("Temporary database capability removed and Data API disabled.", file=output)
 
     assert completed_state is not None
     assert initial_state is not None

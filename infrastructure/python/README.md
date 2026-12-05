@@ -277,10 +277,20 @@ operator record participates in this flow. Registration remains a separate quali
 later deployment cannot reopen bootstrap or invalidate an otherwise valid existing owner.
 
 The second approval generates a ten-minute challenge in memory, stores only its SHA-256 digest,
-opens the Platform logout/login URL, and waits for the runtime to atomically consume the marker and
-create the owner from the verified assertion. Every exit path clears this attempt's unconsumed
-challenge, deletes the temporary database identity, and disables the Data API. Standalone
-mode-0600 approval and result records are written under
+opens the Platform logout/login URL, and waits for the protocol-v2 runtime to atomically consume the
+marker and create the owner from the verified assertion on the authenticated GET. There is no
+second browser confirmation or application-cookie exchange. The task polls every three seconds,
+prints progress every ten checks, and stops when the ten-minute challenge expires; successful login
+is normally observed on the next one or two polls. On `Ctrl+C`, wait for the printed cleanup result
+before returning to the shell.
+
+If the Data API or exact operator IAM database user remains from the newest matching incomplete
+attempt, the next run displays that posture and asks whether to reuse it. It creates only the
+missing counterpart, verifies the complete capability, and continues. Unbound residue fails closed.
+Every exit path clears this attempt's unconsumed challenge, deletes the temporary database identity,
+and disables the Data API. Every verified cleanup appends `cleanup-recovery.v1.json` to the current
+attempt; reuse also appends one to the prior interrupted attempt so that it cannot claim later
+residue. Standalone mode-0600 approval, cleanup, and successful-result records are written under
 `.operator-records/staging/owner-bootstrap/<operation-id>/`. They record no raw challenge,
 assertion, issuer, subject, email, session material, database configuration, or provider payload.
 

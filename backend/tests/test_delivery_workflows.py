@@ -504,6 +504,7 @@ def test_container_builds_are_non_root_pinned_and_base_path_scoped() -> None:
     assert frontend.index(workspace_copy) < frontend.index("RUN pnpm install --frozen-lockfile")
     assert "AIFA_FRONTEND_STATIC_ROOT=/app/frontend" in frontend
     assert not (REPO_ROOT / "infrastructure/container/frontend/nginx.conf").exists()
+    assert '"--no-access-log"' in backend
 
     compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
     image_references = re.findall(r"^\s+image:\s+(\S+)$", compose, re.MULTILINE)

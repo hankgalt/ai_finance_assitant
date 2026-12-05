@@ -7,15 +7,15 @@ Sequence: `016`
 [M13](017_M13_app_platform_production_activation.md)
 
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Candidate r24
-(`20261204T164159Z-9f68f2172eb2-r24`, source `9f68f21`) completed Finance deployment and App
-Platform registration/status readback, but its Terraform-disabled Cloud Run target URIs made both
-attachments unavailable to Shared Edge. A bounded live test confirmed that retaining the internal,
-IAM-protected provider URI restores routing. No owner bootstrap ran, and r24 cannot satisfy the
-Candidate gate. Registration verification remains a read-only Candidate-qualification check over
-durable App Platform state, independent from the one-time Finance owner lifecycle. Slice 4 has not
-exited: a successor has no owner-bootstrap or Candidate product evidence. Slice 4 exits only when one exact pushed non-`main`
-revision is available to the owner at
+revision `6aa98b2`. Slice 4 is current. Candidate r28
+(`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) completed Finance deployment and App
+Platform registration. Its first standalone owner-bootstrap attempt accepted the one-use challenge
+but lost the application cookie before the clean follow-up request, so no Principal was created.
+Interrupting the poll removed the temporary database user but left the Data API enabled. r28 cannot
+satisfy the Candidate gate and must not be retried with changed application code. Registration
+verification remains a read-only Candidate-qualification check over durable App Platform state,
+independent from the one-time Finance owner lifecycle. Slice 4 exits only when one exact pushed
+non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
 
@@ -494,13 +494,14 @@ inputs stay gated before the applicable external operation; they do not reopen t
 
 Branch: `feat/platform-application-attachments`
 
-Current delivery state: **in progress on the Slice 4 work branch. Candidate r24
-(`20261204T164159Z-9f68f2172eb2-r24`) reached successful Finance deployment, App Platform
-registration, status readback, and read-only registration verification, but its disabled Cloud Run
-target URIs made the registered attachments unroutable. The operator has not created the owner.
-The successor must retain both provider-derived HTTPS `run.app` URIs and pass Finance readback
-before handoff. ADR-034 makes owner creation a standalone one-time application operation with
-temporary Data API/IAM database access and no deployment amendment.**
+Current delivery state: **in progress on the Slice 4 work branch. Candidate r28
+(`20261205T013614Z-d21b3470e60a-r28`) reached successful Finance deployment and App Platform
+registration, but its cookie-mediated owner-bootstrap protocol failed after accepting the valid
+challenge. No owner exists. The interrupted operator cleanup removed its temporary database user
+but left the Data API enabled. A successor must deploy protocol v2, refuse r28 at operator preflight,
+consume the challenge on the authenticated return, safely reuse only matching interrupted temporary
+prerequisites, and prove final cleanup before Candidate product qualification. ADR-034 keeps owner
+creation a standalone one-time application operation with no deployment amendment.**
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -1546,6 +1547,38 @@ Migration-readback contract correction on 2026-12-04:
   frontend tests and production build, and 215 infrastructure tests. The existing non-failing Vite
   `use no memo` warning remained. No migration, provider mutation, or operator-record write
   occurred.
+
+Owner-bootstrap protocol-v2 correction on 2026-12-04:
+
+- Candidate r28 (`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) deployed and registered
+  successfully. Its first standalone owner-bootstrap attempt accepted the valid challenge and
+  returned `303`, but the clean follow-up GET returned `409 OWNER_BOOTSTRAP_CHALLENGE_REQUIRED`.
+  No Principal or successful bootstrap record was created;
+- bounded live readback after the interrupted poll proved the temporary operator IAM database user
+  absent but the Cloud SQL Data API still enabled. The captured traceback showed the first
+  interrupt entering `finally` cleanup and a later interruption while Data API disablement was in
+  progress. Default Uvicorn access output also recorded the query-bearing request, violating the
+  least-data challenge contract;
+- protocol v2 makes the independently verified authenticated GET consume the one-use challenge and
+  create the owner atomically. It has no application-cookie exchange or second browser confirmation,
+  and the backend container disables Uvicorn access logs while retaining Finance's query-free
+  structured request log. A required live environment marker prevents the corrected operator from
+  running against r28;
+- polling now occurs every three seconds, prints ordinary progress every ten checks, and stops when
+  the ten-minute challenge expires. Successful login should normally be observed on the next one or
+  two checks. An interrupt tells the operator to wait for cleanup before returning to the shell;
+- a successor run may reuse Data API access or the exact operator IAM database user only when the
+  newest incomplete local approval binds the same project, project number, and active operator. It
+  creates only a missing prerequisite, re-verifies the complete capability, removes both on every
+  exit, and appends cleanup-recovery evidence to both the interrupted and current attempts only
+  after verified cleanup. Already-cleaned attempts cannot claim later residue, and unbound residue
+  remains a refusal; and
+- focused infrastructure owner-bootstrap/operator-record tests passed (28), and focused backend
+  identity, Principal, deployment-contract, and container-policy tests passed (55). The full
+  infrastructure gate passed with 223 tests plus all Terraform validations; `make verify` passed
+  with 574 backend tests, 10 skipped managed/external cases, 4 deselected tests, 73 frontend tests,
+  and the same 223 infrastructure tests. A new clean, pushed Candidate revision, deployment,
+  registration, and owner-bootstrap run are required; r28 cannot inherit this correction.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

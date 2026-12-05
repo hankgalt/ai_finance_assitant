@@ -697,8 +697,10 @@ expiry in PostgreSQL, and opens the App Platform logout/login journey. It create
 Secret Manager payload, durable bootstrap service account, deployment amendment, or Platform
 operation.
 The intended owner completes login through the Finance bootstrap route. Finance independently
-verifies the resulting assertion, requires an empty Principal table and unused durable marker,
-atomically creates the owner, consumes the challenge and marker, and reads back the owner Principal
+verifies the resulting assertion, requires bootstrap protocol version 2, an empty Principal table,
+and an unused durable marker. The authenticated GET atomically creates the owner and consumes the
+challenge and marker; it requires no second browser confirmation or application-cookie round trip.
+The operator polls every three seconds, reports bounded progress, and reads back the owner Principal
 plus method, time, and identity-contract version. The operator writes a
 mode-0600 standalone approval/result pair, then removes the temporary database user and disables
 the Data API on every exit path. It stores no challenge, assertion, issuer, subject, email, session
@@ -708,6 +710,12 @@ another browser ceremony, while invalid state or another live challenge fails cl
 runtime requests never bootstrap a Principal; later subjects are denied until a Finance Principal
 is explicitly provisioned. Platform logout ends the Platform Session; Finance Session archive and
 deletion remain separate application operations.
+An interrupted attempt may be resumed only when its local immutable approval matches the current
+project and operator. The successor reuses an existing Data API posture or operator IAM database
+user, creates only a missing prerequisite, re-verifies the complete capability, and guarantees the
+same final cleanup. Verified cleanup appends digest-bound records to the interrupted and current
+attempts; an already-cleaned attempt cannot claim later residue, and unrelated residue remains a
+refusal.
 
 ### 15.3 Handoff and lifecycle
 

@@ -53,5 +53,5 @@ COPY --from=builder --chown=10001:10001 /opt/fastembed-cache /opt/fastembed-cach
 USER 10001:10001
 EXPOSE 8080
 
-CMD ["uvicorn", "ai_finance_assistant.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
+CMD ["uvicorn", "ai_finance_assistant.api.app:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1", "--no-access-log"]
 

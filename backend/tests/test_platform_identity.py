@@ -616,7 +616,7 @@ def test_backend_platform_mode_never_bootstraps_and_resolves_operator_created_ow
     assert later.json()["error"]["code"] == "PRINCIPAL_NOT_ADMITTED"
 
 
-def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
+def test_browser_bootstrap_completes_authenticated_one_time_challenge_without_cookie(
     tmp_path: Path,
 ) -> None:
     signed = SignedPlatformFixture()
@@ -657,26 +657,17 @@ def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
             "/api/v1/identity",
             headers={"X-Comfforts-Verified-Identity": assertion},
         )
-        start = client.get(
+        complete = client.get(
             path,
             params={"bootstrap_token": BOOTSTRAP_TOKEN},
             headers={"X-Comfforts-Verified-Identity": assertion},
             follow_redirects=False,
         )
-        bootstrap_cookie = start.cookies.get("__Secure-aifa-owner-bootstrap")
-        confirm = client.get(
+        replay = client.get(
             path,
-            headers={
-                "Cookie": f"__Secure-aifa-owner-bootstrap={bootstrap_cookie}",
-                "X-Comfforts-Verified-Identity": assertion,
-            },
-        )
-        complete = client.post(
-            path,
-            headers={
-                "Cookie": f"__Secure-aifa-owner-bootstrap={bootstrap_cookie}",
-                "X-Comfforts-Verified-Identity": assertion,
-            },
+            params={"bootstrap_token": BOOTSTRAP_TOKEN},
+            headers={"X-Comfforts-Verified-Identity": assertion},
+            follow_redirects=False,
         )
         owner = client.get(
             "/api/v1/identity",
@@ -685,18 +676,12 @@ def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
         readback = app.state.services.principal_repository.owner_bootstrap_readback()
 
     assert before.status_code == 403
-    assert start.status_code == 303
-    assert bootstrap_cookie == BOOTSTRAP_TOKEN
-    assert start.headers["location"] == "/finance_assistant/api/v1/identity/bootstrap-owner"
-    set_cookie = start.headers["set-cookie"]
-    assert "HttpOnly" in set_cookie
-    assert "Secure" in set_cookie
-    assert "SameSite=strict" in set_cookie
-    assert "Path=/finance_assistant/api/v1/identity/bootstrap-owner" in set_cookie
-    assert confirm.status_code == 200
-    assert "Complete Finance owner bootstrap" in confirm.text
     assert complete.status_code == 200
+    assert "Finance owner bootstrap complete" in complete.text
+    assert "set-cookie" not in complete.headers
     assert BOOTSTRAP_TOKEN not in complete.text
+    assert replay.status_code == 409
+    assert replay.json()["error"]["code"] == "OWNER_BOOTSTRAP_UNAVAILABLE"
     assert owner.status_code == 200
     assert owner.json()["role"] == "owner"
     assert readback is not None
@@ -709,7 +694,6 @@ def test_browser_bootstrap_uses_one_time_challenge_and_persists_provenance(
 
 def test_browser_bootstrap_hides_invalid_challenge_and_identity_details(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     signed = SignedPlatformFixture()
     verifier = PlatformAssertionVerifier(
@@ -754,11 +738,6 @@ def test_browser_bootstrap_hides_invalid_challenge_and_identity_details(
             params={"bootstrap_token": "short"},
             headers={"X-Comfforts-Verified-Identity": signed.assertion()},
             follow_redirects=False,
-        )
-        monkeypatch.setattr(
-            app.state.services.principal_repository,
-            "validate_platform_owner_bootstrap_challenge",
-            lambda _: None,
         )
         cookie_attribute_injection = client.get(
             "/api/v1/identity/bootstrap-owner",

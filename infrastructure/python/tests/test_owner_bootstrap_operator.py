@@ -13,8 +13,13 @@ import pytest
 
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import CommandResult
+from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
-from finance_assistant_infrastructure.operator_records import OperatorRecordStore
+from finance_assistant_infrastructure.operator_records import (
+    OperatorRecordStore,
+    OwnerBootstrapCleanupRecoveryRecord,
+    OwnerBootstrapOperationRecord,
+)
 from finance_assistant_infrastructure.owner_bootstrap_operator import (
     _open_browser,
     execute_owner_bootstrap,
@@ -61,11 +66,25 @@ def _row(marker: str, *, consumed: bool, pending: bool = False) -> dict[str, obj
 class BootstrapRunner:
     """Stateful provider seam for one standalone owner-bootstrap operation."""
 
-    def __init__(self, *, initially_consumed: bool = False, pending: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        initially_consumed: bool = False,
+        pending: bool = False,
+        data_api_enabled: bool = False,
+        temporary_user_exists: bool = False,
+        polls_before_consumed: int = 0,
+        interrupt_on_result: bool = False,
+        bootstrap_protocol_version: str = "2",
+    ) -> None:
         self.consumed = initially_consumed
         self.pending = pending
-        self.data_api = False
-        self.user_exists = False
+        self.data_api = data_api_enabled
+        self.user_exists = temporary_user_exists
+        self.polls_before_consumed = polls_before_consumed
+        self.interrupt_on_result = interrupt_on_result
+        self.bootstrap_protocol_version = bootstrap_protocol_version
+        self.result_reads = 0
         self.calls: list[tuple[str, ...]] = []
         self.sql: list[str] = []
 
@@ -86,6 +105,10 @@ class BootstrapRunner:
                             {
                                 "name": "backend",
                                 "env": [
+                                    {
+                                        "name": "AIFA_OWNER_BOOTSTRAP_PROTOCOL_VERSION",
+                                        "value": self.bootstrap_protocol_version,
+                                    },
                                     {"name": "AIFA_IDENTITY_MODE", "value": "app_platform"},
                                     {
                                         "name": "AIFA_APP_PLATFORM_ISSUER",
@@ -153,6 +176,14 @@ class BootstrapRunner:
             if "finance_owner_bootstrap_armed_v1" in sql:
                 return self._marker("finance_owner_bootstrap_armed_v1")
             if "finance_owner_bootstrap_result_v1" in sql:
+                if self.interrupt_on_result:
+                    self.interrupt_on_result = False
+                    raise KeyboardInterrupt
+                self.result_reads += 1
+                if self.result_reads <= self.polls_before_consumed:
+                    return self._json(
+                        _row("finance_owner_bootstrap_result_v1", consumed=False, pending=True)
+                    )
                 self.consumed = True
                 self.pending = False
                 return self._json(_row("finance_owner_bootstrap_result_v1", consumed=True))
@@ -217,6 +248,7 @@ def test_operator_creates_owner_without_a_deployment_transaction(tmp_path: Path)
     directory = root / "staging/owner-bootstrap/20261204T070000Z-aaaaaaaaaaaa"
     assert (directory / "operation.v1.json").is_file()
     assert (directory / "result.v1.json").is_file()
+    assert (directory / "cleanup-recovery.v1.json").is_file()
     assert CHALLENGE not in (directory / "operation.v1.json").read_text(encoding="utf-8")
     assert CHALLENGE not in (directory / "result.v1.json").read_text(encoding="utf-8")
     assert all(CHALLENGE not in " ".join(command) for command in runner.calls)
@@ -230,6 +262,223 @@ def test_operator_creates_owner_without_a_deployment_transaction(tmp_path: Path)
     assert return_to.path == "/finance_assistant/api/v1/identity/bootstrap-owner"
     assert parse_qs(return_to.query) == {"bootstrap_token": [CHALLENGE]}
     assert "No deployment transaction, Cloud Run job, or App Platform task" in output.getvalue()
+
+
+def test_operator_polls_every_three_seconds_with_clear_browser_guidance(tmp_path: Path) -> None:
+    runner = BootstrapRunner(polls_before_consumed=2)
+    sleeps: list[float] = []
+    output = StringIO()
+
+    result = execute_owner_bootstrap(
+        store=OperatorRecordStore(tmp_path / ".operator-records"),
+        project_environment=_environment(),
+        runner=runner,  # type: ignore[arg-type]
+        diagnostics=OperatorDiagnostics("owner-bootstrap"),
+        confirm=lambda _prompt: True,
+        open_browser=lambda _url: True,
+        challenge_factory=lambda: CHALLENGE,
+        operation_nonce_factory=lambda: "d" * 12,
+        sleep=sleeps.append,
+        clock=lambda: NOW,
+        output=output,
+    )
+
+    assert result.status == "created"
+    assert sleeps == [3.0, 3.0]
+    transcript = output.getvalue()
+    assert "there is no second confirmation step" in transcript
+    assert "Polling every 3 seconds" in transcript
+    assert "next one or two polls" in transcript
+
+
+def test_interrupt_announces_and_completes_temporary_capability_cleanup(tmp_path: Path) -> None:
+    runner = BootstrapRunner(interrupt_on_result=True)
+    output = StringIO()
+
+    with pytest.raises(KeyboardInterrupt):
+        execute_owner_bootstrap(
+            store=OperatorRecordStore(tmp_path / ".operator-records"),
+            project_environment=_environment(),
+            runner=runner,  # type: ignore[arg-type]
+            diagnostics=OperatorDiagnostics("owner-bootstrap"),
+            confirm=lambda _prompt: True,
+            open_browser=lambda _url: True,
+            challenge_factory=lambda: CHALLENGE,
+            operation_nonce_factory=lambda: "e" * 12,
+            sleep=lambda _seconds: None,
+            clock=lambda: NOW,
+            output=output,
+        )
+
+    assert runner.data_api is False
+    assert runner.user_exists is False
+    assert runner.pending is False
+    operation_directory = (
+        tmp_path / ".operator-records/staging/owner-bootstrap/20261204T070000Z-eeeeeeeeeeee"
+    )
+    assert (operation_directory / "cleanup-recovery.v1.json").is_file()
+    assert "Interrupt received" in output.getvalue()
+    assert "Temporary database capability removed and Data API disabled" in output.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("data_api_enabled", "temporary_user_exists", "expect_allow_patch", "expect_user_create"),
+    [
+        (True, False, False, True),
+        (False, True, True, False),
+        (True, True, False, False),
+    ],
+)
+def test_matching_incomplete_attempt_can_reuse_any_residual_capability_posture(
+    tmp_path: Path,
+    *,
+    data_api_enabled: bool,
+    temporary_user_exists: bool,
+    expect_allow_patch: bool,
+    expect_user_create: bool,
+) -> None:
+    root = tmp_path / ".operator-records"
+    store = OperatorRecordStore(root)
+    interrupted_id = "20261204T065900Z-" + "f" * 12
+    interrupted_directory = store.create_owner_bootstrap_directory(interrupted_id)
+    store.write_owner_bootstrap_operation(
+        interrupted_directory,
+        OwnerBootstrapOperationRecord(
+            operation_id=interrupted_id,
+            project_id=PROJECT_ID,
+            project_number=PROJECT_NUMBER,
+            backend_revision="finance-backend-00023-old",
+            operator_account=ACCOUNT,
+            temporary_database_roles=(
+                "cloudsqlsuperuser",
+                f"finance-migration@{PROJECT_ID}.iam",
+            ),
+            approved_at=NOW - timedelta(minutes=1),
+        ),
+    )
+    runner = BootstrapRunner(
+        data_api_enabled=data_api_enabled,
+        temporary_user_exists=temporary_user_exists,
+    )
+    prompts: list[str] = []
+
+    def confirm(prompt: str) -> bool:
+        prompts.append(prompt)
+        return True
+
+    result = execute_owner_bootstrap(
+        store=store,
+        project_environment=_environment(),
+        runner=runner,  # type: ignore[arg-type]
+        diagnostics=OperatorDiagnostics("owner-bootstrap"),
+        confirm=confirm,
+        open_browser=lambda _url: True,
+        challenge_factory=lambda: CHALLENGE,
+        operation_nonce_factory=lambda: "1" * 12,
+        sleep=lambda _seconds: None,
+        clock=lambda: NOW,
+    )
+
+    assert result.status == "created"
+    assert prompts[0] == "Reuse this capability and guarantee cleanup in this run? [y/N] "
+    assert (interrupted_directory / "cleanup-recovery.v1.json").is_file()
+    retry_directory = root / "staging/owner-bootstrap/20261204T070000Z-111111111111"
+    assert (retry_directory / "cleanup-recovery.v1.json").is_file()
+    allow_patches = [
+        call
+        for call in runner.calls
+        if call[:3] == ("sql", "instances", "patch") and "--data-api-access=ALLOW_DATA_API" in call
+    ]
+    user_creates = [call for call in runner.calls if call[:3] == ("sql", "users", "create")]
+    assert bool(allow_patches) is expect_allow_patch
+    assert bool(user_creates) is expect_user_create
+    assert runner.data_api is False
+    assert runner.user_exists is False
+
+
+def test_unmatched_residual_capability_refuses_without_mutation(tmp_path: Path) -> None:
+    runner = BootstrapRunner(data_api_enabled=True)
+
+    with pytest.raises(
+        RuntimeError,
+        match="exists without a matching incomplete owner-bootstrap operation",
+    ):
+        execute_owner_bootstrap(
+            store=OperatorRecordStore(tmp_path / ".operator-records"),
+            project_environment=_environment(),
+            runner=runner,  # type: ignore[arg-type]
+            diagnostics=OperatorDiagnostics("owner-bootstrap"),
+            confirm=lambda _prompt: pytest.fail("unmatched residue must not prompt or mutate"),
+            clock=lambda: NOW,
+        )
+
+    assert runner.data_api is True
+    assert runner.user_exists is False
+
+
+def test_cleaned_incomplete_attempt_cannot_claim_later_residue(tmp_path: Path) -> None:
+    root = tmp_path / ".operator-records"
+    store = OperatorRecordStore(root)
+    operation_id = "20261204T065900Z-" + "f" * 12
+    operation_directory = store.create_owner_bootstrap_directory(operation_id)
+    operation = OwnerBootstrapOperationRecord(
+        operation_id=operation_id,
+        project_id=PROJECT_ID,
+        project_number=PROJECT_NUMBER,
+        backend_revision="finance-backend-00023-old",
+        operator_account=ACCOUNT,
+        temporary_database_roles=(
+            "cloudsqlsuperuser",
+            f"finance-migration@{PROJECT_ID}.iam",
+        ),
+        approved_at=NOW - timedelta(minutes=1),
+    )
+    store.write_owner_bootstrap_operation(operation_directory, operation)
+    store.write_owner_bootstrap_cleanup_recovery(
+        operation_directory,
+        OwnerBootstrapCleanupRecoveryRecord(
+            operation_id=operation.operation_id,
+            operation_digest=document_digest(operation),
+            project_id=operation.project_id,
+            project_number=operation.project_number,
+            approved_at=operation.approved_at,
+            recovered_at=NOW,
+        ),
+    )
+    runner = BootstrapRunner(data_api_enabled=True)
+
+    with pytest.raises(
+        RuntimeError,
+        match="exists without a matching incomplete owner-bootstrap operation",
+    ):
+        execute_owner_bootstrap(
+            store=store,
+            project_environment=_environment(),
+            runner=runner,  # type: ignore[arg-type]
+            diagnostics=OperatorDiagnostics("owner-bootstrap"),
+            confirm=lambda _prompt: pytest.fail("cleaned attempt must not claim later residue"),
+            clock=lambda: NOW,
+        )
+
+    assert runner.data_api is True
+    assert runner.user_exists is False
+
+
+def test_operator_refuses_backend_without_current_bootstrap_protocol(tmp_path: Path) -> None:
+    runner = BootstrapRunner(bootstrap_protocol_version="1")
+
+    with pytest.raises(RuntimeError, match="owner-bootstrap posture is invalid"):
+        execute_owner_bootstrap(
+            store=OperatorRecordStore(tmp_path / ".operator-records"),
+            project_environment=_environment(),
+            runner=runner,  # type: ignore[arg-type]
+            diagnostics=OperatorDiagnostics("owner-bootstrap"),
+            confirm=lambda _prompt: pytest.fail("old backend must refuse before approval"),
+            clock=lambda: NOW,
+        )
+
+    assert runner.data_api is False
+    assert runner.user_exists is False
 
 
 def test_existing_consumed_state_is_an_idempotent_unchanged_result(tmp_path: Path) -> None:
