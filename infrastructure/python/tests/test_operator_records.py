@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,9 @@ from finance_assistant_infrastructure.environment import (
     FinanceEnvironmentError,
     load_finance_environment,
 )
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import (
     DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
     DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH,
@@ -605,3 +608,71 @@ def test_intent_confirmation_displays_scope_and_requires_explicit_yes(
     assert "does not create a Terraform plan" in output
     monkeypatch.setattr("builtins.input", lambda _: "")
     assert deployment_cli._confirm_intent(intent) is False
+
+
+def test_deployment_result_file_is_private_new_and_exact(tmp_path: Path) -> None:
+    """Keep the wizard's machine channel owner-private and separate from presentation output."""
+
+    result = {
+        "deployment_id": "20261205T120000Z-aaaaaaaaaaaa-r32",
+        "record_directory": "staging/candidate/20261205T120000Z-aaaaaaaaaaaa-r32",
+    }
+    path = (tmp_path / "intent-result.json").resolve()
+
+    deployment_cli._write_result_file(
+        path,
+        result,
+        OperatorDiagnostics("deployment-intent"),
+    )
+
+    assert json.loads(path.read_text(encoding="utf-8")) == result
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(OperatorRecordError, match="already exists"):
+        deployment_cli._write_result_file(
+            path,
+            result,
+            OperatorDiagnostics("deployment-intent"),
+        )
+    with pytest.raises(OperatorRecordError, match="must be absolute"):
+        deployment_cli._write_result_file(
+            Path("intent-result.json"),
+            result,
+            OperatorDiagnostics("deployment-intent"),
+        )
+
+
+def test_deployment_result_file_records_unexpected_filesystem_error_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Classify a non-OS filesystem exception at the result-file boundary exactly once."""
+
+    output = StringIO()
+    diagnostics = OperatorDiagnostics(
+        "deployment-intent",
+        output=output,
+        diagnostic_id_factory=lambda: "1" * 32,
+        clock=lambda: datetime(2026, 12, 5, 12, 0, tzinfo=UTC),
+    )
+
+    def unexpected_open(*_arguments: object, **_keywords: object) -> int:
+        """Raise one unforeseen adapter failure without exposing private text normally."""
+
+        raise RuntimeError("private result-file failure")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.deployment_cli.os.open",
+        unexpected_open,
+    )
+
+    with pytest.raises(UnexpectedInfrastructureError) as raised:
+        deployment_cli._write_result_file(
+            (tmp_path / "intent-result.json").resolve(),
+            {"status": "created"},
+            diagnostics,
+        )
+
+    assert raised.value.diagnostic_id == "1" * 32
+    assert "private result-file failure" not in str(raised.value)
+    assert output.getvalue().count("event=unexpected-error") == 1
+    assert "private result-file failure" not in output.getvalue()

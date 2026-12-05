@@ -250,7 +250,8 @@ stage "Create the immutable Finance deployment intent"
 INTENT_RESULT="$TEMP_DIR/intent-result.json"
 make -C "$REPO_ROOT" app-platform-deployment-intent \
   QUALIFICATION_KIND="$QUALIFICATION_KIND" \
-  TARGET_ENVIRONMENT="$TARGET_ENVIRONMENT" | tee "$INTENT_RESULT"
+  TARGET_ENVIRONMENT="$TARGET_ENVIRONMENT" \
+  DEPLOYMENT_INTENT_RESULT_FILE="$INTENT_RESULT"
 DEPLOYMENT_ID=$(jq -er '.deployment_id' "$INTENT_RESULT")
 RECORD_DIRECTORY=$(jq -er '.record_directory' "$INTENT_RESULT")
 TRANSACTION="$REPO_ROOT/.operator-records/$RECORD_DIRECTORY"

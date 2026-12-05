@@ -18,7 +18,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify app-platform-candidate-qualify bootstrap-owner \
-	app-platform-candidate-preflight app-platform-candidate
+	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
 .PHONY: backend-sync backend-dev backend-check infrastructure-python-sync \
@@ -289,7 +289,10 @@ app-platform-candidate-runs-preflight:
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli intent-create --qualification-kind "$(QUALIFICATION_KIND)" --target-environment "$(TARGET_ENVIRONMENT)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
+		intent-create \
+		--qualification-kind "$(QUALIFICATION_KIND)" \
+		--target-environment "$(TARGET_ENVIRONMENT)" $(if $(strip $(DEPLOYMENT_INTENT_RESULT_FILE)),--result-file "$(abspath $(DEPLOYMENT_INTENT_RESULT_FILE))",)
 
 ## Import one application-validated Platform bundle projection into an immutable transaction.
 app-platform-bundle-import:

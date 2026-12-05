@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -15,6 +16,7 @@ from finance_assistant_infrastructure.environment import (
     FinanceEnvironmentError,
     load_finance_environment,
 )
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     GcpProjectLifecycle,
@@ -22,6 +24,11 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectConfigurationError,
     ProjectOperationError,
     load_project_environment,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -154,6 +161,46 @@ def _success_document(
     }
 
 
+def _write_result_file(
+    path: Path,
+    document: Mapping[str, object],
+    diagnostics: OperatorDiagnostics,
+) -> None:
+    """Write one bounded machine result to an absolute, new, mode-0600 file.
+
+    The optional file is an ephemeral caller-owned transport separate from the durable deployment
+    transaction. It is created only after the intent succeeds, never overwrites an existing path,
+    contains exactly the same bounded JSON printed by the CLI, and records no provider payload or
+    secret. Expected filesystem refusals become ``OperatorRecordError``; an unforeseen filesystem
+    exception is recorded once through the infrastructure diagnostic boundary.
+    """
+
+    if not path.is_absolute():
+        raise OperatorRecordError("deployment result file path must be absolute")
+    rendered = json.dumps(document, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            descriptor = None
+            output.write(rendered)
+    except FileExistsError as error:
+        raise OperatorRecordError("deployment result file already exists") from error
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        raise OperatorRecordError("deployment result file could not be created") from error
+    except Exception as error:
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        raise diagnostics.unexpected("write-result-file", error) from error
+    finally:
+        if descriptor is not None:
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Create one approved staging deployment intent without external mutation."""
 
@@ -185,8 +232,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
         type=Path,
         default=DEFAULT_OPERATOR_RECORDS_ROOT,
     )
+    parser.add_argument(
+        "--result-file",
+        type=Path,
+        help="Write the bounded success document to one new absolute mode-0600 file.",
+    )
     selected = parser.parse_args(arguments)
+    diagnostics: OperatorDiagnostics | None = None
     try:
+        active_diagnostics = OperatorDiagnostics(
+            "deployment-intent",
+            debug=debug_enabled(False, os.environ),
+        )
+        diagnostics = active_diagnostics
         project_environment = load_project_environment(
             os.environ,
             selected.project_environment_file,
@@ -239,8 +297,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if not _confirm_intent(intent):
             raise OperatorRecordError("deployment intent was not approved")
         directory = store.write_intent(intent, runtime_profile)
+        result = _success_document(intent, directory, selected.records_root)
+        if selected.result_file is not None:
+            _write_result_file(selected.result_file, result, active_diagnostics)
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance deployment operation failed: {error}", file=sys.stderr)
+        return 3
     except (
         FinanceEnvironmentError,
+        OperatorDiagnosticsError,
         OperatorRecordError,
         ProjectConfigurationError,
         ProjectOperationError,
@@ -248,8 +313,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     ) as error:
         print(f"Finance deployment operation refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        if diagnostics is None:
+            diagnostics = OperatorDiagnostics("deployment-intent")
+        unexpected = diagnostics.unexpected("entrypoint", error)
+        print(f"Finance deployment operation failed: {unexpected}", file=sys.stderr)
+        return 3
 
-    result = _success_document(intent, directory, selected.records_root)
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0
 

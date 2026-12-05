@@ -93,6 +93,13 @@ and writes under the separate `release` directory. Dirty intent writes under `di
 branch and clean or modified source, binds its exact local snapshot, and is testing-only. M12
 rejects production intent.
 
+The end-to-end `app-platform-candidate` wizard passes a private temporary
+`DEPLOYMENT_INTENT_RESULT_FILE` to that same Make target. The CLI creates the file at mode 0600
+after the immutable intent succeeds, and the wizard reads deployment identifiers only from that
+dedicated machine document. Interactive prompts, Make recipe output, and the human-readable JSON
+copy remain presentation output and are never parsed. Standalone intent creation does not require
+the result-file variable.
+
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
 `knowledge/`, `attachments/`, `handoff/`, and `qualification/`

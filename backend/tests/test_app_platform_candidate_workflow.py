@@ -15,6 +15,13 @@ DATABASE_PRIVILEGE_WRAPPER = (
 REFERENCE_WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/release-shared-knowledge.sh"
 
 
+def _write_executable(path: Path, content: str) -> None:
+    """Create one executable test adapter with exact supplied content."""
+
+    path.write_text(content, encoding="utf-8")
+    path.chmod(0o700)
+
+
 def _library(document: str) -> str:
     return document.split("# STAGES:", maxsplit=1)[0]
 
@@ -34,6 +41,86 @@ def test_candidate_wizard_uses_the_unchanged_shared_library_and_six_stages() -> 
         text=True,
     )
     assert syntax.returncode == 0, syntax.stderr
+
+
+def test_candidate_wizard_reads_intent_result_from_dedicated_machine_channel(
+    tmp_path: Path,
+) -> None:
+    """Presentation noise must never enter the JSON document parsed after intent creation."""
+
+    repository = tmp_path / "repository"
+    script = repository / "infrastructure/terraform/scripts/app-platform-candidate.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text(WIZARD.read_text(encoding="utf-8"), encoding="utf-8")
+    script.chmod(0o700)
+    bundle = tmp_path / "integration-bundle.v3.json"
+    bundle.write_text("{}\n", encoding="utf-8")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    deployment_id = "20261205T120000Z-aaaaaaaaaaaa-r32"
+    record_directory = f"staging/candidate/{deployment_id}"
+    make_adapter = """#!/usr/bin/env bash
+set -euo pipefail
+case " $* " in
+  *" app-platform-deployment-intent "*)
+    emit_result() {
+      printf '{"deployment_id":"%s","record_directory":"%s"}\\n' \
+        "$FAKE_DEPLOYMENT_ID" "$FAKE_RECORD_DIRECTORY"
+    }
+    result_file=""
+    for argument in "$@"; do
+      case "$argument" in
+        DEPLOYMENT_INTENT_RESULT_FILE=*)
+          result_file=${argument#DEPLOYMENT_INTENT_RESULT_FILE=}
+          ;;
+      esac
+    done
+    mkdir -p "$FAKE_REPO_ROOT/.operator-records/$FAKE_RECORD_DIRECTORY/handoff"
+    printf 'make: Entering directory presentation noise\\n'
+    printf 'Create this exact deployment intent? [y/N] y\\n'
+    if [[ -n "$result_file" ]]; then
+      umask 077
+      emit_result > "$result_file"
+    else
+      emit_result
+    fi
+    ;;
+  *" app-platform-handoff-create "*)
+    handoff="$FAKE_REPO_ROOT/.operator-records/$FAKE_RECORD_DIRECTORY/handoff"
+    printf '{}\\n' > "$handoff/application-handoff-request.v1.json"
+    ;;
+esac
+"""
+    _write_executable(tools / "make", make_adapter)
+    for tool in ("git", "gh", "gcloud", "terraform", "docker"):
+        _write_executable(tools / tool, "#!/usr/bin/env bash\nexit 0\n")
+    environment = dict(os.environ)
+    environment["FAKE_DEPLOYMENT_ID"] = deployment_id
+    environment["FAKE_RECORD_DIRECTORY"] = record_directory
+    environment["FAKE_REPO_ROOT"] = str(repository)
+    environment["PATH"] = f"{tools}{os.pathsep}{environment['PATH']}"
+
+    completed = subprocess.run(
+        [
+            "bash",
+            str(script),
+            "candidate",
+            "staging",
+            str(bundle),
+            "sha256:" + "a" * 64,
+        ],
+        input="\n",
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "make: Entering directory presentation noise" in completed.stdout
+    assert f"Deployment ID: {deployment_id}" in completed.stdout
+    assert "Setup complete" in completed.stdout
 
 
 def test_finance_knowledge_wizard_uses_the_shared_library_and_eight_stages() -> None:
@@ -354,3 +441,27 @@ def test_candidate_make_target_requires_the_prerequisite_platform_bundle() -> No
     assert '"$(TARGET_ENVIRONMENT)"' in target
     assert '"$(abspath $(INTEGRATION_BUNDLE))"' in target
     assert '"$(INTEGRATION_BUNDLE_DIGEST)"' in target
+
+
+def test_deployment_intent_make_target_forwards_optional_private_result_file() -> None:
+    """Keep the wizard-to-CLI machine channel explicit without changing standalone operation."""
+
+    completed = subprocess.run(
+        [
+            "make",
+            "-n",
+            "--no-print-directory",
+            "app-platform-deployment-intent",
+            "QUALIFICATION_KIND=candidate",
+            "TARGET_ENVIRONMENT=staging",
+            "DEPLOYMENT_INTENT_RESULT_FILE=/tmp/finance-intent-result.json",
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "--result-file" in completed.stdout
+    assert "/tmp/finance-intent-result.json" in completed.stdout

@@ -619,13 +619,14 @@ part of the operator model:
 | r29 (`ae1c9447385f`) | Database privileges incorrectly required temporary capability to start absent | Reuse and verify present Data API/user capability, create only missing capability, then clean both |
 | r30 (`fbf1c9fadbee`) | Backend exited before Uvicorn because Cloud Run string `"2"` could not satisfy integer `Literal[2]` | Runtime contract uses exact string `Literal["2"]` |
 | r31 (`5f2e0fa1babc`) | Finance deployment, atomic registration, registration verification, and owner bootstrap succeeded; Candidate product evidence remains absent | Preserve the owner; the implemented qualifier must evaluate a newly deployed successor source revision |
+| r31 end-to-end wrapper | Deployment Intent succeeded, but presentation output from nested Make and its approval prompt was piped into `jq`; the operator completed r31 through the unchanged granular tasks | The deployment CLI now writes a separate private mode-0600 machine result when requested; the wizard parses only that file and leaves human output unparsed |
 
 Latest deterministic verification for the qualification implementation:
 
 | Check | Actual result |
 |---|---|
-| `make app-platform-infrastructure-check` | Passed: 234 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
-| `make verify` | Passed: 575 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 234 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
+| `make app-platform-infrastructure-check` | Passed: 236 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
+| `make verify` | Passed: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 236 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
 | focused registration and application-contract tests after the Slice 6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
 | r31 `app-platform-registration-verify` | Passed read-only: source `5f2e0fa1babc703eb6e2af05d81d34fe2e4106c3`, attachment revision 31, active generation 30 |
 | r31 `bootstrap-owner` | Passed: one active owner created, singleton consumed, temporary IAM database user removed, Data API disabled, no secret payload recorded |

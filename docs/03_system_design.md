@@ -749,6 +749,11 @@ schema-migration evidence, reads both targets, and returns one complete attachme
 operator wizard sequences those interfaces and retains owner-private inputs, plans, records,
 readbacks, handoff documents, and qualification evidence under the target environment and
 qualification kind. It never persists Qdrant or provider credential payloads.
+Deployment-intent presentation output is not a machine contract: the end-to-end wizard supplies a
+private caller-owned result path, and the deployment CLI writes the bounded intent result there at
+mode 0600 after durable creation. The wizard parses only that document, so interactive prompts and
+Make output cannot alter transaction selection. Standalone intent creation continues to print the
+same bounded result for the human operator without requiring a result path.
 
 Knowledge release has one resumable staged/end-to-end operator interface:
 `make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate, Release, or dirty-test
