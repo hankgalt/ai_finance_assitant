@@ -23,9 +23,11 @@ Status snapshot: 2026-12-04
   transaction refused to reuse r28's residual Data API posture. Candidate r30
   (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`) corrected that path and reached attachment
   apply, but backend revision `finance-backend-00008-997` failed before Uvicorn startup because the
-  string environment value `"2"` could not satisfy integer `Literal[2]`. No Principal exists.
-  Registration verification remains a separate read-only Candidate-qualification check over
-  durable App Platform-owned state.
+  string environment value `"2"` could not satisfy integer `Literal[2]`. Candidate r31
+  (`20261205T034013Z-5f2e0fa1babc-r31`, source `5f2e0fa`) corrected that runtime contract, completed
+  Finance deployment, App Platform registration, and the separate read-only registration
+  verification, then created the durable owner through the standalone browser ceremony with
+  verified temporary database identity/Data API cleanup.
 - The first r24 deployment-bound bootstrap job and its follow-up privilege amendment both failed
   safely before the singleton bootstrap state was armed. Those attempts exposed the wrong
   lifecycle seam: initial owner creation does not belong to one immutable deployment transaction.
@@ -36,23 +38,17 @@ Status snapshot: 2026-12-04
   account, secret, database user, Deployment Intent, or amendment is required.
 - **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
-  `api`, and passing the route, identity, product, rollback, and evidence gate at
+  `api`, and passing the registration, route, identity, product, cleanup, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit and push the runtime protocol-marker representation correction,
-  then produce a successor Candidate. The backend must load Cloud Run's string value `"2"` as the
-  exact protocol-v2 marker before attachment startup can pass. Database privileges and owner
-  bootstrap already reuse present Data API access or the exact active-operator IAM database user,
-  create only missing capability, verify the required role set, and remove both on every execution
-  path. Protocol v2 then consumes the operator-approved challenge on the authenticated browser
-  return without an application-cookie round trip and disables query-bearing Uvicorn access logs.
-  The existing unused
-  `principal_bootstrap_state` singleton is the required starting posture; it is updated and
-  consumed atomically rather than recreated. Owner bootstrap must refuse the r28 backend because it
-  lacks the explicit protocol-v2 posture marker. After the successor owner succeeds, run the
-  credential-free EVAL-21 product gate.
-  App Platform must also expose its reviewed whole-generation rollback/restoration lifecycle
-  through a supported operator interface; that evidence remains required for the final Slice 4
-  gate.
+- **Immediate next step:** Implement the dedicated M12 Candidate qualification operator entry point
+  over the existing App Platform-capable deployed Playwright journey, then produce and register a
+  successor Candidate because that tracked implementation changes the evaluated source revision.
+  The retained owner is reread and `bootstrap-owner` must return `unchanged`; it is not recreated.
+  Verify the successor's exact registration in place and run the credential-free EVAL-21
+  Candidate-applicable route, identity, direct-origin, product, cleanup, and evidence groups. The
+  historical M11 `qualify-private-demo` wrapper is not an M12 entry point. Whole-generation
+  rollback/restoration is deferred from both Candidate slices and is a mandatory Slice 6 entry gate
+  before Accepted Source staging qualification begins.
 - **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
   activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
   and prove credential-free restoration before the revision may proceed toward `main`.

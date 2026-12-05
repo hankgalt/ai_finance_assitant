@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.4 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-01
+Version 2.5 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-04
 
 ## 1. Evaluation principles
 
@@ -51,8 +51,8 @@ Maintain reviewable datasets with stable case IDs:
   single-use owner bootstrap, disabled and unknown identities, and Finance authorization matrices;
 - application adoption: Version 3 bundle/request fixtures, canonical complete attachment sets,
   mismatched identifiers, fake target readback, atomic activation/refusal, longest-mount routing,
-  lifecycle guards, whole-generation rollback/restoration, and revision-scoped Candidate and
-  Accepted Source manifests.
+  lifecycle guards, and revision-scoped Candidate manifests; Accepted Source qualification adds
+  live whole-generation rollback/restoration before either staging profile may qualify.
 
 Dataset size targets can grow after difficulty and independence review. Do not inflate corpus or test counts with paraphrases that exercise the same behavior.
 
@@ -82,7 +82,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
-| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact non-`main` Candidate Qualification and main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; critical product journeys, rollback/restoration, and destruction refusal pass; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact non-`main` Candidate Qualification and main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; and critical product journeys and destruction refusal pass for Candidate. Slice 6 additionally requires and proves whole-generation rollback/restoration before Accepted Source staging qualification; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -125,8 +125,12 @@ register Finance. Slice 4 registers one exact committed, clean, pushed non-`main
 qualifies its owner-only credential-free Candidate route. Slice 5 binds a separate owner-only
 live-provider activation to that same exact SHA, qualifies it, and proves restoration to
 credential-free. Both Candidate records are prerequisites for merge but are not release
-qualification. Slice 6 reconciles the distinct exact accepted `main` revision as staging and first
-repeats credential-free qualification, then separately repeats owner-only live-provider
+qualification. Candidate qualification proves complete-set activation and failure isolation but
+does not exercise App Platform generation rollback. Slice 6 cannot begin either Accepted Source
+profile until the canonical App Platform operator interface for whole-generation rollback and
+restoration is available and its exact evidence contract is accepted. Slice 6 then reconciles the
+distinct exact accepted `main` revision as staging, exercises and restores that lifecycle, first
+repeats credential-free qualification, and separately repeats owner-only live-provider
 qualification and profile rollback. A tracked source, contract, target, image, runtime profile,
 platform generation, or material configuration change invalidates the affected evidence.
 Evidence-only branches record completed main-revision results; they do not run or inherit Release
@@ -142,13 +146,13 @@ The gate contains these required groups:
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.
 3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
-   assertion/JWKS contract, strip visitor input, and fail closed; after candidate route activation,
-   the deployment-bound operator validates the exact active generation, uses one temporary
-   secret-backed challenge to arm deployed Cloud SQL through its dedicated in-network job; the job
-   retrieves and CRC32C-verifies that version at execution rather than requiring it during
-   foundation apply. The operator destroys that version, opens the logout/login ceremony, and reads
-   back one owner with exact method, time,
-   bundle-digest, identity-version, execution, and generation provenance. Ordinary runtime requests cannot bootstrap;
+   assertion/JWKS contract, strip visitor input, and fail closed. After candidate route activation,
+   the standalone Finance owner-bootstrap operator validates the live backend and empty schema-v6
+   Principal store, temporarily obtains the exact approved database capability, arms the existing
+   singleton with only a one-use challenge digest and expiry, and opens the logout/login ceremony.
+   The authenticated return atomically creates the owner and consumes that marker; the operator
+   reads back the exact Principal/method/time/identity-version result and proves removal of the
+   temporary database identity and Data API access. Ordinary runtime requests cannot bootstrap;
    later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
    unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
    are denied.
@@ -166,9 +170,12 @@ The gate contains these required groups:
    model usage, market provenance, news attribution, log/trace redaction, secret/payload exclusion,
    and data cleanup. It must also prove credential-free restoration and cannot claim ordinary-user
    or simultaneous mixed-mode provider access.
-7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** complete-generation failure isolation,
-   rollback and restoration pass; application suspension is distinct from target destruction; and
-   active, missing, stale, partial, or mismatched detachment evidence refuses before mutation.
+7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** Candidate qualification proves
+   complete-generation failure isolation and active, missing, stale, partial, or mismatched
+   detachment-evidence refusal without mutating the active generation. As the Slice 6 entry gate,
+   Accepted Source qualification additionally requires the canonical Platform operator interface,
+   then exercises complete-generation rollback and restoration before either staging profile may
+   qualify. Application suspension remains distinct from target destruction.
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
    environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
    failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results

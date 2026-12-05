@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.31 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-03
+Version 1.32 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-04
 
 ## 1. Architecture principles
 
@@ -803,17 +803,19 @@ kind when it performs source/project preflight and creates the immutable Deploym
 import then derives its admissible Platform posture from that intent; an operator parameter cannot
 create or promote Release authority.
 
-Registration is not rollback evidence. Finance requires the active complete generation to be
-rolled back through App Platform's reviewed whole-generation lifecycle, read back, and restored,
-with exact Platform source and generation digests recorded by the canonical Platform operator
-interface. Finance stops if that interface is unavailable; it does not import or call App Platform
-internal modules to bypass the public ownership boundary, and it does not accept an arbitrary
-operator-supplied file as rollback evidence. Finance retains the exact prerequisite Platform
-Integration Bundle and its independently returned digest as transaction input. Platform handoff,
-registration, and active-generation results remain authoritative in the App Platform repository;
-Finance reads them in place through the separate registration-verification surface when that gate
-is required. The bundle digest must match the received bytes before Finance projects or imports
-the document.
+Registration is not rollback evidence. Candidate qualification requires exact complete-generation
+activation and failure isolation, but neither the credential-free nor live-provider Candidate gate
+mutates the active generation to prove rollback. Before Slice 6 may begin Accepted Source staging
+qualification, Finance requires the canonical App Platform operator interface to roll back the
+active complete generation, read it back, and restore it with exact Platform source and generation
+digests. Finance stops Slice 6 if that interface is unavailable; it does not import or call App
+Platform internal modules to bypass the public ownership boundary, and it does not accept an
+arbitrary operator-supplied file as rollback evidence. Finance retains the exact prerequisite
+Platform Integration Bundle and its independently returned digest as transaction input. Platform
+handoff, registration, and active-generation results remain authoritative in the App Platform
+repository; Finance reads them in place through the separate registration-verification surface
+when that gate is required. The bundle digest must match the received bytes before Finance projects
+or imports the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process

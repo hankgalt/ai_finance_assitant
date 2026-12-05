@@ -420,12 +420,11 @@ remain omitted.
 
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
-Make/CLI surface. The preflight requires explicit acknowledgement of that known limitation, and
-the wizard stops after product qualification rather than accepting an arbitrary evidence path,
-treating product evidence as rollback proof, or invoking a Platform-internal module. Slice 4
-remains in progress until App Platform emits exact source- and generation-bound rollback/
-restoration evidence through a supported interface and Finance validates that evidence into the
-same transaction.
+Make/CLI surface. That limitation does not block credential-free or live-provider Candidate
+qualification. It is a Slice 6 entry blocker: Accepted Source staging qualification cannot begin
+until App Platform emits exact source- and generation-bound rollback/restoration evidence through a
+supported interface and Finance validates that evidence. Finance never accepts an arbitrary
+evidence path, treats product evidence as rollback proof, or invokes a Platform-internal module.
 
 ## Historical M11 Terraform
 
