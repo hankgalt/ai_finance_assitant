@@ -26,6 +26,9 @@ const priorEvidenceCount = Number.parseInt(
 const enabled = process.env.AIFA_RUN_DEPLOYED_QUALIFICATION === "true";
 const appPlatformCandidate =
   process.env.AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION === "true";
+const marketHistoryStartDate =
+  process.env.AIFA_DEPLOYMENT_MARKET_START_DATE ?? "";
+const marketHistoryEndDate = process.env.AIFA_DEPLOYMENT_MARKET_END_DATE ?? "";
 const revision = process.env.AIFA_DEPLOYMENT_REVISION ?? "";
 const evidencePath = process.env.AIFA_DEPLOYMENT_EVIDENCE_TEMP ?? "";
 const priorEvidencePath = process.env.AIFA_PRIOR_EVIDENCE_FILE ?? "";
@@ -369,11 +372,22 @@ test("qualifies the assembled credential-free private demo", async ({
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Market" }).click();
+    if (appPlatformCandidate) {
+      expect(marketHistoryStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryStartDate <= marketHistoryEndDate).toBeTruthy();
+      await page.getByLabel("From").fill(marketHistoryStartDate);
+      await page.getByLabel("To").fill(marketHistoryEndDate);
+    }
     await page.getByRole("button", { name: "View market data" }).click();
     await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
-    await expect(
-      page.getByRole("table", { name: "Daily provider observations" }),
-    ).toBeVisible();
+    const historyTable = page.getByRole("table", {
+      name: "Daily provider observations",
+    });
+    await expect(historyTable).toBeVisible();
+    if (appPlatformCandidate) {
+      await expect(historyTable.getByRole("row")).toHaveCount(3);
+    }
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Goals" }).click();

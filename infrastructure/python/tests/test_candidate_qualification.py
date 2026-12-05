@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -379,6 +380,35 @@ def _posture(readback: FinanceAttachmentReadback) -> CompleteAttachmentPosture:
     )
 
 
+def test_playwright_runner_pins_the_credential_free_market_fixture_window(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Keep deployed synthetic-history qualification independent of workstation time."""
+
+    captured_environment: dict[str, str] = {}
+
+    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        """Capture only the subprocess environment and return one successful journey."""
+
+        captured_environment.update(cast(dict[str, str], kwargs["env"]))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    qualification.PlaywrightQualificationRunner(
+        OperatorDiagnostics("candidate-qualification"),
+        repository_root=tmp_path,
+    ).run(
+        revision=REVISION,
+        backend_image="backend@sha256:" + "1" * 64,
+        frontend_image="frontend@sha256:" + "2" * 64,
+        result_path=tmp_path / "candidate-result.json",
+    )
+
+    assert captured_environment["AIFA_DEPLOYMENT_MARKET_START_DATE"] == "2026-10-23"
+    assert captured_environment["AIFA_DEPLOYMENT_MARKET_END_DATE"] == "2026-10-26"
+
+
 def test_credential_free_posture_rejects_secret_backed_live_provider_binding() -> None:
     """A live-provider variable name fails even when its Secret Manager value stays unread."""
 
@@ -591,6 +621,11 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
     assert 'import { formatPrincipalLabel } from "../../src/app/identityPresentation";' in journey
     assert 'import type { PrincipalView } from "../../src/types/contracts";' in journey
     assert "formatPrincipalLabel(identity)" in journey
+    assert "AIFA_DEPLOYMENT_MARKET_START_DATE" in journey
+    assert "AIFA_DEPLOYMENT_MARKET_END_DATE" in journey
+    assert 'getByLabel("From").fill(marketHistoryStartDate)' in journey
+    assert 'getByLabel("To").fill(marketHistoryEndDate)' in journey
+    assert 'historyTable.getByRole("row")).toHaveCount(3)' in journey
 
 
 def test_candidate_result_is_mode_0600_immutable_and_rebinds_every_local_digest(

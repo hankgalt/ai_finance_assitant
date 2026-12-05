@@ -322,7 +322,9 @@ release-key versions, schema-v6 migration execution, and absence of temporary Cl
 API/IAM capability; and exercises missing, active, stale, partial, and mismatched
 detachment-evidence refusal entirely in memory without invoking a mutation. It then opens headed
 Chrome for App Platform login and runs the deployed owner product journey across the root `web`
-mount and longest-match `/api` mount.
+mount and longest-match `/api` mount. The credential-free runner supplies the exact synthetic
+market fixture's start and end dates, so its historical-data assertion is deterministic and does
+not drift with the operator workstation clock.
 
 The browser creates only synthetic qualification state and must delete every created Session and
 product artifact before it can succeed. Browser media and authentication state are disabled. Its

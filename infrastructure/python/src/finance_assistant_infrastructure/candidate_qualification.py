@@ -3,9 +3,11 @@
 The operator composes existing Finance seams: immutable transaction/source validation, read-only
 App Platform registration verification, all-or-none Cloud Run readback, Cloud SQL cleanup and
 migration readback, Secret Manager version-state readback, denial probes, and the deployed headed
-Playwright journey. It performs no infrastructure apply, provider-profile transition, owner
-creation, App Platform mutation, or generation rollback. Raw provider documents, browser state,
-identity values, prompts, and application values remain ephemeral and are never retained.
+Playwright journey. The credential-free browser journey receives the exact synthetic market-data
+fixture window instead of depending on the operator workstation date. It performs no
+infrastructure apply, provider-profile transition, owner creation, App Platform mutation, or
+generation rollback. Raw provider documents, browser state, identity values, prompts, and
+application values remain ephemeral and are never retained.
 """
 
 from __future__ import annotations
@@ -96,6 +98,8 @@ from finance_assistant_infrastructure.registration_verification import (
 from finance_assistant_infrastructure.resolution_cli import ResolutionError, build_resolution
 
 TARGET_ORIGIN = "https://apps-staging.comfforts.com"
+CREDENTIAL_FREE_MARKET_START_DATE = "2026-10-23"
+CREDENTIAL_FREE_MARKET_END_DATE = "2026-10-26"
 RUNTIME_SECRET_ID = "finance-staging-qdrant-runtime-api-key"
 RELEASE_SECRET_ID = "finance-staging-qdrant-release-api-key"
 QUALIFICATION_LIMITATIONS = (
@@ -268,7 +272,7 @@ class PlaywrightQualificationRunner:
         frontend_image: str,
         result_path: Path,
     ) -> None:
-        """Run headed Chrome with media/state capture disabled and a private result path."""
+        """Run headed Chrome against the exact synthetic market window and private result path."""
 
         environment = dict(os.environ)
         environment.update(
@@ -277,6 +281,8 @@ class PlaywrightQualificationRunner:
                 "AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION": "true",
                 "AIFA_DEPLOYMENT_TARGET_ORIGIN": TARGET_ORIGIN,
                 "AIFA_DEPLOYMENT_IDENTITY_MODE": "app_platform",
+                "AIFA_DEPLOYMENT_MARKET_START_DATE": CREDENTIAL_FREE_MARKET_START_DATE,
+                "AIFA_DEPLOYMENT_MARKET_END_DATE": CREDENTIAL_FREE_MARKET_END_DATE,
                 "AIFA_DEPLOYMENT_REVISION": revision,
                 "AIFA_DEPLOYMENT_EVIDENCE_TEMP": str(result_path),
                 "AIFA_DEPLOYED_BACKEND_IMAGE": backend_image,
