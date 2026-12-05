@@ -372,14 +372,24 @@ test("qualifies the assembled credential-free private demo", async ({
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Market" }).click();
+    const marketQuery = page.getByRole("region", {
+      name: "Price history",
+      exact: true,
+    });
     if (appPlatformCandidate) {
       expect(marketHistoryStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(marketHistoryEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(marketHistoryStartDate <= marketHistoryEndDate).toBeTruthy();
-      await page.getByLabel("From").fill(marketHistoryStartDate);
-      await page.getByLabel("To").fill(marketHistoryEndDate);
+      await marketQuery
+        .getByRole("textbox", { name: "From", exact: true })
+        .fill(marketHistoryStartDate);
+      await marketQuery
+        .getByRole("textbox", { name: "To", exact: true })
+        .fill(marketHistoryEndDate);
     }
-    await page.getByRole("button", { name: "View market data" }).click();
+    await marketQuery
+      .getByRole("button", { name: "View market data", exact: true })
+      .click();
     await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
     const historyTable = page.getByRole("table", {
       name: "Daily provider observations",

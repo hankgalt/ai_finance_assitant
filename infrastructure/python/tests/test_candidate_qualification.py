@@ -623,8 +623,19 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
     assert "formatPrincipalLabel(identity)" in journey
     assert "AIFA_DEPLOYMENT_MARKET_START_DATE" in journey
     assert "AIFA_DEPLOYMENT_MARKET_END_DATE" in journey
-    assert 'getByLabel("From").fill(marketHistoryStartDate)' in journey
-    assert 'getByLabel("To").fill(marketHistoryEndDate)' in journey
+    normalized_journey = " ".join(journey.split())
+    assert 'page.getByRole("region", { name: "Price history", exact: true, })' in (
+        normalized_journey
+    )
+    assert (
+        'marketQuery .getByRole("textbox", { name: "From", exact: true }) '
+        ".fill(marketHistoryStartDate)"
+    ) in normalized_journey
+    assert (
+        'marketQuery .getByRole("textbox", { name: "To", exact: true }) .fill(marketHistoryEndDate)'
+    ) in normalized_journey
+    assert 'getByLabel("From")' not in journey
+    assert 'getByLabel("To")' not in journey
     assert 'historyTable.getByRole("row")).toHaveCount(3)' in journey
 
 
