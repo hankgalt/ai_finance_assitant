@@ -1451,11 +1451,10 @@ Registration/owner/wizard boundary correction on 2026-12-04:
   amendment: it shows and separately approves the exact additive grant, chains the amendment to the
   original result and current clean pushed operator source, verifies the least-privilege posture,
   and proves removal of temporary Data API/elevated-identity access. It does not create a new
-  Deployment Intent, image, Terraform apply, handoff, or registration. Future transactions install
-  the schema-version read in their normal approved migration and record that fact in the immutable
-  migration readback, so they do not use the amendment. `bootstrap-owner` accepts either that
-  current migration result or the legacy migration-plus-amendment chain and now reports job progress
-  while checking failed execution status during the arm wait; and
+  Deployment Intent, image, Terraform apply, handoff, or registration. The then-planned successor
+  behavior installed the schema-version read during migration and recorded the proof in migration
+  readback. The standalone initial-owner design below supersedes both that plan and the amendment
+  path; this paragraph is historical evidence rather than a current operator procedure; and
 - the first amendment operation (`001-owner-bootstrap-schema-version-read`) failed safely with
   PostgreSQL `permission denied for table schema_migrations`. Cloud SQL readback confirmed that the
   temporary operator was a `cloudsqlsuperuser` member but neither the table owner nor a member of
@@ -1530,6 +1529,23 @@ Legacy owner-bootstrap retirement recovery correction on 2026-12-04:
 - the read-only live recovery plan passed policy as
   `{create: 0, delete: 2, no-op: 30, update: 3}`. No recovery SQL or Terraform apply occurred while
   implementing or validating this correction.
+
+Migration-readback contract correction on 2026-12-04:
+
+- Candidate r27's newly produced version-1 migration readback retained the obsolete
+  `owner_bootstrap_schema_version_read_granted=true` proof even though attachment resolution used
+  the current closed readback model and correctly rejected the extra field;
+- migration production and attachment resolution now share `FinanceMigrationReadback` as their
+  single closed contract. New readbacks omit the retired proof. Existing version-1 readbacks accept
+  only its historical literal `true` value for replay and normalize it away; `false` and unrelated
+  extra fields remain invalid; and
+- the exact persisted r27 migration readback and the complete local r27 attachment-resolution build
+  passed after the correction. `make app-platform-infrastructure-check` passed with 215
+  infrastructure tests, all current Terraform roots and both plan-policy checks, and 86 scoped
+  backend tests. `make verify` passed with 574 backend tests (10 skipped and 4 deselected), 73
+  frontend tests and production build, and 215 infrastructure tests. The existing non-failing Vite
+  `use no memo` warning remained. No migration, provider mutation, or operator-record write
+  occurred.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

@@ -12,6 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from pydantic import ValidationError
+
+from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     ProjectOperationError,
@@ -44,6 +47,39 @@ class MigrationFailureDetail:
     reason: str
     message: Literal["migration task failed"]
     task_exit_codes: tuple[int, ...]
+
+
+def build_migration_readback(
+    *,
+    project_id: str,
+    project_number: str,
+    region: str,
+    deployment_stage: Literal["qualification", "staging", "production"],
+    source_revision: str,
+    backend_image: str,
+    privilege_result_digest: str,
+    job: str,
+    execution: str,
+    observed_at: datetime,
+) -> FinanceMigrationReadback:
+    """Create migration evidence through the same closed contract consumed downstream."""
+
+    return FinanceMigrationReadback(
+        contract_version=1,
+        document_kind="finance-migration-readback",
+        project_id=project_id,
+        project_number=project_number,
+        region=region,
+        deployment_stage=deployment_stage,
+        application_source_revision=source_revision,
+        backend_image=backend_image,
+        database_privilege_result_digest=privilege_result_digest,
+        job_name=job,
+        execution_name=execution,
+        schema_version=6,
+        status="succeeded",
+        observed_at=observed_at,
+    )
 
 
 def _foundation_value(deployment_directory: Path) -> Mapping[str, Any]:
@@ -319,31 +355,29 @@ def _validate_existing_readback(
     privilege_result_digest: str,
     job: str,
 ) -> str:
+    try:
+        readback = FinanceMigrationReadback.model_validate(document)
+    except ValidationError as error:
+        raise MigrationOperatorError(
+            "existing migration readback disagrees with the exact transaction"
+        ) from error
     bindings = {
-        "document kind": document.get("document_kind") == "finance-migration-readback",
-        "project": document.get("project_id") == project_id,
-        "project number": document.get("project_number") == project_number,
-        "region": document.get("region") == region,
-        "stage": document.get("deployment_stage") == deployment_stage,
-        "source revision": document.get("application_source_revision") == source_revision,
-        "backend image": document.get("backend_image") == backend_image,
-        "database privilege result": document.get("database_privilege_result_digest")
+        "project": readback.project_id == project_id,
+        "project number": readback.project_number == project_number,
+        "region": readback.region == region,
+        "stage": readback.deployment_stage == deployment_stage,
+        "source revision": readback.application_source_revision == source_revision,
+        "backend image": readback.backend_image == backend_image,
+        "database privilege result": readback.database_privilege_result_digest
         == privilege_result_digest,
-        "job": document.get("job_name") == job,
-        "schema": document.get("schema_version") == 6,
-        "owner-bootstrap schema-version read": document.get(
-            "owner_bootstrap_schema_version_read_granted"
-        )
-        is True,
-        "status": document.get("status") == "succeeded",
+        "job": readback.job_name == job,
     }
     failures = sorted(name for name, valid in bindings.items() if not valid)
-    execution = document.get("execution_name")
-    if failures or not isinstance(execution, str) or not execution:
+    if failures:
         raise MigrationOperatorError(
             "existing migration readback disagrees with the exact transaction"
         )
-    return execution
+    return readback.execution_name
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -597,24 +631,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
         observed_execution = execution_name(execution_document)
         diagnostics.phase("write-readback", "recording immutable successful migration evidence")
         phase = "write-readback"
-        readback = {
-            "contract_version": 1,
-            "document_kind": "finance-migration-readback",
-            "project_id": intent.project_id,
-            "project_number": intent.project_number,
-            "region": images.region,
-            "deployment_stage": intent.deployment_stage,
-            "application_source_revision": intent.application_source_revision,
-            "backend_image": images.backend_image,
-            "database_privilege_result_digest": privilege_result_digest,
-            "job_name": job,
-            "execution_name": observed_execution,
-            "schema_version": 6,
-            "owner_bootstrap_schema_version_read_granted": True,
-            "status": "succeeded",
-            "observed_at": datetime.now(UTC).isoformat(),
-        }
-        _private_write(readback_path, readback)
+        readback = build_migration_readback(
+            project_id=intent.project_id,
+            project_number=intent.project_number,
+            region=images.region,
+            deployment_stage=intent.deployment_stage,
+            source_revision=intent.application_source_revision,
+            backend_image=images.backend_image,
+            privilege_result_digest=privilege_result_digest,
+            job=job,
+            execution=observed_execution,
+            observed_at=datetime.now(UTC),
+        )
+        _private_write(readback_path, readback.model_dump(mode="json", exclude_none=True))
     except (
         MigrationOperatorError,
         OperatorDiagnosticsError,

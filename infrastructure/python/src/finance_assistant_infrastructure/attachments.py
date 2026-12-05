@@ -151,6 +151,10 @@ class FinanceMigrationReadback(_ClosedModel):
     job_name: str = Field(min_length=1, max_length=63)
     execution_name: str = Field(min_length=1, max_length=255)
     schema_version: Literal[6]
+    owner_bootstrap_schema_version_read_granted: Literal[True] | None = Field(
+        default=None,
+        exclude=True,
+    )
     status: Literal["succeeded"]
     observed_at: AwareDatetime
 

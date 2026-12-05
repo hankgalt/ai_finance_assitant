@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 import pytest
 
+from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
 from finance_assistant_infrastructure.gcp_project import CommandResult, GcloudCommandRunner
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
     _execution_list,
     _validate_existing_readback,
     active_execution_names,
+    build_migration_readback,
     execution_name,
     failure_detail,
     new_execution_name,
@@ -72,8 +75,9 @@ def test_execution_readback_requires_completed_without_failures() -> None:
         execution_name(document)
 
 
-def test_migration_readback_proves_owner_bootstrap_schema_version_read() -> None:
+def test_migration_readback_uses_current_contract_and_accepts_only_true_legacy_proof() -> None:
     document = {
+        "contract_version": 1,
         "document_kind": "finance-migration-readback",
         "project_id": "finance-app-staging",
         "project_number": "123456789012",
@@ -85,8 +89,8 @@ def test_migration_readback_proves_owner_bootstrap_schema_version_read() -> None
         "job_name": "aifa-staging-migrate",
         "execution_name": "aifa-staging-migrate-abc12",
         "schema_version": 6,
-        "owner_bootstrap_schema_version_read_granted": True,
         "status": "succeeded",
+        "observed_at": "2026-12-04T23:59:00Z",
     }
     inputs = {
         "project_id": "finance-app-staging",
@@ -100,9 +104,35 @@ def test_migration_readback_proves_owner_bootstrap_schema_version_read() -> None
     }
 
     assert _validate_existing_readback(document, **inputs) == "aifa-staging-migrate-abc12"
-    document.pop("owner_bootstrap_schema_version_read_granted")
+    legacy = {**document, "owner_bootstrap_schema_version_read_granted": True}
+    assert _validate_existing_readback(legacy, **inputs) == "aifa-staging-migrate-abc12"
+    assert (
+        FinanceMigrationReadback.model_validate(legacy).model_dump(mode="json", exclude_none=True)
+        == document
+    )
+
+    legacy["owner_bootstrap_schema_version_read_granted"] = False
     with pytest.raises(MigrationOperatorError, match="exact transaction"):
-        _validate_existing_readback(document, **inputs)
+        _validate_existing_readback(legacy, **inputs)
+
+
+def test_new_migration_readback_is_emitted_through_the_attachment_contract() -> None:
+    readback = build_migration_readback(
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        region="us-west1",
+        deployment_stage="qualification",
+        source_revision="c" * 40,
+        backend_image=IMAGE,
+        privilege_result_digest="sha256:" + "d" * 64,
+        job="aifa-staging-migrate",
+        execution="aifa-staging-migrate-abc12",
+        observed_at=datetime(2026, 12, 4, 23, 59, tzinfo=UTC),
+    )
+
+    document = readback.model_dump(mode="json", exclude_none=True)
+    assert FinanceMigrationReadback.model_validate(document) == readback
+    assert "owner_bootstrap_schema_version_read_granted" not in document
 
 
 def test_migration_retry_refuses_an_active_exact_job_execution() -> None:

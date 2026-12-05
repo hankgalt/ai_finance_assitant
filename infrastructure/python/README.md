@@ -360,7 +360,10 @@ rehash Pydantic's normalized serialization, so equivalent timestamp rendering (f
 `+00:00` versus `Z`) cannot produce a false immutable-record disagreement. The command then checks
 only the transaction-bound Qdrant runtime-secret version state and writes the resolution once. An
 exact existing resolution is rederived with its original observation time and returns `unchanged`;
-a conflicting record is never overwritten.
+a conflicting record is never overwritten. The migration producer and resolver share the same
+closed readback model. New readbacks omit the retired owner-bootstrap schema-read proof; a version-1
+readback that contains its historical value `true` remains replay-compatible and is normalized
+away, while `false` and every unrelated extra field remain invalid.
 
 After Slice 4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
