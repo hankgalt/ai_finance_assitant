@@ -319,10 +319,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert (
-        "Status: **In progress — Slices 0 through 3 are complete on the protected integration "
-        "branch" in normalized_m12_plan
-    )
+    assert "Status: **In progress — Slices 0 through 4 are complete" in normalized_m12_plan
+    assert "Slice 5 is current" in normalized_m12_plan
     assert "Before Slice 1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan
@@ -331,7 +329,10 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "cloud mutation" in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan
     assert "Candidate evidence is never release evidence" in normalized_m12_plan
-    assert "a pull request's base branch does not make its head revision" in normalized_m12_plan
+    assert "Qualification-neutral Documentation Change" in normalized_m12_plan
+    assert "does not become a Candidate Source" in normalized_m12_plan
+    assert "descendant documentation revision is not qualified" in normalized_m12_plan
+    assert "A pull request's base branch does not make its head revision" in normalized_m12_plan
     assert "staging Release Qualification" in normalized_m12_plan
     assert "Its branch SHA is not release-qualified" in normalized_m12_plan
     assert "no Terraform apply is required" in normalized_m12_plan

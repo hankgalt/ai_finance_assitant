@@ -12,45 +12,30 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 Status snapshot: 2026-12-04
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 3 are complete on
-  the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
-  `feat/platform-application-attachments`. Candidate r28
-  (`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) reached successful Finance deployment and
-  App Platform registration, but its first standalone owner-bootstrap browser flow failed and left
-  the Cloud SQL Data API enabled. Candidate r29
-  (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery, foundation,
-  and knowledge stages, then exposed an unnecessary database-privilege precondition: the new
-  transaction refused to reuse r28's residual Data API posture. Candidate r30
-  (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`) corrected that path and reached attachment
-  apply, but backend revision `finance-backend-00008-997` failed before Uvicorn startup because the
-  string environment value `"2"` could not satisfy integer `Literal[2]`. Candidate r31
-  (`20261205T034013Z-5f2e0fa1babc-r31`, source `5f2e0fa`) corrected that runtime contract, completed
-  Finance deployment, App Platform registration, and the separate read-only registration
-  verification, then created the durable owner through the standalone browser ceremony with
-  verified temporary database identity/Data API cleanup.
-- The first r24 deployment-bound bootstrap job and its follow-up privilege amendment both failed
-  safely before the singleton bootstrap state was armed. Those attempts exposed the wrong
-  lifecycle seam: initial owner creation does not belong to one immutable deployment transaction.
-  ADR-034 now defines `make bootstrap-owner` as a standalone one-time Finance application
-  operation. It temporarily enables the Data API and the authenticated operator's IAM database
-  identity, directly arms and reads the existing singleton row, completes Platform login, then
-  removes that temporary identity and disables the Data API. No persistent bootstrap job, service
-  account, secret, database user, Deployment Intent, or amendment is required.
-- **Current work item:** Complete M12 Slice 4 by deploying one exact clean pushed non-`main`
-  revision as the owner-only credential-free staging Candidate, atomically registering `web` and
-  `api`, and passing the registration, route, identity, product, cleanup, and evidence gate at
-  `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit and push the implemented `app-platform-candidate-qualify` operator,
-  then produce and register a successor Candidate because that tracked implementation changes the
-  evaluated source revision. The retained owner is reread and `bootstrap-owner` must return
-  `unchanged`; it is not recreated. Verify the successor's exact registration in place and run the
-  credential-free EVAL-21 Candidate-applicable route, identity, origin-denial, detachment-refusal,
-  product, cleanup, and evidence groups. The historical M11 `qualify-private-demo` wrapper is not
-  an M12 entry point. Whole-generation rollback/restoration is deferred from both Candidate slices
-  and is a mandatory Slice 6 entry gate before Accepted Source staging qualification begins.
-- **Next implementation item:** M12 Slice 5 — against the same exact Candidate SHA, separately
-  activate and qualify the owner-only live-provider profile, retain least-data provider evidence,
-  and prove credential-free restoration before the revision may proceed toward `main`.
+- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 4 are complete;
+  Slice 5 is current. Candidate r35
+  (`20261205T070416Z-ab52a1bfca82-r35`, source
+  `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
+  against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
+  records all 14 registration, attachment, identity, origin-denial, credential-free runtime,
+  knowledge/schema, owner, routing, product, accessibility, cleanup, and evidence outcomes as
+  passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
+  reread the original active owner and consumed bootstrap singleton unchanged, removed the
+  temporary IAM database user, and left the Cloud SQL Data API disabled.
+- **Current work item:** Complete M12 Slice 5 against the exact r35 Candidate Source. Activate and
+  qualify the mutually exclusive owner-only live-provider staging profile, retain least-data
+  provider evidence, and prove restoration to the credential-free profile.
+- **Immediate next step:** Begin `feat/platform-adoption-qualification` from the reviewed
+  integration history, derive the evaluated source from the immutable r35 Slice 4 result, and
+  implement the approval-gated live-provider activation and qualification flow. Revalidate current
+  provider rights, budgets, positive numeric secret versions, and exact target/registration posture
+  before activation. A Qualification-neutral Documentation Change may record the Slice 4 outcome
+  without rebuilding r35, but it does not qualify its descendant SHA; any material tracked change
+  returns the affected flow to Slice 4 qualification. Whole-generation rollback/restoration remains
+  a mandatory Slice 6 entry gate.
+- **Next implementation item:** M12 Slice 6 — after Slice 5, qualify the distinct exact accepted
+  `main` revision in credential-free and live-provider staging profiles, beginning with the required
+  whole-generation rollback/restoration interface and evidence contract.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
@@ -126,7 +111,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–3 integrated; Slice 4 compatibility checkpoint complete and live Candidate gate in progress | **Current** | Deploy and qualify the exact pushed owner-only credential-free staging Candidate; Slice 5 then qualifies live providers on the same SHA. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–4 complete; Slice 5 current | **Current** | Candidate r35 passed owner-only credential-free staging qualification; activate and qualify live providers on that exact SHA, then prove credential-free restoration. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.5 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-04
+Version 2.6 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-04
 
 ## 1. Evaluation principles
 
@@ -133,8 +133,13 @@ distinct exact accepted `main` revision as staging, exercises and restores that 
 repeats credential-free qualification, and separately repeats owner-only live-provider
 qualification and profile rollback. A tracked source, contract, target, image, runtime profile,
 platform generation, or material configuration change invalidates the affected evidence.
-Evidence-only branches record completed main-revision results; they do not run or inherit Release
-Qualification for their own SHA.
+A Qualification-neutral Documentation Change may record a completed result without invalidating it,
+provided the diff is limited to truthful status/evidence prose, links, and indexes and changes none
+of the evaluated authority, executable inputs, controls, behavior, product/evaluation tests, or
+machine evidence. A deterministic assertion may change only to validate those documentation facts.
+The result remains bound to the exact evaluated SHA; the documentation descendant neither runs nor
+inherits Candidate or Release Qualification. Evidence-only branches follow the same rule when
+recording completed main-revision results.
 
 The gate contains these required groups:
 
@@ -181,7 +186,9 @@ The gate contains these required groups:
    failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results
    are separate even when they share one source SHA. Candidate results are never labeled Accepted
    Source, production, or former-project cleanup evidence; Slice 6 requires two distinct records
-   bound to the exact accepted Finance `main` revision.
+   bound to the exact accepted Finance `main` revision. A later Qualification-neutral Documentation
+   Change records the qualified SHA and its own record revision separately; it cannot substitute
+   its descendant SHA for the qualified source.
 
 The Slice 4 reviewed operator entry point is `make app-platform-candidate-qualify
 DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It directly composes the Finance

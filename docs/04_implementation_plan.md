@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.5 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-01
+Version 4.6 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-04
 
 ## 1. Delivery rules
 
@@ -16,6 +16,16 @@ Every completed milestone plan's consolidated delivery record must include:
 6. evidence artifact paths;
 7. security/privacy impact and known limitations;
 8. unresolved decisions and the next permitted milestone.
+
+When an owning plan explicitly permits it, a Qualification-neutral Documentation Change may record
+a completed qualification after the exact evaluated revision is frozen. The descendant revision
+does not inherit the qualification and must preserve the exact qualified revision in every status
+and evidence claim. A deterministic assertion may be synchronized only when it checks those
+documentation facts and no product or evaluation behavior. Any change to implementation,
+requirements, accepted decisions, evaluation semantics, security controls, contracts,
+product/evaluation tests, fixtures, dependencies, build or workflow inputs, infrastructure,
+runtime configuration, operator behavior, or machine evidence invalidates the affected result and
+requires the owning plan's requalification path.
 
 Milestones sequence delivery; they no longer define repository ownership. New implementation,
 Terraform, workflow, contract, fixture, test, and evidence paths use the product capability or

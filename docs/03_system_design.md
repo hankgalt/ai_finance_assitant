@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.32 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-04
+Version 1.33 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-04
 
 ## 1. Architecture principles
 
@@ -980,7 +980,12 @@ provider/model mode remains `credential_free`; it does not exercise whole-genera
 Slice 5 activates the mutually exclusive owner-only live-provider profile on that same exact
 Candidate SHA, repeats its provider-specific product/readiness gate, and proves restoration to
 credential-free. Both Candidate layers are prerequisites for merge but are not release
-qualification. After that revision merges, Slice 6 first requires and exercises whole-generation
+qualification. A post-qualification Qualification-neutral Documentation Change may record the
+observed result without rebuilding or redeploying the Candidate, but the descendant revision is not
+qualified and the Slice 5 activation remains bound to the exact Slice 4 Candidate SHA. The Slice 5
+entry flow must derive that SHA from the immutable Slice 4 result and reject any intervening change
+outside the qualification-neutral documentation boundary. After the Candidate source merges,
+Slice 6 first requires and exercises whole-generation
 rollback and restoration, binds the distinct exact accepted `main` revision, reconciles it to
 staging, and repeats credential-free and live-provider qualification sequentially. Candidate
 evidence does not qualify the Accepted Source, and neither profile's evidence substitutes for the

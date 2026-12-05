@@ -6,23 +6,15 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
-revision `6aa98b2`. Slice 4 is current. Candidate r28
-(`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) completed Finance deployment and App
-Platform registration, but its failed owner-bootstrap attempt left the Data API enabled. Candidate
-r29 (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery,
-foundation, and knowledge stages, then its database-privilege stage unnecessarily refused to reuse
-that residual capability. Candidate r30 (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`)
-reached attachment apply after correcting that transaction, but backend revision
-`finance-backend-00008-997` failed before Uvicorn startup because Cloud Run's string protocol
-marker could not satisfy integer `Literal[2]`. Candidate r31
-(`20261205T034013Z-5f2e0fa1babc-r31`, source `5f2e0fa`) corrected that runtime contract, completed
-Finance deployment, App Platform registration, and the separate read-only registration
-verification, then successfully created the durable owner Principal through the standalone browser
-ceremony with verified temporary-capability cleanup. Slice 4 exits only when one exact pushed
-non-`main` revision is available to the retained owner at
-`https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
-Candidate deployment.**
+Status: **In progress — Slices 0 through 4 are complete; Slice 5 is current. Candidate r35
+(`20261205T070416Z-ab52a1bfca82-r35`, source
+`ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed owner-only credential-free staging
+qualification at `https://apps-staging.comfforts.com/finance_assistant` against App Platform
+generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result records all 14 required
+outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
+owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
+proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Slice 5 must use the
+exact r35 Candidate Source for the separately activated owner-only live-provider profile.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035; EVAL-21
@@ -51,6 +43,16 @@ and Slice 6 repeats both qualifications sequentially for the distinct exact acce
 revision. M12 ends only after both Accepted Source staging records are accepted. It does not admit
 additional Finance Principals, activate production DNS, claim production readiness, migrate former
 Principal-owned data, or authorize former-project cleanup.
+
+A Qualification-neutral Documentation Change may record a completed M12 qualification without
+changing its exact source. The descendant documentation revision is not qualified and cannot alter
+requirements, accepted decisions, evaluation semantics, controls, executable inputs, machine
+evidence, or the evaluated runtime. Slice 5 remains bound to the exact r35 source recorded by the
+Slice 4 result; any other tracked change returns the affected flow to Slice 4.
+
+The owner accepted this status-recording rule after r35 qualified. This one-time authority
+clarification establishes the documentation exception and changes no r35 input, required outcome,
+runtime behavior, security control, or machine result; r35 therefore remains the qualified source.
 
 ## Dependencies and entry decisions
 
@@ -107,7 +109,9 @@ request and cost limits, and outbound-data minimization; and place positive nume
 in Finance-owned Secret Manager through a separately approved activation path. Historical M11
 provider evidence is design input only and does not qualify the new project, App Platform route,
 Candidate revision, secrets, or current account rights. Slice 5 may start only after the exact Slice
-4 Candidate evidence is readable and current.
+4 Candidate evidence is readable and current. Qualification-neutral documentation descendants do
+not replace that source; the Slice 5 flow must derive and retain the exact qualified SHA from the
+immutable Slice 4 result and reject every intervening material change.
 
 Before Slice 6 Accepted Source qualification begins, App Platform must expose its reviewed
 whole-generation rollback/restoration lifecycle through a canonical operator interface and exact
@@ -211,6 +215,10 @@ longest-mount routing, direct-origin denial, product journeys, failure isolation
 generation activation, and invalid-target refusal. Model and data-provider modes remain
 `credential_free` and no live provider secret is present. This is the Slice 4 exit gate.
 
+After this gate passes, a Qualification-neutral Documentation Change may update the delivery record,
+milestone dashboard, links, or non-executable prose. It does not become a Candidate Source, inherit
+the result, or permit Slice 5 to select repository `HEAD` instead of the exact qualified SHA.
+
 The explicit operator handoff is:
 
 ```sh
@@ -263,12 +271,15 @@ The protected integration branch is `feat/app-platform-migration`.
 3. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
    request; each preceding slice merges before the next branch is created.
 4. Slice 4 freezes one exact clean, committed, pushed non-`main` revision after Compatibility
-   Qualification and runs the credential-free Candidate deployment and joint route gate. Any later
-   tracked change invalidates that evidence and requires a new Candidate transaction, and a pull
-   request's base branch does not make its head revision Accepted Source or release-qualified.
+   Qualification and runs the credential-free Candidate deployment and joint route gate. A later
+   Qualification-neutral Documentation Change may record the result without qualifying its own
+   SHA; every other tracked change invalidates the affected evidence and requires a new Candidate
+   transaction. A pull request's base branch does not make its head revision Accepted Source or
+   release-qualified.
 5. Slice 5 activates and qualifies live providers against that same exact Candidate SHA, then
-   proves restoration to credential-free. If Slice 5 discovers a required source change, return to
-   Slice 4 and repeat both Candidate layers for the successor SHA.
+   proves restoration to credential-free. It derives that SHA from the Slice 4 result rather than
+   a later documentation-only `HEAD`. If Slice 5 discovers a required material source change,
+   return to Slice 4 and repeat both Candidate layers for the successor SHA.
 6. Only after the exact revision passes both Candidate layers may its pull request merge to `main`.
    The merge and main ruleset produce a distinct Accepted Source SHA; neither Candidate record
    qualifies it for release. Candidate evidence is never release evidence.
@@ -488,27 +499,31 @@ Source staging qualification, mutate DNS/OAuth, or clean the former project. Sli
 live-provider Candidate and credential-free profile restoration. Slice 6 begins only when the
 canonical whole-generation rollback/restoration interface and evidence contract are available.
 
-#### Current status and remaining work
+#### Completion status
 
-Status: **in progress**.
+Status: **complete**.
 
-Candidate r31 (`20261205T034013Z-5f2e0fa1babc-r31`, source `5f2e0fa`) completed the Finance
-transaction, App Platform registration, and read-only registration verification. Both attachments
-are active in generation 30. The standalone `bootstrap-owner` ceremony created one active owner,
-consumed the singleton bootstrap state, removed the temporary IAM database user, and disabled the
-Cloud SQL Data API. The owner is durable application state and is not rebound to later deployments.
+Candidate r35 (`20261205T070416Z-ab52a1bfca82-r35`, source
+`ab52a1bfca82e6119ca3ecac3f9654f9431e5677`, attachment revision 35) completed the Finance
+transaction, atomic App Platform registration, read-only registration verification, and the
+credential-free Candidate qualification at the staging route. Generation 30
+(`app-platform-edge-g30-a4eac891e397`, digest
+`sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`) remained active through
+the run. The private immutable result was created at `2026-12-05T07:16:51.193145Z` and records all
+14 required outcomes as passed, complete synthetic-state cleanup, and no failures, warnings, or
+skips.
 
-The dedicated M12 credential-free Candidate qualification entry point and its evidence contract are
-implemented but have not yet produced live Candidate evidence. Complete Slice 4 in this order:
+The latest standalone owner-bootstrap observation at `2026-12-05T07:21:41.988603Z` reread the
+original active owner whose singleton was consumed at `2026-12-05T03:55:19.412751Z`. It did not
+create or replace a Principal. It confirmed the App Platform authenticated-login method, active
+owner role, consumed challenge, removed temporary IAM database user, disabled Cloud SQL Data API,
+and absence of recorded secret payloads. The owner remains durable application state and is not
+bound to a deployment transaction.
 
-1. Commit and push `app-platform-candidate-qualify` and these authority updates. Because the source changes,
-   create a successor Candidate rather than attaching qualification to r31.
-2. Run the existing Candidate preparation flow, have App Platform compile/register the complete
-   handoff, and rerun read-only registration verification for the successor.
-3. Run `bootstrap-owner`; it must reread the existing owner and return `unchanged` without another
-   browser ceremony.
-4. Run the credential-free Candidate qualification, retain its immutable secret-free result, and
-   update the milestone dashboard plus this section to mark Slice 4 complete and Slice 5 current.
+The operator reported one reliability limitation outside the immutable result: initial shell
+loading sometimes required a manual browser refresh before the qualification journey continued.
+The refreshed journey then passed. Slice 5 must preserve the r35 source binding and may improve
+this interaction only through a successor that repeats the affected Slice 4 qualification.
 
 #### Implemented operator and ownership model
 
@@ -585,6 +600,10 @@ Slice 4 is complete only when one exact successor Candidate satisfies all of the
 
 No App Platform whole-generation rollback/restoration evidence is required for Slice 4 or Slice 5.
 
+Candidate r35 satisfied this gate. A Qualification-neutral Documentation Change may record that
+completion without changing or inheriting the r35 result; the immutable result remains the source
+of truth for its exact evaluated SHA and outcomes.
+
 #### Consolidated delivery record
 
 The Slice 4 implementation established:
@@ -620,17 +639,23 @@ part of the operator model:
 | r30 (`fbf1c9fadbee`) | Backend exited before Uvicorn because Cloud Run string `"2"` could not satisfy integer `Literal[2]` | Runtime contract uses exact string `Literal["2"]` |
 | r31 (`5f2e0fa1babc`) | Finance deployment, atomic registration, registration verification, and owner bootstrap succeeded; Candidate product evidence remains absent | Preserve the owner; the implemented qualifier must evaluate a newly deployed successor source revision |
 | r31 end-to-end wrapper | Deployment Intent succeeded, but presentation output from nested Make and its approval prompt was piped into `jq`; the operator completed r31 through the unchanged granular tasks | The deployment CLI now writes a separate private mode-0600 machine result when requested; the wizard parses only that file and leaves human output unparsed |
+| r32 (`8854fcf6dc2f`) | The product journey assumed Platform Identity supplied an email and looked for `null · owner` | Treat email as optional display metadata; qualify the immutable issuer/subject-derived Principal and owner role |
+| r33 (`a3a087b2c7de`) | The market quote passed, but the workstation-relative history window did not include the credential-free fixture's dated observations | Derive a bounded fixture-compatible date window for the deterministic Candidate journey |
+| r34 (`2095cbdd0a9d`) | Playwright's broad `getByLabel("To")` matched navigation and region labels as well as the date input | Use exact role/name selectors for the market date inputs |
+| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as the exact Slice 4 Candidate Source; Slice 5 consumes this result rather than a later documentation-only `HEAD` |
 
 Latest deterministic verification for the qualification implementation:
 
 | Check | Actual result |
 |---|---|
 | `make app-platform-infrastructure-check` | Passed: 236 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
-| `make verify` | Passed: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 236 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
+| `make verify` | Passed after the Slice 4 status update: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 237 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
 | focused registration and application-contract tests after the Slice 6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
 | r31 `app-platform-registration-verify` | Passed read-only: source `5f2e0fa1babc703eb6e2af05d81d34fe2e4106c3`, attachment revision 31, active generation 30 |
 | r31 `bootstrap-owner` | Passed: one active owner created, singleton consumed, temporary IAM database user removed, Data API disabled, no secret payload recorded |
 | PR #110 required checks at r31 | Passed: deterministic backend/PostgreSQL and frontend, Terraform static validation, container build/scan, dependency review/audit, secret scan, repository scan, and Python/JavaScript CodeQL |
+| r35 `app-platform-candidate-qualify` | Passed: source `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`, attachment revision 35, active generation 30, all 14 outcomes, and cleanup; no failures, warnings, or skips |
+| post-r35 `bootstrap-owner` readback | Passed unchanged: original consumed singleton and active owner reread; temporary IAM database user removed; Data API disabled; no secret payload recorded |
 
 Security and privacy impact: runtime secret values remain only in Finance Secret Manager; private
 operator inputs, saved plans, and evidence remain ignored and mode 0600; no challenge, assertion,
@@ -638,25 +663,29 @@ issuer, subject, email, browser state, provider payload, prompt, application val
 state enters review artifacts. Direct origins remain non-public, both attachments verify Platform
 Identity independently, and diagnostic output follows the repository redaction standard.
 
-Current limitations: the M12 credential-free Candidate operator is implemented, but no live
-Candidate product result exists; the historical `qualify-private-demo` wrapper is M11/IAP-only and
-cannot qualify App Platform; live providers are not activated; ordinary-user Finance access is not
-qualified; App Platform whole-generation rollback/restoration is intentionally deferred to the
-Slice 6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting, incident rehearsal, production
-activation, and former-project cleanup remain outside Slice 4.
+Current limitations: the qualified route is owner-only; live providers are not activated;
+ordinary-user Finance access is not qualified; initial shell loading required one operator browser
+refresh during the successful journey; App Platform whole-generation rollback/restoration is
+intentionally deferred to the Slice 6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting,
+incident rehearsal, production activation, and former-project cleanup remain outside Slice 4.
 
 
 ### Slice 5 — owner-only live-provider staging Candidate
 
 Branch: `feat/platform-adoption-qualification`
 
-Use the exact Slice 4 Candidate SHA and owner Principal. Revalidate current account rights and
+Status: **current**.
+
+Use exact Slice 4 Candidate source `ab52a1bfca82e6119ca3ecac3f9654f9431e5677` and the retained
+owner Principal. Revalidate current account rights and
 budgets, create a separate immutable live-provider activation record, inject only positive numeric
 Finance Secret Manager versions, reconcile/register the complete attachment successor when its
 runtime posture changes, and qualify the owner-only model, market, and news journeys at the same
 staging route. Retain separate least-data live-provider evidence and prove restoration to the
-credential-free profile. Any source change returns to Slice 4. Only an exact SHA that passed both
-Slice 4 and Slice 5 may proceed toward `main`; neither result is staging Release Qualification.
+credential-free profile. A Qualification-neutral Documentation Change may exist after r35 but is
+not the evaluated source; any material source change returns to Slice 4. Only an exact SHA that
+passed both Slice 4 and Slice 5 may proceed toward `main`; neither result is staging Release
+Qualification.
 
 ### Slice 6 — Accepted Source staging evidence
 

@@ -46,8 +46,9 @@ registration records.
 
 **Candidate Source:** An exact frozen Finance revision on a branch other than `main`, including a
 work branch or the integration branch, used for Candidate Qualification before acceptance. A source
-change invalidates affected Candidate evidence, and Candidate evidence is never release evidence.
-The branch targeted by a pull request does not change this classification.
+change invalidates affected Candidate evidence unless it is a Qualification-neutral Documentation
+Change. That exception does not qualify the descendant revision or turn Candidate evidence into
+release evidence. The branch targeted by a pull request does not change this classification.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
@@ -70,6 +71,15 @@ records establish approved intent and execution history, while Terraform/provide
 authoritative for current cloud state and committed least-data evidence remains authoritative for a
 qualification claim. Operator records, saved plans, expanded plan JSON, and private handoff
 artifacts stay outside Git.
+
+**Qualification-neutral Documentation Change:** A post-qualification committed change limited to
+truthfully recording observed delivery status or evidence, maintaining documentation links and
+indexes, correcting non-executable prose, or synchronizing a deterministic assertion that checks
+only those documentation facts. It changes no requirement, accepted decision, evaluation semantic,
+security control, public contract, product/evaluation test, fixture, dependency, build or workflow
+input, infrastructure, runtime configuration, operator behavior, or machine evidence. It does not
+invalidate the recorded qualification, inherit that qualification, or replace the exact qualified
+source revision.
 
 **Platform Source Authority:** App Platform's independent classification of the exact platform
 revision named by a Platform Integration Bundle as `candidate` or `accepted`. It does not classify
