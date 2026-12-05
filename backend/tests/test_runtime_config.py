@@ -16,6 +16,21 @@ def test_runtime_rejects_a_stale_application_schema_pin() -> None:
         Settings(storage_expected_schema_version=3)
 
 
+def test_owner_bootstrap_protocol_marker_loads_from_cloud_run_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AIFA_OWNER_BOOTSTRAP_PROTOCOL_VERSION", "2")
+
+    settings = Settings(
+        _env_file=None,
+        workflow_id="test",
+        otel_service_name="test",
+        langsmith_project="test",
+    )
+
+    assert settings.owner_bootstrap_protocol_version == "2"
+
+
 def test_app_platform_identity_requires_exact_finance_origin_and_audience() -> None:
     settings = Settings(
         mode="test",

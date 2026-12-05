@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     base_path: str = Field(default="/finance_assistant", pattern=r"^/[A-Za-z0-9_-]+$")
-    owner_bootstrap_protocol_version: Literal[2] = 2
+    owner_bootstrap_protocol_version: Literal["2"] = "2"
     identity_mode: Literal["loopback_development", "iap", "app_platform"] = "loopback_development"
     iap_audience: str | None = Field(default=None, min_length=1, max_length=512)
     iap_owner_email: str | None = Field(default=None, min_length=3, max_length=320)

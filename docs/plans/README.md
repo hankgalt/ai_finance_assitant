@@ -20,9 +20,12 @@ Status snapshot: 2026-12-04
   the Cloud SQL Data API enabled. Candidate r29
   (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery, foundation,
   and knowledge stages, then exposed an unnecessary database-privilege precondition: the new
-  transaction refused to reuse r28's residual Data API posture. No Principal exists. Registration
-  verification remains a separate read-only Candidate-qualification check over durable App
-  Platform-owned state.
+  transaction refused to reuse r28's residual Data API posture. Candidate r30
+  (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`) corrected that path and reached attachment
+  apply, but backend revision `finance-backend-00008-997` failed before Uvicorn startup because the
+  string environment value `"2"` could not satisfy integer `Literal[2]`. No Principal exists.
+  Registration verification remains a separate read-only Candidate-qualification check over
+  durable App Platform-owned state.
 - The first r24 deployment-bound bootstrap job and its follow-up privilege amendment both failed
   safely before the singleton bootstrap state was armed. Those attempts exposed the wrong
   lifecycle seam: initial owner creation does not belong to one immutable deployment transaction.
@@ -35,13 +38,14 @@ Status snapshot: 2026-12-04
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Complete and push the shared temporary-database-capability correction,
-  then produce a successor Candidate. Database privileges and owner bootstrap must reuse present
-  Data API access or the exact active-operator IAM database user, create only missing capability,
-  verify the required role set, and remove both on every execution path. Matching prior records add
-  recovery provenance but are not reuse preconditions. Protocol v2 consumes the operator-approved
-  challenge on the authenticated browser return without an application-cookie round trip and
-  disables query-bearing Uvicorn access logs. The existing unused
+- **Immediate next step:** Commit and push the runtime protocol-marker representation correction,
+  then produce a successor Candidate. The backend must load Cloud Run's string value `"2"` as the
+  exact protocol-v2 marker before attachment startup can pass. Database privileges and owner
+  bootstrap already reuse present Data API access or the exact active-operator IAM database user,
+  create only missing capability, verify the required role set, and remove both on every execution
+  path. Protocol v2 then consumes the operator-approved challenge on the authenticated browser
+  return without an application-cookie round trip and disables query-bearing Uvicorn access logs.
+  The existing unused
   `principal_bootstrap_state` singleton is the required starting posture; it is updated and
   consumed atomically rather than recreated. Owner bootstrap must refuse the r28 backend because it
   lacks the explicit protocol-v2 posture marker. After the successor owner succeeds, run the

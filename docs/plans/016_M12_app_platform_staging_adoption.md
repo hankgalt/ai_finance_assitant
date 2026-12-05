@@ -12,9 +12,12 @@ revision `6aa98b2`. Slice 4 is current. Candidate r28
 Platform registration, but its failed owner-bootstrap attempt left the Data API enabled. Candidate
 r29 (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery,
 foundation, and knowledge stages, then its database-privilege stage unnecessarily refused to reuse
-that residual capability. No Principal exists. Registration verification remains a read-only
-Candidate-qualification check over durable App Platform state, independent from the one-time
-Finance owner lifecycle. Slice 4 exits only when one exact pushed
+that residual capability. Candidate r30 (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`)
+reached attachment apply after correcting that transaction, but backend revision
+`finance-backend-00008-997` failed before Uvicorn startup because Cloud Run's string protocol
+marker could not satisfy integer `Literal[2]`. No Principal exists. Registration verification
+remains a read-only Candidate-qualification check over durable App Platform state, independent
+from the one-time Finance owner lifecycle. Slice 4 exits only when one exact pushed
 non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -499,10 +502,12 @@ Current delivery state: **in progress on the Slice 4 work branch. Candidate r28
 registration, but its owner-bootstrap failure left the Data API enabled. Candidate r29
 (`20261205T023810Z-ae1c9447385f-r29`) reached database privileges after bootstrap, delivery,
 foundation, and knowledge, then refused that reusable Data API posture before creating its
-operation record. No owner exists. A successor must reuse present temporary capability, create only
-missing capability, prove final cleanup, deploy protocol v2, and complete Candidate qualification.
-ADR-034 keeps owner creation a standalone one-time application operation with no deployment
-amendment.**
+operation record. Candidate r30 (`20261205T032039Z-fbf1c9fadbee-r30`) corrected that path and
+reached attachment apply, where the backend failed startup validation because its protocol marker
+modeled Cloud Run's string environment value as integer `Literal[2]`. No owner exists. A successor
+must load the exact string marker, pass attachment startup/readback, register protocol v2, and
+complete Candidate qualification. ADR-034 keeps owner creation a standalone one-time application
+operation with no deployment amendment.**
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -1607,6 +1612,27 @@ Shared temporary-database-capability correction on 2026-12-04:
   production build, and the same 228 infrastructure tests; and
 - the change requires a clean pushed successor Candidate because r29 remains bound to source
   `ae1c944`.
+
+Backend protocol-marker startup correction on 2026-12-04:
+
+- Candidate r30 (`20261205T032039Z-fbf1c9fadbee-r30`, source `fbf1c9f`) completed the corrected
+  database-privilege path and reached attachment apply. Cloud Run revision
+  `finance-backend-00008-997` failed its startup probe before Uvicorn started;
+- exact revision status reported `HealthCheckContainerError`. Bounded redacted logs proved the
+  Cloud SQL Proxy was listening and isolated a Pydantic `Settings` validation failure: Cloud Run
+  supplied `AIFA_OWNER_BOOTSTRAP_PROTOCOL_VERSION="2"`, while Finance modeled it as integer
+  `Literal[2]`;
+- the exact local environment-loading reproduction failed with the same literal error. The runtime
+  contract now models the marker as string `Literal["2"]`, matching Terraform, Cloud Run, and the
+  operator's live environment readback without weakening the exact-version check; and
+- the isolated environment-loading loop and focused regression passed after the correction; 63
+  focused runtime, delivery, and identity tests passed with backend lint and typing;
+- `make app-platform-infrastructure-check` passed with 228 infrastructure tests, all Terraform
+  validations and plan-policy checks, and 87 scoped backend tests. `make verify` passed with 575
+  backend tests, 10 skipped managed/external cases, 4 deselected tests, 73 frontend tests plus the
+  production build, and the same 228 infrastructure tests; and
+- r30 cannot inherit changed source, so the corrected runtime requires a clean pushed successor
+  Candidate.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration
