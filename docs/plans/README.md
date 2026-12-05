@@ -16,12 +16,13 @@ Status snapshot: 2026-12-04
   the protected integration branch at revision `6aa98b2`. Slice 4 is in progress on
   `feat/platform-application-attachments`. Candidate r28
   (`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) reached successful Finance deployment and
-  App Platform registration, but its first standalone owner-bootstrap browser flow accepted the
-  valid challenge and then lost the application cookie before the clean follow-up request. No
-  Principal was created. Interrupting the polling operation removed the temporary database user
-  but left the Cloud SQL Data API enabled. r28 cannot satisfy the Candidate gate and must not be
-  retried with changed application code. Registration verification remains a separate read-only
-  Candidate-qualification check over durable App Platform-owned state.
+  App Platform registration, but its first standalone owner-bootstrap browser flow failed and left
+  the Cloud SQL Data API enabled. Candidate r29
+  (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery, foundation,
+  and knowledge stages, then exposed an unnecessary database-privilege precondition: the new
+  transaction refused to reuse r28's residual Data API posture. No Principal exists. Registration
+  verification remains a separate read-only Candidate-qualification check over durable App
+  Platform-owned state.
 - The first r24 deployment-bound bootstrap job and its follow-up privilege amendment both failed
   safely before the singleton bootstrap state was armed. Those attempts exposed the wrong
   lifecycle seam: initial owner creation does not belong to one immutable deployment transaction.
@@ -34,14 +35,13 @@ Status snapshot: 2026-12-04
   revision as the owner-only credential-free staging Candidate, atomically registering `web` and
   `api`, and passing the route, identity, product, rollback, and evidence gate at
   `apps-staging.comfforts.com/finance_assistant`.
-- **Immediate next step:** Commit and push the owner-bootstrap protocol-v2 correction, then produce,
-  deploy, register, and verify a successor Candidate transaction. Protocol v2 consumes the
-  operator-approved challenge on the authenticated browser return without an application-cookie
-  round trip, disables query-bearing Uvicorn access logs, and makes the operator flow explicitly
-  resumable. On its next run, `make bootstrap-owner` reuses only residual temporary prerequisites
-  bound to the matching incomplete r28 operation, creates only a missing counterpart, and removes
-  both before exit with append-only cleanup evidence for both the prior and current attempts. The
-  existing unused
+- **Immediate next step:** Complete and push the shared temporary-database-capability correction,
+  then produce a successor Candidate. Database privileges and owner bootstrap must reuse present
+  Data API access or the exact active-operator IAM database user, create only missing capability,
+  verify the required role set, and remove both on every execution path. Matching prior records add
+  recovery provenance but are not reuse preconditions. Protocol v2 consumes the operator-approved
+  challenge on the authenticated browser return without an application-cookie round trip and
+  disables query-bearing Uvicorn access logs. The existing unused
   `principal_bootstrap_state` singleton is the required starting posture; it is updated and
   consumed atomically rather than recreated. Owner bootstrap must refuse the r28 backend because it
   lacks the explicit protocol-v2 posture marker. After the successor owner succeeds, run the

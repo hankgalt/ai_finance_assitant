@@ -265,9 +265,9 @@ permissions, the live registered Finance backend, and migrated Cloud SQL Applica
 does not accept a deployment ID, read a Deployment Intent, invoke an App Platform command, or use a
 permanent bootstrap job, service account, secret, or database user.
 
-The first approval temporarily enables the Cloud SQL Data API and creates the active gcloud account
-as a `CLOUD_IAM_USER` with `cloudsqlsuperuser` plus membership in the Finance migration role. The
-operator verifies the exact identity and both memberships. It then reads schema v6, the existing
+The first approval reuses or enables the Cloud SQL Data API and reuses or creates the active gcloud
+account as a `CLOUD_IAM_USER` with `cloudsqlsuperuser` plus membership in the Finance migration
+role. The operator verifies the exact identity and both memberships. It then reads schema v6, the existing
 `principal_bootstrap_state` singleton, and the Principal count. The migration-created unused row is
 the required starting posture and is not recreated. A valid already-consumed owner returns an
 idempotent `unchanged` result without opening a browser.
@@ -284,13 +284,13 @@ prints progress every ten checks, and stops when the ten-minute challenge expire
 is normally observed on the next one or two polls. On `Ctrl+C`, wait for the printed cleanup result
 before returning to the shell.
 
-If the Data API or exact operator IAM database user remains from the newest matching incomplete
-attempt, the next run displays that posture and asks whether to reuse it. It creates only the
-missing counterpart, verifies the complete capability, and continues. Unbound residue fails closed.
+If the Data API or exact operator IAM database user is present, the next run displays that posture
+and asks whether to reuse it. It creates only the missing counterpart, verifies the complete
+capability, and continues; a matching prior operation is not required.
 Every exit path clears this attempt's unconsumed challenge, deletes the temporary database identity,
 and disables the Data API. Every verified cleanup appends `cleanup-recovery.v1.json` to the current
-attempt; reuse also appends one to the prior interrupted attempt so that it cannot claim later
-residue. Standalone mode-0600 approval, cleanup, and successful-result records are written under
+attempt; reuse also appends one to a matching prior interrupted attempt when available. Standalone
+mode-0600 approval, cleanup, and successful-result records are written under
 `.operator-records/staging/owner-bootstrap/<operation-id>/`. They record no raw challenge,
 assertion, issuer, subject, email, session material, database configuration, or provider payload.
 

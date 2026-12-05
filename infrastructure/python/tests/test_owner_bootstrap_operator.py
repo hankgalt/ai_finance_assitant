@@ -396,27 +396,36 @@ def test_matching_incomplete_attempt_can_reuse_any_residual_capability_posture(
     assert runner.user_exists is False
 
 
-def test_unmatched_residual_capability_refuses_without_mutation(tmp_path: Path) -> None:
+def test_unbound_residual_capability_is_reused_and_cleaned(tmp_path: Path) -> None:
     runner = BootstrapRunner(data_api_enabled=True)
+    prompts: list[str] = []
 
-    with pytest.raises(
-        RuntimeError,
-        match="exists without a matching incomplete owner-bootstrap operation",
-    ):
-        execute_owner_bootstrap(
-            store=OperatorRecordStore(tmp_path / ".operator-records"),
-            project_environment=_environment(),
-            runner=runner,  # type: ignore[arg-type]
-            diagnostics=OperatorDiagnostics("owner-bootstrap"),
-            confirm=lambda _prompt: pytest.fail("unmatched residue must not prompt or mutate"),
-            clock=lambda: NOW,
-        )
+    def confirm(prompt: str) -> bool:
+        prompts.append(prompt)
+        return True
 
-    assert runner.data_api is True
+    result = execute_owner_bootstrap(
+        store=OperatorRecordStore(tmp_path / ".operator-records"),
+        project_environment=_environment(),
+        runner=runner,  # type: ignore[arg-type]
+        diagnostics=OperatorDiagnostics("owner-bootstrap"),
+        confirm=confirm,
+        open_browser=lambda _url: True,
+        challenge_factory=lambda: CHALLENGE,
+        operation_nonce_factory=lambda: "2" * 12,
+        sleep=lambda _seconds: None,
+        clock=lambda: NOW,
+    )
+
+    assert result.status == "created"
+    assert prompts[0] == "Reuse this capability and guarantee cleanup in this run? [y/N] "
+    assert runner.data_api is False
     assert runner.user_exists is False
 
 
-def test_cleaned_incomplete_attempt_cannot_claim_later_residue(tmp_path: Path) -> None:
+def test_cleaned_attempt_is_not_rebound_while_later_residue_is_still_reused(
+    tmp_path: Path,
+) -> None:
     root = tmp_path / ".operator-records"
     store = OperatorRecordStore(root)
     operation_id = "20261204T065900Z-" + "f" * 12
@@ -447,21 +456,24 @@ def test_cleaned_incomplete_attempt_cannot_claim_later_residue(tmp_path: Path) -
     )
     runner = BootstrapRunner(data_api_enabled=True)
 
-    with pytest.raises(
-        RuntimeError,
-        match="exists without a matching incomplete owner-bootstrap operation",
-    ):
-        execute_owner_bootstrap(
-            store=store,
-            project_environment=_environment(),
-            runner=runner,  # type: ignore[arg-type]
-            diagnostics=OperatorDiagnostics("owner-bootstrap"),
-            confirm=lambda _prompt: pytest.fail("cleaned attempt must not claim later residue"),
-            clock=lambda: NOW,
-        )
+    result = execute_owner_bootstrap(
+        store=store,
+        project_environment=_environment(),
+        runner=runner,  # type: ignore[arg-type]
+        diagnostics=OperatorDiagnostics("owner-bootstrap"),
+        confirm=lambda _prompt: True,
+        open_browser=lambda _url: True,
+        challenge_factory=lambda: CHALLENGE,
+        operation_nonce_factory=lambda: "3" * 12,
+        sleep=lambda _seconds: None,
+        clock=lambda: NOW,
+    )
 
-    assert runner.data_api is True
+    assert result.status == "created"
+    assert runner.data_api is False
     assert runner.user_exists is False
+    current_directory = root / "staging/owner-bootstrap/20261204T070000Z-333333333333"
+    assert (current_directory / "cleanup-recovery.v1.json").is_file()
 
 
 def test_operator_refuses_backend_without_current_bootstrap_protocol(tmp_path: Path) -> None:

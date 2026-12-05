@@ -24,13 +24,12 @@ from finance_assistant_infrastructure.database_privileges_operator import (
     DatabasePrivilegeOperatorError,
     _active_account,
     _cleanup,
+    _ensure_temporary_owner_capability,
     _instance,
-    _require_success,
     _run_json,
     _temporary_user_exists,
     _users,
     data_api_enabled,
-    verify_temporary_owner,
 )
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
@@ -481,14 +480,10 @@ def execute_owner_bootstrap(
             project_number=configuration.project_number,
             operator_account=account,
         )
-        if incomplete is None:
-            raise OwnerBootstrapOperatorError(
-                "Cloud SQL Data API or operator database identity exists without a matching "
-                "incomplete owner-bootstrap operation"
-            )
-        _, incomplete_operation = incomplete
-        print("INCOMPLETE OWNER-BOOTSTRAP CLEANUP DETECTED", file=output)
-        print(f"Operation: {incomplete_operation.operation_id}", file=output)
+        print("REUSABLE TEMPORARY DATABASE CAPABILITY DETECTED", file=output)
+        if incomplete is not None:
+            _, incomplete_operation = incomplete
+            print(f"Prior operation: {incomplete_operation.operation_id}", file=output)
         print(f"Cloud SQL Data API enabled: {str(initial_api_enabled).lower()}", file=output)
         print(
             f"Temporary operator database user present: {str(initial_user_exists).lower()}",
@@ -501,7 +496,7 @@ def execute_owner_bootstrap(
         )
         if not confirm("Reuse this capability and guarantee cleanup in this run? [y/N] "):
             raise OwnerBootstrapOperatorError(
-                "incomplete owner-bootstrap capability reuse was not approved"
+                "owner-bootstrap temporary capability reuse was not approved"
             )
         recovery_approved_at = clock().astimezone(UTC)
 
@@ -544,55 +539,14 @@ def execute_owner_bootstrap(
     cleanup_error: Exception | None = None
     initial_state: BootstrapState | None = None
     try:
-        if not initial_api_enabled:
-            diagnostics.phase("enable-data-api", "enabling the temporary SQL path")
-            _require_success(
-                runner,
-                [
-                    "sql",
-                    "instances",
-                    "patch",
-                    context.instance_name,
-                    f"--project={configuration.project_id}",
-                    "--data-api-access=ALLOW_DATA_API",
-                ],
-                "Cloud SQL Data API enablement",
-                diagnostics=diagnostics,
-            )
-        else:
-            diagnostics.phase("enable-data-api", "reusing the enabled temporary SQL path")
-        if not initial_user_exists:
-            diagnostics.phase(
-                "create-temporary-user", "creating the operator IAM database identity"
-            )
-            _require_success(
-                runner,
-                [
-                    "sql",
-                    "users",
-                    "create",
-                    account,
-                    f"--project={configuration.project_id}",
-                    f"--instance={context.instance_name}",
-                    "--type=CLOUD_IAM_USER",
-                    f"--database-roles=cloudsqlsuperuser,{migration_role}",
-                ],
-                "temporary owner-bootstrap database user creation",
-                diagnostics=diagnostics,
-            )
-        else:
-            diagnostics.phase("create-temporary-user", "reusing the operator IAM database identity")
-        if not verify_temporary_owner(
+        _ensure_temporary_owner_capability(
             runner,
             project=configuration.project_id,
             context=context,
             account=account,
             required_roles=("cloudsqlsuperuser", migration_role),
             diagnostics=diagnostics,
-        ):
-            raise OwnerBootstrapOperatorError(
-                "temporary owner-bootstrap database capability was not verified"
-            )
+        )
         initial_state = _bootstrap_state(
             _execute_sql(
                 runner,

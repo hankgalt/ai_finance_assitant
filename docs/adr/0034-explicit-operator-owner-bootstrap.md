@@ -17,11 +17,12 @@ staging issuer. It reads no Platform Integration Bundle, registration output, le
 or deployment record.
 
 After displaying the exact project, backend revision, active account, database, and temporary
-capability, the operator requires approval. It temporarily enables the Cloud SQL Data API and
-creates the active gcloud account as a `CLOUD_IAM_USER` with `cloudsqlsuperuser` plus membership in
-the Finance migration role that owns the application tables. It verifies the exact IAM identity and
-both memberships through the Data API. No service-account key, Cloud Run job, Secret Manager
-secret/version, or durable bootstrap service account is created.
+capability, the operator requires approval. It reuses an enabled Cloud SQL Data API path or enables
+it when absent, and reuses the active gcloud account's exact `CLOUD_IAM_USER` or creates it with
+`cloudsqlsuperuser` plus membership in the Finance migration role that owns the application tables.
+It verifies the exact IAM identity and both memberships through the Data API; an existing exact
+identity that lacks them is replaced within the approved operation. No service-account key, Cloud
+Run job, Secret Manager secret/version, or durable bootstrap service account is created.
 
 The application-owned SQL contract then reads schema v6, the singleton
 `principal_bootstrap_state` row, and the Principal count. The migration already created the
@@ -53,13 +54,12 @@ Principal ID, role/status, consumption time, and verified cleanup claims. These 
 the one-time application lifecycle;
 they are not part of a deployment transaction or Application Handoff Request.
 
-If a prior matching attempt was interrupted after creating one or both temporary prerequisites, a
-later run may reuse them only when the latest incomplete local approval binds the same project,
-project number, and active operator. It displays the exact residual posture, obtains approval,
-creates only a missing counterpart, re-verifies both roles, and then executes the normal operation.
-Its final cleanup removes both prerequisites and appends digest-bound cleanup records to the prior
-interrupted attempt and the current attempt. Already-cleaned attempts cannot claim later residue.
-Unbound residue fails closed and is never adopted or removed implicitly.
+If either temporary prerequisite is already present, a later run displays that posture, obtains
+approval, reuses the present capability, creates only a missing counterpart, re-verifies both
+roles, and then executes the normal operation. Its final cleanup removes both prerequisites and
+appends a digest-bound cleanup record to the current attempt. When a matching incomplete prior
+owner-bootstrap approval exists, the verified cleanup also appends recovery evidence to that
+attempt; prior ownership is useful provenance but is not a reuse precondition.
 
 No Platform Integration Bundle digest, registration artifact, or prior deployment artifact is an
 input or output. Bootstrap proves the live application posture and first-owner database invariant;

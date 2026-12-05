@@ -33,6 +33,8 @@ from finance_assistant_infrastructure.operator_records import (
     DatabasePrivilegeResultRecord,
     OperatorRecordError,
     OperatorRecordStore,
+    OwnerBootstrapCleanupRecoveryRecord,
+    OwnerBootstrapOperationRecord,
     file_digest,
     read_private_json,
 )
@@ -602,6 +604,136 @@ def verify_temporary_owner(
     )
 
 
+def _ensure_temporary_owner_capability(
+    gcloud: GcloudCommandRunner,
+    *,
+    project: str,
+    context: DatabaseContext,
+    account: str,
+    required_roles: Sequence[str],
+    diagnostics: OperatorDiagnostics | None = None,
+) -> None:
+    """Reuse valid temporary database access and create only a missing capability."""
+
+    temporary_owner_verification_sql(required_roles)
+
+    api_present = data_api_enabled(
+        _instance(
+            gcloud,
+            project=project,
+            instance=context.instance_name,
+            diagnostics=diagnostics,
+        )
+    )
+    if api_present:
+        if diagnostics is not None:
+            diagnostics.phase("enable-data-api", "reusing the enabled temporary SQL path")
+    else:
+        if diagnostics is not None:
+            diagnostics.phase("enable-data-api", "enabling the temporary SQL path")
+        _require_success(
+            gcloud,
+            [
+                "sql",
+                "instances",
+                "patch",
+                context.instance_name,
+                f"--project={project}",
+                "--data-api-access=ALLOW_DATA_API",
+            ],
+            "Cloud SQL Data API enablement",
+            diagnostics=diagnostics,
+        )
+    if not data_api_enabled(
+        _instance(
+            gcloud,
+            project=project,
+            instance=context.instance_name,
+            diagnostics=diagnostics,
+        )
+    ):
+        raise DatabasePrivilegeOperatorError("Cloud SQL Data API enablement was not verified")
+
+    user_present = _temporary_user_exists(
+        _users(
+            gcloud,
+            project=project,
+            instance=context.instance_name,
+            diagnostics=diagnostics,
+        ),
+        account,
+    )
+    if user_present:
+        if diagnostics is not None:
+            diagnostics.phase(
+                "create-temporary-owner",
+                "reusing the operator IAM database identity",
+            )
+        if verify_temporary_owner(
+            gcloud,
+            project=project,
+            context=context,
+            account=account,
+            attempts=1,
+            delay_seconds=0,
+            diagnostics=diagnostics,
+            required_roles=required_roles,
+        ):
+            return
+        if diagnostics is not None:
+            diagnostics.phase(
+                "replace-temporary-owner",
+                "replacing an operator IAM database identity without the required roles",
+            )
+        _require_success(
+            gcloud,
+            [
+                "sql",
+                "users",
+                "delete",
+                account,
+                f"--project={project}",
+                f"--instance={context.instance_name}",
+            ],
+            "temporary database owner replacement",
+            diagnostics=diagnostics,
+        )
+    if diagnostics is not None:
+        diagnostics.phase(
+            "create-temporary-owner",
+            "creating the operator IAM database identity",
+        )
+    _require_success(
+        gcloud,
+        [
+            "sql",
+            "users",
+            "create",
+            account,
+            f"--project={project}",
+            f"--instance={context.instance_name}",
+            "--type=CLOUD_IAM_USER",
+            f"--database-roles={','.join(required_roles)}",
+        ],
+        "temporary database owner creation",
+        diagnostics=diagnostics,
+    )
+    if diagnostics is not None:
+        diagnostics.phase(
+            "verify-temporary-owner",
+            "testing the exact IAM identity and required database roles through the Data API",
+        )
+    if not verify_temporary_owner(
+        gcloud,
+        project=project,
+        context=context,
+        account=account,
+        diagnostics=diagnostics,
+        required_roles=required_roles,
+    ):
+        raise DatabasePrivilegeOperatorError("temporary database owner capability was not verified")
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run or resume one explicit privilege installation and cleanup transaction."""
 
@@ -665,46 +797,41 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
             outcome = "unchanged"
         else:
+            recovered_owner_bootstrap: tuple[Path, OwnerBootstrapOperationRecord] | None = None
             if operation_exists:
-                diagnostics.phase("resume-cleanup", "reconciling the prior partial operation")
-                phase = "resume-cleanup"
+                diagnostics.phase("resume-operation", "resuming the prior partial operation")
+                phase = "resume-operation"
                 operation = store.load_database_privilege_operation(directory)
-                _cleanup(
-                    gcloud,
-                    project=intent.project_id,
-                    instance=context.instance_name,
-                    operator_account=active_account,
-                    diagnostics=diagnostics,
-                )
             else:
                 diagnostics.phase(
                     "initial-posture",
-                    "checking for an unowned temporary capability",
+                    "checking for a reusable temporary capability",
                 )
                 phase = "initial-posture"
-                if data_api_enabled(
-                    _instance(
-                        gcloud,
-                        project=intent.project_id,
-                        instance=context.instance_name,
-                        diagnostics=diagnostics,
-                    )
-                ):
-                    raise DatabasePrivilegeOperatorError(
-                        "Cloud SQL Data API must be disabled before a new operation"
-                    )
-                if _temporary_user_exists(
-                    _users(
-                        gcloud,
-                        project=intent.project_id,
-                        instance=context.instance_name,
-                        diagnostics=diagnostics,
-                    ),
-                    active_account,
-                ):
-                    raise DatabasePrivilegeOperatorError(
-                        "operator database identity already exists outside this transaction"
-                    )
+
+            initial_api_enabled = data_api_enabled(
+                _instance(
+                    gcloud,
+                    project=intent.project_id,
+                    instance=context.instance_name,
+                    diagnostics=diagnostics,
+                )
+            )
+            initial_user_exists = _temporary_user_exists(
+                _users(
+                    gcloud,
+                    project=intent.project_id,
+                    instance=context.instance_name,
+                    diagnostics=diagnostics,
+                ),
+                active_account,
+            )
+            if initial_api_enabled or initial_user_exists:
+                recovered_owner_bootstrap = store.find_latest_incomplete_owner_bootstrap_operation(
+                    project_id=intent.project_id,
+                    project_number=intent.project_number,
+                    operator_account=active_account,
+                )
 
             print("FINANCE DATABASE PRIVILEGE INITIALIZATION", file=sys.stderr)
             print(f"Project: {intent.project_id} ({intent.project_number})", file=sys.stderr)
@@ -716,6 +843,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
             print(f"Authenticated operator: {active_account}", file=sys.stderr)
             print("Temporary access: Cloud SQL Data API + cloudsqlsuperuser", file=sys.stderr)
+            print(
+                f"Existing Data API access will be reused: {str(initial_api_enabled).lower()}",
+                file=sys.stderr,
+            )
+            print(
+                "Existing operator database identity will be reused: "
+                f"{str(initial_user_exists).lower()}",
+                file=sys.stderr,
+            )
             print(
                 "Cleanup requirement: remove the operator database user and disable the Data API.",
                 file=sys.stderr,
@@ -773,67 +909,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 store.write_database_privilege_operation(directory, operation)
 
             try:
-                diagnostics.phase("enable-data-api", "enabling the approved temporary SQL path")
-                phase = "enable-data-api"
-                _require_success(
-                    gcloud,
-                    [
-                        "sql",
-                        "instances",
-                        "patch",
-                        context.instance_name,
-                        f"--project={intent.project_id}",
-                        "--data-api-access=ALLOW_DATA_API",
-                    ],
-                    "Cloud SQL Data API enablement",
-                    diagnostics=diagnostics,
-                )
-                if not data_api_enabled(
-                    _instance(
-                        gcloud,
-                        project=intent.project_id,
-                        instance=context.instance_name,
-                        diagnostics=diagnostics,
-                    )
-                ):
-                    raise DatabasePrivilegeOperatorError(
-                        "Cloud SQL Data API enablement was not verified"
-                    )
                 diagnostics.phase(
-                    "create-temporary-owner",
-                    "creating the transaction-bound IAM database user",
+                    "prepare-temporary-capability",
+                    "reusing present access and creating only missing access",
                 )
-                phase = "create-temporary-owner"
-                _require_success(
-                    gcloud,
-                    [
-                        "sql",
-                        "users",
-                        "create",
-                        active_account,
-                        f"--project={intent.project_id}",
-                        f"--instance={context.instance_name}",
-                        "--type=CLOUD_IAM_USER",
-                        "--database-roles=cloudsqlsuperuser",
-                    ],
-                    "temporary database owner creation",
-                    diagnostics=diagnostics,
-                )
-                diagnostics.phase(
-                    "verify-temporary-owner",
-                    "testing the exact IAM identity and database role through the Data API",
-                )
-                phase = "verify-temporary-owner"
-                if not verify_temporary_owner(
+                phase = "prepare-temporary-capability"
+                _ensure_temporary_owner_capability(
                     gcloud,
                     project=intent.project_id,
                     context=context,
                     account=active_account,
+                    required_roles=("cloudsqlsuperuser",),
                     diagnostics=diagnostics,
-                ):
-                    raise DatabasePrivilegeOperatorError(
-                        "temporary database owner capability was not verified"
-                    )
+                )
                 diagnostics.phase(
                     "apply-role-policy",
                     "executing the approved base-grant policy",
@@ -876,6 +964,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
                         operator_account=active_account,
                         diagnostics=diagnostics,
                     )
+                    if recovered_owner_bootstrap is not None:
+                        recovery_directory, recovery_operation = recovered_owner_bootstrap
+                        store.write_owner_bootstrap_cleanup_recovery(
+                            recovery_directory,
+                            OwnerBootstrapCleanupRecoveryRecord(
+                                operation_id=recovery_operation.operation_id,
+                                operation_digest=document_digest(recovery_operation),
+                                project_id=recovery_operation.project_id,
+                                project_number=recovery_operation.project_number,
+                                approved_at=operation.approved_at,
+                                recovered_at=datetime.now(UTC),
+                            ),
+                        )
                 except DatabasePrivilegeOperatorError as cleanup_error:
                     raise DatabasePrivilegeOperatorError(
                         "database privilege operation did not verify temporary cleanup"

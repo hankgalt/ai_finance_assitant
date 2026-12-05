@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from finance_assistant_infrastructure import database_privileges_operator
 from finance_assistant_infrastructure.database_privileges_operator import (
     TEMPORARY_OWNER_VERIFICATION_SQL,
     DatabasePrivilegeOperatorError,
+    _cleanup,
+    _ensure_temporary_owner_capability,
     _execute_sql,
     data_api_enabled,
     database_context,
@@ -94,6 +98,282 @@ def test_temporary_owner_data_api_verification_is_exact() -> None:
         ]
     }
     assert not temporary_owner_verified(unverified, account)
+
+
+@pytest.mark.parametrize(
+    (
+        "data_api_present",
+        "user_present",
+        "user_roles_valid",
+        "expected_allow",
+        "expected_create",
+        "expected_deletes",
+    ),
+    [
+        (True, False, True, False, True, 1),
+        (False, True, True, True, False, 1),
+        (True, True, True, False, False, 1),
+        (True, True, False, False, True, 2),
+    ],
+)
+def test_temporary_capability_reuses_residue_and_always_cleans_it(
+    data_api_present: bool,
+    user_present: bool,
+    user_roles_valid: bool,
+    expected_allow: bool,
+    expected_create: bool,
+    expected_deletes: int,
+) -> None:
+    account = "finance-operator@example.com"
+
+    class ResidueRunner(GcloudCommandRunner):
+        def __init__(self) -> None:
+            self.data_api = data_api_present
+            self.user = user_present
+            self.user_roles_valid = user_roles_valid
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            command = tuple(arguments)
+            self.calls.append(command)
+            if command[:3] == ("sql", "instances", "describe"):
+                access = "ALLOW_DATA_API" if self.data_api else "DISALLOW_DATA_API"
+                return CommandResult(
+                    0,
+                    json.dumps(
+                        {
+                            "name": "aifa-staging-postgres",
+                            "settings": {"dataApiAccess": access},
+                        }
+                    ),
+                    "",
+                )
+            if command[:3] == ("sql", "instances", "patch"):
+                self.data_api = "--data-api-access=ALLOW_DATA_API" in command
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "users", "list"):
+                users = [{"name": account, "type": "CLOUD_IAM_USER"}] if self.user else []
+                return CommandResult(0, json.dumps(users), "")
+            if command[:3] == ("sql", "users", "create"):
+                self.user = True
+                self.user_roles_valid = True
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "users", "delete"):
+                self.user = False
+                self.user_roles_valid = False
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "instances", "execute-sql"):
+                return CommandResult(
+                    0,
+                    json.dumps(
+                        {
+                            "results": [
+                                {
+                                    "rows": [
+                                        {
+                                            "values": [
+                                                {"value": account},
+                                                {"value": str(self.user_roles_valid).lower()},
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ),
+                    "",
+                )
+            raise AssertionError(f"unexpected command: {command}")
+
+    runner = ResidueRunner()
+    context = database_context(_foundation())
+
+    _ensure_temporary_owner_capability(
+        runner,
+        project="finance-app-staging",
+        context=context,
+        account=account,
+        required_roles=("cloudsqlsuperuser",),
+    )
+    _cleanup(
+        runner,
+        project="finance-app-staging",
+        instance=context.instance_name,
+        operator_account=account,
+    )
+
+    allow_calls = [
+        call
+        for call in runner.calls
+        if call[:3] == ("sql", "instances", "patch") and "--data-api-access=ALLOW_DATA_API" in call
+    ]
+    create_calls = [call for call in runner.calls if call[:3] == ("sql", "users", "create")]
+    delete_calls = [call for call in runner.calls if call[:3] == ("sql", "users", "delete")]
+    assert bool(allow_calls) is expected_allow
+    assert bool(create_calls) is expected_create
+    assert len(delete_calls) == expected_deletes
+    assert runner.data_api is False
+    assert runner.user is False
+
+
+def test_database_privilege_cli_reuses_enabled_data_api_for_a_new_operation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    account = "finance-operator@example.com"
+    directory = tmp_path / "staging/candidate/20261205T023810Z-ae1c9447385f-r29"
+    directory.mkdir(parents=True)
+
+    class ReuseRunner(GcloudCommandRunner):
+        def __init__(self) -> None:
+            self.data_api = True
+            self.user = False
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            command = tuple(arguments)
+            self.calls.append(command)
+            if command[:2] == ("auth", "list"):
+                return CommandResult(0, account + "\n", "")
+            if command[:3] == ("sql", "instances", "describe"):
+                access = "ALLOW_DATA_API" if self.data_api else "DISALLOW_DATA_API"
+                return CommandResult(
+                    0,
+                    json.dumps(
+                        {
+                            "name": "aifa-staging-postgres",
+                            "settings": {"dataApiAccess": access},
+                        }
+                    ),
+                    "",
+                )
+            if command[:3] == ("sql", "instances", "patch"):
+                self.data_api = "--data-api-access=ALLOW_DATA_API" in command
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "users", "list"):
+                users = [{"name": account, "type": "CLOUD_IAM_USER"}] if self.user else []
+                return CommandResult(0, json.dumps(users), "")
+            if command[:3] == ("sql", "users", "create"):
+                self.user = True
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "users", "delete"):
+                self.user = False
+                return CommandResult(0, "", "")
+            if command[:3] == ("sql", "instances", "execute-sql"):
+                sql_argument = next(value for value in command if value.startswith("--sql="))
+                if sql_argument.startswith("--sql=SELECT current_user"):
+                    document: object = {
+                        "results": [
+                            {
+                                "rows": [
+                                    {
+                                        "values": [
+                                            {"value": account},
+                                            {"value": "true"},
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                else:
+                    document = {
+                        "results": [
+                            {
+                                "rows": [
+                                    {
+                                        "values": [
+                                            {"value": ("finance_database_role_policy_verified")}
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                return CommandResult(0, json.dumps(document), "")
+            raise AssertionError(f"unexpected command: {command}")
+
+    class RecordStore:
+        def __init__(self) -> None:
+            self.operation: object | None = None
+            self.result: object | None = None
+
+        def find_deployment(self, _deployment_id: str) -> Path:
+            return directory
+
+        def load_intent(self, _directory: Path) -> SimpleNamespace:
+            return SimpleNamespace(
+                deployment_id="20261205T023810Z-ae1c9447385f-r29",
+                application_source_revision="a" * 40,
+                project_id="finance-app-staging",
+                project_number="123456789012",
+                authenticated_gcloud_account=account,
+            )
+
+        def load_image_publication(self, _directory: Path) -> SimpleNamespace:
+            return SimpleNamespace(region="us-west1")
+
+        def find_latest_incomplete_owner_bootstrap_operation(self, **_kwargs: object) -> None:
+            return None
+
+        def write_database_privilege_operation(self, _directory: Path, operation: object) -> None:
+            self.operation = operation
+
+        def write_database_privilege_result(self, _directory: Path, result: object) -> None:
+            self.result = result
+
+    runner = ReuseRunner()
+    store = RecordStore()
+    approvals = iter(("y", "y"))
+    monkeypatch.setattr(database_privileges_operator, "OperatorRecordStore", lambda _root: store)
+    monkeypatch.setattr(database_privileges_operator, "GcloudCommandRunner", lambda: runner)
+    monkeypatch.setattr(
+        database_privileges_operator, "_foundation_value", lambda _path: _foundation()
+    )
+    monkeypatch.setattr(database_privileges_operator, "_read_policy", lambda *_args: "SELECT 1;\n")
+    monkeypatch.setattr(
+        database_privileges_operator, "_write_or_validate_text", lambda *_args: None
+    )
+    monkeypatch.setattr(
+        database_privileges_operator,
+        "file_digest",
+        lambda *_args: "sha256:" + "b" * 64,
+    )
+    monkeypatch.setattr(
+        database_privileges_operator,
+        "document_digest",
+        lambda _document: "sha256:" + "a" * 64,
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(approvals))
+
+    exit_code = database_privileges_operator.main(
+        [
+            "--deployment-id",
+            "20261205T023810Z-ae1c9447385f-r29",
+            "--policy-file",
+            str(tmp_path / "policy.sql"),
+            "--verification-file",
+            str(tmp_path / "verification.sql"),
+            "--records-root",
+            str(tmp_path),
+        ]
+    )
+
+    output = capsys.readouterr()
+    allow_calls = [
+        call
+        for call in runner.calls
+        if call[:3] == ("sql", "instances", "patch") and "--data-api-access=ALLOW_DATA_API" in call
+    ]
+    assert exit_code == 0
+    assert store.operation is not None
+    assert store.result is not None
+    assert allow_calls == []
+    assert runner.data_api is False
+    assert runner.user is False
+    assert "Existing Data API access will be reused: true" in output.err
+    assert "must be disabled before a new operation" not in output.err
 
 
 def test_temporary_owner_requires_table_owner_membership_for_legacy_amendment() -> None:

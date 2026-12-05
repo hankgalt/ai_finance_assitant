@@ -9,12 +9,12 @@ Sequence: `016`
 Status: **In progress — Slices 0 through 3 are complete on the protected integration branch at
 revision `6aa98b2`. Slice 4 is current. Candidate r28
 (`20261205T013614Z-d21b3470e60a-r28`, source `d21b347`) completed Finance deployment and App
-Platform registration. Its first standalone owner-bootstrap attempt accepted the one-use challenge
-but lost the application cookie before the clean follow-up request, so no Principal was created.
-Interrupting the poll removed the temporary database user but left the Data API enabled. r28 cannot
-satisfy the Candidate gate and must not be retried with changed application code. Registration
-verification remains a read-only Candidate-qualification check over durable App Platform state,
-independent from the one-time Finance owner lifecycle. Slice 4 exits only when one exact pushed
+Platform registration, but its failed owner-bootstrap attempt left the Data API enabled. Candidate
+r29 (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) applied bootstrap, delivery,
+foundation, and knowledge stages, then its database-privilege stage unnecessarily refused to reuse
+that residual capability. No Principal exists. Registration verification remains a read-only
+Candidate-qualification check over durable App Platform state, independent from the one-time
+Finance owner lifecycle. Slice 4 exits only when one exact pushed
 non-`main` revision is available to the owner at
 `https://apps-staging.comfforts.com/finance_assistant` through a credential-free live staging
 Candidate deployment.**
@@ -496,12 +496,13 @@ Branch: `feat/platform-application-attachments`
 
 Current delivery state: **in progress on the Slice 4 work branch. Candidate r28
 (`20261205T013614Z-d21b3470e60a-r28`) reached successful Finance deployment and App Platform
-registration, but its cookie-mediated owner-bootstrap protocol failed after accepting the valid
-challenge. No owner exists. The interrupted operator cleanup removed its temporary database user
-but left the Data API enabled. A successor must deploy protocol v2, refuse r28 at operator preflight,
-consume the challenge on the authenticated return, safely reuse only matching interrupted temporary
-prerequisites, and prove final cleanup before Candidate product qualification. ADR-034 keeps owner
-creation a standalone one-time application operation with no deployment amendment.**
+registration, but its owner-bootstrap failure left the Data API enabled. Candidate r29
+(`20261205T023810Z-ae1c9447385f-r29`) reached database privileges after bootstrap, delivery,
+foundation, and knowledge, then refused that reusable Data API posture before creating its
+operation record. No owner exists. A successor must reuse present temporary capability, create only
+missing capability, prove final cleanup, deploy protocol v2, and complete Candidate qualification.
+ADR-034 keeps owner creation a standalone one-time application operation with no deployment
+amendment.**
 
 Build, deploy, register, and qualify separate frontend/backend definitions with exact network,
 audience, caller grants, identity verification, base-path/API behavior, migrations, policy tests,
@@ -789,11 +790,12 @@ The current continuation extends that checkpoint without claiming a live Candida
   bridge between knowledge and migration. It derives the exact Cloud SQL/database/service roles
   from foundation output; the repository-level wrapper invokes the application-owned SQL renderer
   into private temporary files while the infrastructure package remains independent. It binds both
-  apply and verification scripts, temporarily enables the Data API and creates the
+  apply and verification scripts, reuses or enables the Data API, reuses or creates the exact
   intent-bound operator IAM database user with `cloudsqlsuperuser`, installs and read-verifies the
   base grants, then deletes the user and disables the Data API in a mandatory cleanup path. A
-  partial operation performs transaction-bound cleanup before resuming; an exact result returns
-  `unchanged` only after fresh cleanup readback. The wrapper requires `HEAD` and its upstream to
+  partial operation reuses surviving capability and retries the work before final cleanup; a new
+  operation no longer requires those temporary capabilities to start absent. An exact result
+  returns `unchanged` only after fresh cleanup readback. The wrapper requires `HEAD` and its upstream to
   equal the Deployment Intent source and permits only generated knowledge evidence to be dirty, so
   this source-changing remediation requires a successor transaction rather than rebinding the
   failed `20c439e` Candidate;
@@ -1567,18 +1569,44 @@ Owner-bootstrap protocol-v2 correction on 2026-12-04:
 - polling now occurs every three seconds, prints ordinary progress every ten checks, and stops when
   the ten-minute challenge expires. Successful login should normally be observed on the next one or
   two checks. An interrupt tells the operator to wait for cleanup before returning to the shell;
-- a successor run may reuse Data API access or the exact operator IAM database user only when the
-  newest incomplete local approval binds the same project, project number, and active operator. It
-  creates only a missing prerequisite, re-verifies the complete capability, removes both on every
-  exit, and appends cleanup-recovery evidence to both the interrupted and current attempts only
-  after verified cleanup. Already-cleaned attempts cannot claim later residue, and unbound residue
-  remains a refusal; and
+- a successor run reuses Data API access or the exact active-operator IAM database user whenever
+  present. It creates only a missing prerequisite, re-verifies the complete capability, removes
+  both on every exit, and appends cleanup evidence to the current attempt after verified cleanup.
+  A matching incomplete prior operation receives additional recovery evidence but is not required
+  to authorize reuse; and
 - focused infrastructure owner-bootstrap/operator-record tests passed (28), and focused backend
   identity, Principal, deployment-contract, and container-policy tests passed (55). The full
   infrastructure gate passed with 223 tests plus all Terraform validations; `make verify` passed
   with 574 backend tests, 10 skipped managed/external cases, 4 deselected tests, 73 frontend tests,
   and the same 223 infrastructure tests. A new clean, pushed Candidate revision, deployment,
   registration, and owner-bootstrap run are required; r28 cannot inherit this correction.
+
+Shared temporary-database-capability correction on 2026-12-04:
+
+- Candidate r29 (`20261205T023810Z-ae1c9447385f-r29`, source `ae1c944`) reused the already-applied
+  bootstrap, delivery, foundation, image, and knowledge stages, but
+  `app-platform-database-privileges` refused during `initial-posture` because Cloud SQL still
+  reported `ALLOW_DATA_API`. Its transaction had no database-privilege operation or result record;
+- the initial-absence condition was unnecessary. Both database privileges and owner bootstrap now
+  use the same provider seam: reuse enabled Data API access and the exact active-operator
+  `CLOUD_IAM_USER`, create only a missing component, verify the operation-specific role set, and
+  replace an exact user that lacks that role set. The existing mandatory `finally` cleanup removes
+  the exact user plus Data API access;
+- a partial database-privilege operation no longer removes surviving capability before retrying.
+  It reuses it and repeats the reviewed policy/readback transaction. If cleanup is interrupted, the
+  next run repeats the same discovery, reuse, verification, and cleanup sequence;
+- verified database-privilege cleanup appends recovery evidence to a matching incomplete
+  owner-bootstrap operation when one exists, but neither workflow requires prior local ownership
+  evidence before reusing the bounded temporary provider posture; and
+- the focused red test initially failed because no shared reuse seam existed. The settled provider
+  matrix and exact r29 CLI regression passed five cases covering Data API-only, user-only, both,
+  invalid-role replacement, and a new operation over `ALLOW_DATA_API` without another enable call;
+- `make app-platform-infrastructure-check` passed with 228 infrastructure tests, all Terraform
+  validations and plan-policy checks, and 86 scoped backend tests. `make verify` passed with 574
+  backend tests, 10 skipped managed/external cases, 4 deselected tests, 73 frontend tests plus the
+  production build, and the same 228 infrastructure tests; and
+- the change requires a clean pushed successor Candidate because r29 remains bound to source
+  `ae1c944`.
 
 External interface limitation discovered during this continuation: App Platform `main` contains
 the accepted reviewed-generation rollback lifecycle and test coverage, and exposes registration

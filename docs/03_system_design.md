@@ -583,9 +583,12 @@ M12 retains this database privilege boundary as an explicit transaction rather t
 Terraform or the migration job. After foundation output and knowledge qualification,
 `app-platform-database-privileges` derives the exact database and three service-account roles,
 binds the application-rendered SQL by digest, obtains separate scope and SQL approvals, temporarily
-enables the Data API and the intent-bound operator's `cloudsqlsuperuser` IAM database identity,
-applies and read-verifies the grants, and removes both temporary capabilities in a mandatory
-cleanup path. Fresh cleanup readback is part of success evidence. `app-platform-migrate` consumes
+reuses or enables the Data API, reuses or creates the intent-bound operator's exact
+`cloudsqlsuperuser` IAM database identity, applies and read-verifies the grants, and removes both
+temporary capabilities in a mandatory cleanup path. A partial operation reuses any surviving
+capability on its next run instead of requiring a clean initial posture; an exact operator identity
+that lacks the required role set is replaced within the approved operation. Fresh cleanup readback is
+part of success evidence. `app-platform-migrate` consumes
 that evidence by digest, rejects a concurrent exact execution, and records either one successful
 schema-v6 readback or a separate bounded failed-attempt record; failure never becomes migration
 success evidence.
@@ -710,12 +713,11 @@ another browser ceremony, while invalid state or another live challenge fails cl
 runtime requests never bootstrap a Principal; later subjects are denied until a Finance Principal
 is explicitly provisioned. Platform logout ends the Platform Session; Finance Session archive and
 deletion remain separate application operations.
-An interrupted attempt may be resumed only when its local immutable approval matches the current
-project and operator. The successor reuses an existing Data API posture or operator IAM database
-user, creates only a missing prerequisite, re-verifies the complete capability, and guarantees the
-same final cleanup. Verified cleanup appends digest-bound records to the interrupted and current
-attempts; an already-cleaned attempt cannot claim later residue, and unrelated residue remains a
-refusal.
+An interrupted attempt reuses an existing Data API posture or the exact active operator IAM
+database user, creates only a missing prerequisite, re-verifies the complete capability, and
+guarantees the same final cleanup. Verified cleanup always appends a digest-bound record to the
+current attempt and also records recovery against a matching incomplete prior attempt when one
+exists; that prior record is provenance rather than permission to reuse temporary capability.
 
 ### 15.3 Handoff and lifecycle
 
