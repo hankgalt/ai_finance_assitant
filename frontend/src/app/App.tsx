@@ -15,6 +15,7 @@ import { HealthStatus } from "../features/health/HealthStatus";
 import { useSession } from "../hooks/useSession";
 import { ClientApiError } from "../lib/api";
 import { recordNavigation, type BrowserPage } from "../lib/telemetry";
+import { formatPrincipalLabel } from "./identityPresentation";
 
 type PageId =
   "assistant" | "portfolio" | "market" | "goals" | "history" | "inspector";
@@ -203,7 +204,7 @@ export function App() {
           <div className="local-note">
             <strong>
               {session.identity
-                ? `${session.identity.email ?? "App Platform member"} · ${session.identity.role}`
+                ? formatPrincipalLabel(session.identity)
                 : "Private demo identity"}
             </strong>
             <span>

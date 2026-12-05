@@ -588,6 +588,9 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
     assert "identity_values_recorded: false" in journey
     assert "browser_state_recorded: false" in journey
     assert "response.text()" not in journey
+    assert 'import { formatPrincipalLabel } from "../../src/app/identityPresentation";' in journey
+    assert 'import type { PrincipalView } from "../../src/types/contracts";' in journey
+    assert "formatPrincipalLabel(identity)" in journey
 
 
 def test_candidate_result_is_mode_0600_immutable_and_rebinds_every_local_digest(

@@ -9,6 +9,9 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { formatPrincipalLabel } from "../../src/app/identityPresentation";
+import type { PrincipalView } from "../../src/types/contracts";
+
 const targetPath = "/finance_assistant/";
 const apiRoot = "/finance_assistant/api";
 const targetOrigin =
@@ -34,14 +37,6 @@ const portfolioFixture = fileURLToPath(
 );
 
 type JsonObject = Record<string, unknown>;
-
-interface PrincipalView {
-  principal_id: string;
-  email: string;
-  role: string;
-  status: string;
-  identity_mode: string;
-}
 
 interface DependencyCheck {
   name: string;
@@ -234,7 +229,7 @@ test("qualifies the assembled credential-free private demo", async ({
       "tax_education_active",
     );
 
-    await expect(page.getByText(`${identity.email} · owner`)).toBeVisible();
+    await expect(page.getByText(formatPrincipalLabel(identity))).toBeVisible();
     await expectNoSeriousAxeViolations(page);
 
     await expect
