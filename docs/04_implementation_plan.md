@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.6 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-04
+Version 4.7 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
 
 ## 1. Delivery rules
 
@@ -24,8 +24,11 @@ and evidence claim. A deterministic assertion may be synchronized only when it c
 documentation facts and no product or evaluation behavior. Any change to implementation,
 requirements, accepted decisions, evaluation semantics, security controls, contracts,
 product/evaluation tests, fixtures, dependencies, build or workflow inputs, infrastructure,
-runtime configuration, operator behavior, or machine evidence invalidates the affected result and
-requires the owning plan's requalification path.
+runtime configuration, operator behavior, or machine evidence creates a successor that requires
+its own result when the owning plan claims qualification for it. The change does not rewrite or
+invalidate truthful evidence for the exact predecessor it evaluated, and staging successors need
+not reuse that predecessor source. Production activation may impose the stricter exact-promotion
+gate defined by its owning plan.
 
 Milestones sequence delivery; they no longer define repository ownership. New implementation,
 Terraform, workflow, contract, fixture, test, and evidence paths use the product capability or

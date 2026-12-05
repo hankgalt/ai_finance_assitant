@@ -13,8 +13,9 @@ qualification at `https://apps-staging.comfforts.com/finance_assistant` against 
 generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result records all 14 required
 outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
 owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
-proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Slice 5 must use the
-exact r35 Candidate Source for the separately activated owner-only live-provider profile.**
+proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Slice 5 may select a
+successor source; its live-provider activation requires a successful registered and validated
+credential-free predecessor activation, not r35 source reuse or predecessor qualification.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035; EVAL-21
@@ -35,24 +36,42 @@ host and project connection, registration/generation lifecycle, and Platform Sta
 validates and routes to the targets; it does not create, update, scale, secure, deploy, destroy, or
 roll back them.
 
-M12 is owner-only. It qualifies two mutually exclusive runtime profiles sequentially at the same
-staging route: deterministic `credential_free` and separately activated owner-only `live`
-providers. It does not attempt principal-aware mixed-mode serving. Slice 4 qualifies the
-credential-free Candidate, Slice 5 qualifies live providers on the same exact Candidate revision,
-and Slice 6 repeats both qualifications sequentially for the distinct exact accepted `main`
-revision. M12 ends only after both Accepted Source staging records are accepted. It does not admit
+M12 is owner-only. It qualifies two mutually exclusive runtime profiles at the same staging route:
+deterministic `credential_free` and separately activated owner-only `live` providers. It does not
+attempt principal-aware mixed-mode serving. Slice 4 qualifies a credential-free Candidate. Slice 5
+may activate and qualify a live-provider successor after a successful registered and validated
+credential-free predecessor activation, then proves credential-free restoration. Slice 6 runs the
+two staging Release qualifications independently; neither profile must reuse a prior Candidate or
+the other profile's source revision. M12 ends only after both staging records are accepted. It does not admit
 additional Finance Principals, activate production DNS, claim production readiness, migrate former
 Principal-owned data, or authorize former-project cleanup.
 
 A Qualification-neutral Documentation Change may record a completed M12 qualification without
-changing its exact source. The descendant documentation revision is not qualified and cannot alter
-requirements, accepted decisions, evaluation semantics, controls, executable inputs, machine
-evidence, or the evaluated runtime. Slice 5 remains bound to the exact r35 source recorded by the
-Slice 4 result; any other tracked change returns the affected flow to Slice 4.
+changing its exact result. The descendant documentation revision is not qualified and cannot alter
+the historical evidence or evaluated runtime, but it does not prevent a later staging activation
+from selecting a successor source. Every qualification remains bound to what it evaluated; no
+result transfers to its descendant.
 
-The owner accepted this status-recording rule after r35 qualified. This one-time authority
-clarification establishes the documentation exception and changes no r35 input, required outcome,
-runtime behavior, security control, or machine result; r35 therefore remains the qualified source.
+### 2026-12-05 staging-activation authority amendment
+
+The owner replaced the original cross-slice SHA constraint with these rules:
+
+- staging dirty, Candidate, and Release operations may select successors; each activation and
+  qualification remains bound to its own exact source/runtime identity without inheriting or
+  invalidating predecessor evidence;
+- live-provider activation requires an existing successful credential-free activation record and
+  fresh successful registration and validation of that predecessor, not predecessor qualification
+  or source-revision equality;
+- registration and validation of the selected live activation must pass before its qualification
+  journey begins;
+- dirty staging may execute that journey diagnostically but must persist no qualification result;
+  and
+- only production activation requires successful credential-free and live-provider qualification
+  records for the same exact selected source/runtime identity.
+
+This amendment changes current authority and the planned Slice 5/6 contracts only. It changes no
+deployed target, operator implementation, r35 input, runtime behavior, security control, or machine
+result. r35 remains truthful Slice 4 evidence rather than mandatory Slice 5 source authority.
 
 ## Dependencies and entry decisions
 
@@ -108,10 +127,11 @@ market provider, and news provider accounts; re-confirm current terms, display/r
 request and cost limits, and outbound-data minimization; and place positive numeric secret versions
 in Finance-owned Secret Manager through a separately approved activation path. Historical M11
 provider evidence is design input only and does not qualify the new project, App Platform route,
-Candidate revision, secrets, or current account rights. Slice 5 may start only after the exact Slice
-4 Candidate evidence is readable and current. Qualification-neutral documentation descendants do
-not replace that source; the Slice 5 flow must derive and retain the exact qualified SHA from the
-immutable Slice 4 result and reject every intervening material change.
+selected source, secrets, or current account rights. Slice 5 may start only after a successful
+credential-free activation record is readable and its registration and validation are current.
+That predecessor may use r35 or another source and need not contain qualification evidence. The
+Slice 5 activation records its own exact source identity and references the predecessor activation
+and digest; it neither inherits the predecessor result nor requires SHA equality.
 
 Before Slice 6 Accepted Source qualification begins, App Platform must expose its reviewed
 whole-generation rollback/restoration lifecycle through a canonical operator interface and exact
@@ -216,8 +236,9 @@ generation activation, and invalid-target refusal. Model and data-provider modes
 `credential_free` and no live provider secret is present. This is the Slice 4 exit gate.
 
 After this gate passes, a Qualification-neutral Documentation Change may update the delivery record,
-milestone dashboard, links, or non-executable prose. It does not become a Candidate Source, inherit
-the result, or permit Slice 5 to select repository `HEAD` instead of the exact qualified SHA.
+milestone dashboard, links, or non-executable prose. It does not become a Candidate Source or
+inherit the result. A later staging activation may independently select and record a successor
+source under its own qualification kind.
 
 The explicit operator handoff is:
 
@@ -236,30 +257,33 @@ the candidate route is active; the displayed ordering is convenient, not a boots
 
 ### Live-provider Candidate Source Qualification
 
-Slice 5 uses the same exact Candidate source revision and route. A separate immutable activation
+Slice 5 may select a successor source at the same staging route. A separate immutable activation
 record selects the reviewed model, market, and news provider profile and positive Secret Manager
-versions; it never edits the credential-free Deployment Intent or places a credential in an
-environment file, Terraform plan/state, handoff, evidence, or operator output. Finance reconciles
-both services as one complete attachment successor, App Platform validates and atomically
-registers the complete set when required by the changed service posture, and the owner repeats the
-provider-specific readiness and critical product journeys. Evidence records measured model usage,
-market provenance, news attribution, rights/budget/readiness results, and direct-origin denial
-without prompts, provider payloads, application values, or secrets. The gate must also prove an
-explicit restoration to the credential-free profile. Slice 5 exit permits that exact Candidate
-revision to proceed toward `main`; it is not staging Release Qualification.
+versions; it names and digest-binds an existing successful registered and validated
+credential-free predecessor activation, but requires neither predecessor qualification nor the
+same source revision. It never edits the predecessor Deployment Intent or places a credential in
+an environment file, Terraform plan/state, handoff, evidence, or operator output. Finance
+reconciles both services as one complete attachment successor, App Platform validates and
+atomically registers the complete set, and Finance validates registration before the owner repeats
+the provider-specific readiness and critical product journeys. Evidence records measured model
+usage, market provenance, news attribution, rights/budget/readiness results, and direct-origin
+denial without prompts, provider payloads, application values, or secrets. A dirty execution may
+run this journey diagnostically but writes no qualification result. The gate must also prove an
+explicit restoration to the credential-free profile. A recorded Candidate result remains bound to
+its selected source; it is not staging Release Qualification.
 
-### Accepted Source Qualification
+### Staging Release Qualification
 
-After the Candidate revision has passed both sequential qualifications and merges to `main`, the
-merge result is a distinct Accepted Source revision with no inherited release claim. Finance
-first requires the canonical whole-generation rollback/restoration operator interface and accepted
-evidence contract. It then reconciles both targets to `environment=staging`, emits a monotonic
-request bound to that exact `main` revision, exercises and restores the complete-generation
-lifecycle, and repeats the complete credential-free joint gate. It then separately
-activates and qualifies the owner-only live-provider profile and proves the reviewed profile
-transition/rollback. The two least-data records bind the same exact `main` SHA but remain separate;
-neither substitutes for the other. Staging Release Qualification and application adoption are
-established only when both revision-scoped results pass.
+Candidate evidence never becomes Release evidence after merge. Finance first requires the
+canonical whole-generation rollback/restoration operator interface and accepted evidence contract.
+It then runs the credential-free staging Release gate from a selected clean `main` source. It may
+later select a successor clean `main` source for the owner-only live-provider staging Release gate,
+provided that live activation references a successful registered and validated credential-free
+predecessor activation. The two least-data records remain separate; neither substitutes for the
+other, and neither source identity is required to equal the other in staging. M12 adoption is
+established only when both Release results and credential-free restoration pass. Before M13 may
+activate production, both profile qualifications must instead match the same exact production
+source and runtime identity selected for promotion.
 
 ## Integration-branch workflow
 
@@ -271,24 +295,22 @@ The protected integration branch is `feat/app-platform-migration`.
 3. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
    request; each preceding slice merges before the next branch is created.
 4. Slice 4 freezes one exact clean, committed, pushed non-`main` revision after Compatibility
-   Qualification and runs the credential-free Candidate deployment and joint route gate. A later
-   Qualification-neutral Documentation Change may record the result without qualifying its own
-   SHA; every other tracked change invalidates the affected evidence and requires a new Candidate
-   transaction. A pull request's base branch does not make its head revision Accepted Source or
-   release-qualified.
-5. Slice 5 activates and qualifies live providers against that same exact Candidate SHA, then
-   proves restoration to credential-free. It derives that SHA from the Slice 4 result rather than
-   a later documentation-only `HEAD`. If Slice 5 discovers a required material source change,
-   return to Slice 4 and repeat both Candidate layers for the successor SHA.
-6. Only after the exact revision passes both Candidate layers may its pull request merge to `main`.
-   The merge and main ruleset produce a distinct Accepted Source SHA; neither Candidate record
-   qualifies it for release. Candidate evidence is never release evidence.
+   Qualification and runs the credential-free Candidate deployment and joint route gate. Later
+   source revisions do not inherit or invalidate that historical result. A pull request's base
+   branch does not make its head revision Accepted Source or release-qualified.
+5. Slice 5 may select a successor source for live-provider activation. It requires and references a
+   successful registered and validated credential-free predecessor activation, then registers and
+   validates the live successor, qualifies it under Candidate policy, and proves restoration to
+   credential-free. Predecessor qualification and source-SHA equality are not required.
+6. Slice 5 implementation may merge after its selected Candidate result and restoration pass. The
+   merge and main ruleset create a new source identity; Candidate evidence is never release
+   evidence or production evidence.
 7. Slice 6 first requires and exercises the supported complete-generation rollback/restoration
-   lifecycle, then runs credential-free and owner-only live-provider staging Release Qualification
-   from that exact clean `main` revision—not from an evidence branch. After both runs complete, an
-   evidence-only branch based on that revision records the Accepted Source results. Its branch SHA
-   is not release-qualified. A defect returns to a new implementation slice and invalidates the
-   affected evidence. M12 exits only when both records are accepted on `main`.
+   lifecycle, then runs independent credential-free and owner-only live-provider staging Release
+   Qualifications from selected clean `main` revisions. An evidence-only branch may record each
+   completed result. Its branch SHA is not release-qualified. A defect requires a successor result
+   for the affected profile; it does not rewrite prior evidence. M12 exits only when both staging
+   Release records and credential-free restoration are accepted.
 
 ## Ordered Finance slices
 
@@ -522,8 +544,8 @@ bound to a deployment transaction.
 
 The operator reported one reliability limitation outside the immutable result: initial shell
 loading sometimes required a manual browser refresh before the qualification journey continued.
-The refreshed journey then passed. Slice 5 must preserve the r35 source binding and may improve
-this interaction only through a successor that repeats the affected Slice 4 qualification.
+The refreshed journey then passed. A later staging successor may improve this interaction under its
+own source-bound activation and qualification result; r35 remains unchanged historical evidence.
 
 #### Implemented operator and ownership model
 
@@ -642,7 +664,7 @@ part of the operator model:
 | r32 (`8854fcf6dc2f`) | The product journey assumed Platform Identity supplied an email and looked for `null · owner` | Treat email as optional display metadata; qualify the immutable issuer/subject-derived Principal and owner role |
 | r33 (`a3a087b2c7de`) | The market quote passed, but the workstation-relative history window did not include the credential-free fixture's dated observations | Derive a bounded fixture-compatible date window for the deterministic Candidate journey |
 | r34 (`2095cbdd0a9d`) | Playwright's broad `getByLabel("To")` matched navigation and region labels as well as the date input | Use exact role/name selectors for the market date inputs |
-| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as the exact Slice 4 Candidate Source; Slice 5 consumes this result rather than a later documentation-only `HEAD` |
+| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as exact Slice 4 evidence; Slice 5 may use its successful credential-free activation posture as a predecessor or select another recorded credential-free predecessor, but does not inherit its qualification |
 
 Latest deterministic verification for the qualification implementation:
 
@@ -676,33 +698,34 @@ Branch: `feat/platform-adoption-qualification`
 
 Status: **current**.
 
-Use exact Slice 4 Candidate source `ab52a1bfca82e6119ca3ecac3f9654f9431e5677` and the retained
-owner Principal. Revalidate current account rights and
-budgets, create a separate immutable live-provider activation record, inject only positive numeric
-Finance Secret Manager versions, reconcile/register the complete attachment successor when its
-runtime posture changes, and qualify the owner-only model, market, and news journeys at the same
-staging route. Retain separate least-data live-provider evidence and prove restoration to the
-credential-free profile. A Qualification-neutral Documentation Change may exist after r35 but is
-not the evaluated source; any material source change returns to Slice 4. Only an exact SHA that
-passed both Slice 4 and Slice 5 may proceed toward `main`; neither result is staging Release
-Qualification.
+Select one staging source and retain the owner Principal. Require an immutable successful
+credential-free predecessor activation record plus fresh successful registration and validation;
+the predecessor may use r35 or another source and need not be qualified. Revalidate current account
+rights and budgets, create a separate immutable live-provider activation record that digest-binds
+that predecessor, inject only positive numeric Finance Secret Manager versions,
+reconcile/register the complete attachment successor, validate registration, and qualify the
+owner-only model, market, and news journeys at the same staging route. Retain separate least-data
+live-provider evidence and prove restoration to the credential-free profile. A dirty run may
+execute the complete journey to expose defects but must write no qualification result. Candidate
+evidence remains bound to the source it evaluated and is not staging Release Qualification.
 
 ### Slice 6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-Before either Accepted Source profile runs, require the canonical App Platform whole-generation
-rollback/restoration operator interface and accepted evidence contract. From the distinct exact
-accepted Finance `main` revision, reconcile the targets to `environment=staging`, publish a new
-monotonic complete request, exercise and read back rollback to the retained complete predecessor,
-and restore and reread the selected generation. Then repeat the owner credential-free gate.
-Separately activate and qualify the owner-only live-provider profile against the same `main` SHA and
-prove the reviewed profile transition/rollback. Create the evidence branch only after both
-main-revision runs complete. Record separate results with exact Finance and platform revisions,
-bundle/request/target/image/profile digests, generation, results, failures, warnings, skips, and
-limitations. The evidence-branch SHA is not release-qualified and cannot substitute for the
-recorded `main` SHA. Slice 6 cannot start without the generation lifecycle interface and cannot exit
-without both profile records. No implementation changes are permitted.
+Before either staging Release profile runs, require the canonical App Platform whole-generation
+rollback/restoration operator interface and accepted evidence contract. From a selected clean
+Finance `main` revision, reconcile the targets to `environment=staging`, publish a new monotonic
+complete request, exercise and read back rollback to the retained complete predecessor, restore
+and reread the selected generation, and run the owner credential-free gate. The owner-only
+live-provider staging Release may later select a successor clean `main` revision after referencing
+a successful registered and validated credential-free predecessor activation; prove its reviewed
+profile transition and credential-free restoration. Create an evidence branch only after the
+corresponding main-revision run completes. Record separate results with exact Finance and platform
+revisions, bundle/request/target/image/profile digests, generation, results, failures, warnings,
+skips, and limitations. An evidence-branch SHA is not release-qualified and cannot substitute for
+the source recorded by either result. Slice 6 cannot start without the generation lifecycle
+interface and cannot exit without both profile records. No implementation changes are permitted.
 
 ## Acceptance and evidence
 

@@ -38,10 +38,12 @@ allow-listed non-secret diagnostic/observability
 overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
 generated into immutable operator records. Provider and model mode are fixed to `credential_free`
-for the Slice 4 transaction. Slice 5 uses a separate immutable activation record for the
-owner-only live-provider profile and proves restoration to credential-free; provider credentials
-and every other secret payload remain outside both files and enter Secret Manager only through
-that separately approved path.
+for the Slice 4 transaction. The planned Slice 5 interface uses a separate immutable activation
+record for the owner-only live-provider profile. It must reference a successful registered and
+validated credential-free predecessor activation, which may use a different source revision and
+need not be qualified, and must prove restoration to credential-free. Provider credentials and
+every other secret payload remain outside both files and enter Secret Manager only through that
+separately approved path.
 
 Before starting Candidate or Release qualification, run
 `make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
@@ -80,6 +82,13 @@ M12 exit gate or Release predecessor, and cannot be promoted. Intent creation an
 require `HEAD` to equal its upstream. The GitHub source-image operation necessarily does, because
 the trusted remote builder cannot read local commits or worktree changes; uncommitted
 backend/frontend runtime changes are not present in those images.
+
+The Slice 5 qualification implementation must also allow a dirty staging transaction to execute
+the complete qualification journey diagnostically after successful registration and validation.
+That execution may emit bounded terminal diagnostics and temporary test artifacts but must not
+write a qualification result or grant any acceptance authority. The current Slice 4
+`app-platform-candidate-qualify` interface remains Candidate-only until that separately scoped
+implementation is delivered.
 
 `make app-platform-deployment-intent QUALIFICATION_KIND=candidate` first asks permission to inspect
 the active `gcloud` account and exact project, then requires a second `y/yes` approval after it

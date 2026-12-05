@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.33 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-04
+Version 1.34 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-05
 
 ## 1. Architecture principles
 
@@ -829,8 +829,10 @@ strict non-secret runtime-override profile limited to diagnostics and observabil
 select a project, target environment, qualification kind, stage, source or attachment revision,
 image, provider/model mode, secret, data service, document path, or digest. Every M12 deployment
 starts from a policy-derived `credential_free` provider/model profile. The owner-only `live`
-profile is a later immutable activation transaction bound to an already qualified deployment; it
-never edits the base intent or enters either environment file. Neither file is executed as shell
+profile is a later immutable activation transaction bound to a successful registered and validated
+credential-free predecessor activation. The predecessor may use a different source revision and
+need not be qualified. The live activation never edits the predecessor intent or enters either
+environment file. Neither file is executed as shell
 code or committed, and local developer credentials in `backend/.env` never enter cloud deployment
 tooling.
 
@@ -867,8 +869,9 @@ digest of that local source snapshot while excluding generated knowledge evidenc
 whether `HEAD` currently equals its upstream but does not make publication a dirty-intent or
 preflight eligibility rule. Every later local operator step rechecks the immutable branch,
 revision, clean posture, and snapshot digest. Dirty transactions may exercise the same
-plan/apply/readback/handoff machinery, but cannot satisfy Candidate or Release gates, cannot count
-as the Candidate predecessor of a Release intent, and cannot be promoted. The GitHub image builder
+plan/apply/readback/handoff and qualification journeys, but qualification is diagnostic only and
+must not persist a qualification result. Dirty transactions cannot satisfy Candidate or Release
+gates, count as a qualifying predecessor, or be promoted. The GitHub image builder
 can run only when exact `HEAD` is available on the selected branch's upstream; uncommitted
 backend/frontend runtime changes are outside those images and require a normal pushed Candidate to
 be qualification evidence.
@@ -955,9 +958,12 @@ Slice 4 implements the record contracts, intent confirmation flow, record-derive
 canonical readback placement, build/foundation/knowledge/migration producers, and separately
 confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and
 qualifies that revision in the credential-free profile at the live App Platform staging route.
-Slice 5 keeps the same source revision, creates a separate owner-only live-provider activation,
-qualifies it, and proves credential-free restoration. Slice 6 repeats both profiles sequentially
-for the distinct accepted `main` revision.
+Slice 5 may select a successor source. Its separate owner-only live-provider activation names an
+existing successful registered and validated credential-free predecessor activation, reconciles
+and validates its own complete successor posture, qualifies it, and proves credential-free
+restoration. Slice 6 repeats both staging profiles as independent Release qualifications; neither
+must reuse a prior Candidate or the other profile's source revision. Exact cross-profile source and
+runtime identity becomes mandatory only for the M13 production-activation selection.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an
@@ -977,24 +983,24 @@ pushed non-`main` revision, and registers the complete set through App Platform 
 requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
 product, failure-isolation, detachment-refusal, cleanup, and truthful-evidence results while
 provider/model mode remains `credential_free`; it does not exercise whole-generation rollback.
-Slice 5 activates the mutually exclusive owner-only live-provider profile on that same exact
-Candidate SHA, repeats its provider-specific product/readiness gate, and proves restoration to
-credential-free. Both Candidate layers are prerequisites for merge but are not release
-qualification. A post-qualification Qualification-neutral Documentation Change may record the
-observed result without rebuilding or redeploying the Candidate, but the descendant revision is not
-qualified and the Slice 5 activation remains bound to the exact Slice 4 Candidate SHA. The Slice 5
-entry flow must derive that SHA from the immutable Slice 4 result and reject any intervening change
-outside the qualification-neutral documentation boundary. After the Candidate source merges,
-Slice 6 first requires and exercises whole-generation
-rollback and restoration, binds the distinct exact accepted `main` revision, reconciles it to
-staging, and repeats credential-free and live-provider qualification sequentially. Candidate
-evidence does not qualify the Accepted Source, and neither profile's evidence substitutes for the
-other.
+Slice 5 activates the mutually exclusive owner-only live-provider profile for a selected staging
+source. Its entry contract requires an immutable credential-free predecessor activation record and
+fresh readback of that predecessor's successful registration and validation; predecessor
+qualification and source-SHA equality are not required. The live activation then repeats its
+provider-specific product/readiness gate and proves restoration to credential-free. Candidate
+evidence remains bound to the exact source and runtime identity it evaluated but does not constrain
+a later staging successor. A dirty activation may execute the same gate to find defects but writes
+no qualification result. Slice 6 first requires and exercises whole-generation rollback and
+restoration, then runs credential-free and live-provider staging Release qualifications
+independently. Candidate evidence does not qualify a Release source, and neither profile's evidence
+substitutes for the other.
 
-M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
-production activation. Non-`main` M13 revisions can produce only production Candidate evidence;
-production Release Qualification binds an exact Finance `main` revision. Staging or Candidate
-evidence never qualifies production or authorizes production DNS.
+M13 begins only after M12 staging adoption completes and separately gates greenfield production
+activation. Non-`main` M13 revisions can produce only production Candidate evidence. Before any
+production activation, successful credential-free and live-provider qualifications must bind the
+same exact selected Finance `main` source and runtime identity, and production must promote that
+identity without rebuilding or substituting artifacts. Earlier staging or Candidate evidence that
+does not match that selection never qualifies production or authorizes production DNS.
 M14 begins only after M13 completes, refreshes any preliminary former-project inventory recorded
 during M12, and permits deletion only from an exact owner-approved manifest. A preliminary inventory
 or M13 completion does not itself authorize cleanup.

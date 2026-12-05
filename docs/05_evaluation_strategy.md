@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.6 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-04
+Version 2.7 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-05
 
 ## 1. Evaluation principles
 
@@ -122,24 +122,31 @@ access, broader provider rights, or the production-hardening horizon.
 
 EVAL-21 has four ordered layers. Compatibility Qualification is credential-free and does not
 register Finance. Slice 4 registers one exact committed, clean, pushed non-`main` revision and
-qualifies its owner-only credential-free Candidate route. Slice 5 binds a separate owner-only
-live-provider activation to that same exact SHA, qualifies it, and proves restoration to
-credential-free. Both Candidate records are prerequisites for merge but are not release
-qualification. Candidate qualification proves complete-set activation and failure isolation but
-does not exercise App Platform generation rollback. Slice 6 cannot begin either Accepted Source
-profile until the canonical App Platform operator interface for whole-generation rollback and
-restoration is available and its exact evidence contract is accepted. Slice 6 then reconciles the
-distinct exact accepted `main` revision as staging, exercises and restores that lifecycle, first
-repeats credential-free qualification, and separately repeats owner-only live-provider
-qualification and profile rollback. A tracked source, contract, target, image, runtime profile,
-platform generation, or material configuration change invalidates the affected evidence.
+qualifies its owner-only credential-free Candidate route. Slice 5 may select a successor source.
+Its owner-only live-provider activation must reference an existing successful registered and
+validated credential-free predecessor activation, but requires neither predecessor qualification
+nor source-revision equality. The selected live activation is registered and validated before its
+provider-specific qualification, and Slice 5 proves restoration to credential-free. Candidate
+qualification proves complete-set activation and failure isolation but does not exercise App
+Platform generation rollback. Slice 6 cannot begin either staging Release profile until the
+canonical App Platform operator interface for whole-generation rollback and restoration is
+available and its exact evidence contract is accepted. Slice 6 then exercises the lifecycle and
+runs credential-free and owner-only live-provider staging Release qualifications independently. A
+later source, contract, target, image, runtime profile, platform generation, or material
+configuration creates a successor that needs its own evidence; it neither invalidates nor inherits
+an earlier exact result.
 A Qualification-neutral Documentation Change may record a completed result without invalidating it,
 provided the diff is limited to truthful status/evidence prose, links, and indexes and changes none
 of the evaluated authority, executable inputs, controls, behavior, product/evaluation tests, or
 machine evidence. A deterministic assertion may change only to validate those documentation facts.
-The result remains bound to the exact evaluated SHA; the documentation descendant neither runs nor
-inherits Candidate or Release Qualification. Evidence-only branches follow the same rule when
-recording completed main-revision results.
+The result remains bound to the exact evaluated source identity; a documentation descendant neither
+runs nor inherits Candidate or Release Qualification, but it does not prevent a later staging
+successor. Evidence-only branches follow the same rule when recording completed results.
+
+A dirty staging transaction may execute the complete qualification journey to expose integration,
+registration, routing, provider, product, or cleanup defects. It must emit only bounded ephemeral
+diagnostics, persist no qualification result, and grant no Candidate, Release, promotion, or
+production authority.
 
 The gate contains these required groups:
 
@@ -184,11 +191,12 @@ The gate contains these required groups:
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
    environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
    failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results
-   are separate even when they share one source SHA. Candidate results are never labeled Accepted
-   Source, production, or former-project cleanup evidence; Slice 6 requires two distinct records
-   bound to the exact accepted Finance `main` revision. A later Qualification-neutral Documentation
-   Change records the qualified SHA and its own record revision separately; it cannot substitute
-   its descendant SHA for the qualified source.
+   remain separate and may evaluate different staging sources. Candidate and staging Release
+   results are never labeled production or former-project cleanup evidence. A later
+   Qualification-neutral Documentation Change records the evaluated source and its own revision
+   separately; it cannot substitute its descendant source for the recorded result. Before M13
+   production activation, both profile qualifications must instead match the same exact selected
+   production source and runtime identity.
 
 The Slice 4 reviewed operator entry point is `make app-platform-candidate-qualify
 DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It directly composes the Finance

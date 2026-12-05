@@ -44,11 +44,12 @@ registration records.
 
 **Cash-flow import profile:** A versioned mapping from a bank or credit-card export's columns and date, amount, sign, and category conventions to canonical cash-flow transaction fields. It does not imply a live connection to the financial institution.
 
-**Candidate Source:** An exact frozen Finance revision on a branch other than `main`, including a
-work branch or the integration branch, used for Candidate Qualification before acceptance. A source
-change invalidates affected Candidate evidence unless it is a Qualification-neutral Documentation
-Change. That exception does not qualify the descendant revision or turn Candidate evidence into
-release evidence. The branch targeted by a pull request does not change this classification.
+**Candidate Source:** The exact Finance source identity evaluated on a branch other than `main`,
+including a work branch or the integration branch. Candidate evidence remains truthful only for
+that evaluated source and runtime identity, but a later staging activation or qualification may
+select a successor source without invalidating or inheriting the earlier result. The branch
+targeted by a pull request does not change this classification, and Candidate evidence is never
+production authority.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
@@ -62,9 +63,16 @@ Later plan, apply, readback, handoff, and qualification records refer to its dig
 update it.
 
 **Dirty Test Deployment:** A staging-only operator transaction bound to an exact local-source
-snapshot from any branch, whether clean or modified. It may exercise deployment machinery but is
-neither Candidate nor Release Qualification and grants no acceptance authority.
-_Avoid_: Dirty qualification, local Candidate
+snapshot from any branch, whether clean or modified. It may exercise deployment and the complete
+qualification journey diagnostically, but it must not persist a qualification result, satisfy a
+Candidate or Release gate, or grant acceptance or production authority.
+_Avoid_: Qualified dirty deployment, local Candidate
+
+**Runtime Activation:** An immutable Finance operation that selects one exact source/runtime
+identity and reconciles its complete attachment posture. A live-provider Runtime Activation names
+a successful registered and validated credential-free predecessor activation, which may use a
+different source revision; it does not require or inherit predecessor qualification. Qualification
+may run only after the selected activation is successfully registered and validated.
 
 **Operator Record:** One immutable private document in a Finance deployment transaction. Operator
 records establish approved intent and execution history, while Terraform/provider readback remains
@@ -158,9 +166,12 @@ _Avoid_: Answer database, agent memory
 active attachment and route configuration. Activation and rollback operate on the generation as a
 whole.
 
-**Release Qualification:** Qualification bound to an exact Finance `main` revision in its declared
-staging or production environment. A revision that exists only on a work or integration branch can
-run Candidate Qualification only, even when its pull request targets `main`.
+**Release Qualification:** Qualification bound to the exact Finance `main` source and runtime
+identity evaluated in its declared staging or production environment. A later staging Release may
+evaluate a successor without invalidating or inheriting that result. Before production activation,
+both credential-free and live-provider qualifications must match the one exact runtime identity
+selected for production. A revision that exists only on a work or integration branch can run
+Candidate Qualification only, even when its pull request targets `main`.
 
 **Production hardening:** Controls required before operating as a public multi-user financial product, beyond the initial local release.
 

@@ -10,7 +10,7 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-12-04
+Status snapshot: 2026-12-05
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 4 are complete;
   Slice 5 is current. Candidate r35
@@ -22,20 +22,21 @@ Status snapshot: 2026-12-04
   passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
   reread the original active owner and consumed bootstrap singleton unchanged, removed the
   temporary IAM database user, and left the Cloud SQL Data API disabled.
-- **Current work item:** Complete M12 Slice 5 against the exact r35 Candidate Source. Activate and
-  qualify the mutually exclusive owner-only live-provider staging profile, retain least-data
-  provider evidence, and prove restoration to the credential-free profile.
-- **Immediate next step:** Begin `feat/platform-adoption-qualification` from the reviewed
-  integration history, derive the evaluated source from the immutable r35 Slice 4 result, and
-  implement the approval-gated live-provider activation and qualification flow. Revalidate current
-  provider rights, budgets, positive numeric secret versions, and exact target/registration posture
-  before activation. A Qualification-neutral Documentation Change may record the Slice 4 outcome
-  without rebuilding r35, but it does not qualify its descendant SHA; any material tracked change
-  returns the affected flow to Slice 4 qualification. Whole-generation rollback/restoration remains
-  a mandatory Slice 6 entry gate.
-- **Next implementation item:** M12 Slice 6 — after Slice 5, qualify the distinct exact accepted
-  `main` revision in credential-free and live-provider staging profiles, beginning with the required
-  whole-generation rollback/restoration interface and evidence contract.
+- **Current work item:** Complete M12 Slice 5 for a selected staging source. Create the mutually
+  exclusive owner-only live-provider activation from a successful registered and validated
+  credential-free predecessor activation, register and validate its complete attachment successor,
+  qualify it, retain least-data provider evidence, and prove restoration to credential-free. The
+  predecessor may use r35 or another source and need not carry credential-free qualification.
+- **Immediate next step:** After the separate operational-contract review is resolved, implement
+  the approval-gated live-provider activation and qualification flow without treating r35 as the
+  required live source. Revalidate current provider rights, budgets, positive numeric secret
+  versions, and exact target/registration posture. Allow dirty staging transactions to execute the
+  journey diagnostically without writing qualification evidence. Whole-generation
+  rollback/restoration remains a mandatory Slice 6 entry gate.
+- **Next implementation item:** M12 Slice 6 — after Slice 5, run independent credential-free and
+  live-provider staging Release qualifications, beginning with the required whole-generation
+  rollback/restoration interface and evidence contract. Exact cross-profile identity becomes a
+  production-activation prerequisite in M13 rather than an M12 staging constraint.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
@@ -111,7 +112,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–4 complete; Slice 5 current | **Current** | Candidate r35 passed owner-only credential-free staging qualification; activate and qualify live providers on that exact SHA, then prove credential-free restoration. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — Slices 0–4 complete; Slice 5 current | **Current** | Candidate r35 passed owner-only credential-free staging qualification; activate and qualify a live-provider successor from a recorded credential-free predecessor, then prove credential-free restoration. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
