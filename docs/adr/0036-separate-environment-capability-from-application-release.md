@@ -113,9 +113,12 @@ It requires a routed authenticated application and temporary Finance database ca
 is not an Environment Foundation, Live Provider Capability, Deployment Environment Profile,
 Application Release, or recurring deployment transition.
 
-M12-W5 implements and deterministically verifies this operational contract before M12-W6 installs
-and qualifies the Live Provider Capability. The ADR and M12-W5 authorize no cloud
-mutation or provider call.
+M12-W5 implements and deterministically verifies this operational contract, then deploys,
+registers, verifies, and qualifies one successor credential-free staging Candidate through the
+aligned transition interfaces before M12-W6 begins. That bounded exit qualification may reconcile
+Finance-owned credential-free resources and use the manual App Platform handoff, but it neither
+installs nor calls a live provider, reopens owner bootstrap, changes DNS/OAuth, or cleans the former
+project. M12-W6 separately installs and qualifies the Live Provider Capability.
 
 ## Consequences
 
@@ -137,6 +140,9 @@ mutation or provider call.
   They are never an automatic fallback after live qualification.
 - Existing private operator records remain historical facts. M12-W5 may add versioned adapters or
   projections but does not rewrite completed M12-W4 transactions or the r35 result.
+- The r35 result proves the M12-W4 implementation only. M12-W5 requires a successor
+  credential-free Candidate result bound to the aligned record graph and transition execution; the
+  successor neither replaces nor inherits r35 evidence.
 - Deterministic tests cover profile-resolution precedence, every valid and invalid mode pair,
   complete live-provider requirements, binding attachment/detachment, stale capability readback,
   partial failure, retry, cleanup, successor release, and evidence non-inheritance.

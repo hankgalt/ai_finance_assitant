@@ -28,6 +28,10 @@ APP_PLATFORM_M14_PLAN = (
 APP_PLATFORM_OPERATIONAL_ADR = (
     REPO_ROOT / "docs/adr/0036-separate-environment-capability-from-application-release.md"
 )
+APP_PLATFORM_OPERATIONAL_DESIGN = (
+    REPO_ROOT / "docs/design/000_M12_W5_operational_contract_module_design.md"
+)
+APP_PLATFORM_EVALUATION = REPO_ROOT / "docs/05_evaluation_strategy.md"
 FORMER_PROJECT_AUDIT = (
     REPO_ROOT
     / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
@@ -290,6 +294,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
     m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
     operational_adr = APP_PLATFORM_OPERATIONAL_ADR.read_text(encoding="utf-8")
+    operational_design = APP_PLATFORM_OPERATIONAL_DESIGN.read_text(encoding="utf-8")
+    evaluation = APP_PLATFORM_EVALUATION.read_text(encoding="utf-8")
     former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
     cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
     normalized_handoff = " ".join(handoff.split())
@@ -297,6 +303,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     normalized_prompt = " ".join(starting_prompt.split())
     normalized_m12_plan = " ".join(m12_plan.split())
     normalized_operational_adr = " ".join(operational_adr.split())
+    normalized_operational_design = " ".join(operational_design.split())
+    normalized_evaluation = " ".join(evaluation.split())
 
     assert (
         "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
@@ -327,6 +335,11 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Status: **In progress — M12-W0 through M12-W4 are complete" in normalized_m12_plan
     assert "M12-W5 is current" in normalized_m12_plan
     assert "M12-W5 — operational-contract alignment" in normalized_m12_plan
+    assert (
+        "successor owner-only credential-free staging Candidate to pass deployment, "
+        "registration, verification, and qualification" in normalized_m12_plan
+    )
+    assert "no live-provider capability" in normalized_m12_plan
     assert "ADR-036" in m12_plan
     assert "M12-W6 — live-provider-capable staging Candidate" in normalized_m12_plan
     assert "M12-W7 — Accepted Source staging evidence" in normalized_m12_plan
@@ -336,6 +349,42 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Supplied selectors are constraints" in normalized_operational_adr
     assert "exactly one market adapter: Alpha Vantage or Massive" in normalized_operational_adr
     assert "It does not require both market adapters" in normalized_operational_adr
+    assert "successor credential-free staging Candidate" in normalized_operational_adr
+    assert "Status: **Proposed — not implemented**" in operational_design
+    assert "Environment Foundation F1" in operational_design
+    assert "Live Provider Capability C1" in operational_design
+    assert "C1" in operational_design and "F1" in operational_design
+    assert "File presence or Terraform state alone never produces `unchanged`" in (
+        operational_design
+    )
+    assert "no staging-directory archival or reset is needed" in normalized_operational_design
+    assert "`staging` is the environment root" in operational_design
+    assert "Transitions are colocated with the identity they mutate" in operational_design
+    assert "Candidate, dirty, and Release transactions may reference the same F1" in (
+        normalized_operational_design
+    )
+    assert "each Application Release retains its own exact source" in normalized_operational_design
+    assert "Example 1 — `make bootstrap-owner`" in operational_design
+    assert "does **not** become an `operational_contract` release transition" in (
+        normalized_operational_design
+    )
+    assert "Example 2 — `make app-platform-candidate`" in operational_design
+    assert "The shell wizard no longer owns an independent definition of completion" in (
+        normalized_operational_design
+    )
+    assert "App Platform still registers independently" in normalized_operational_design
+    assert "Three-way reconciliation and precedence" in operational_design
+    assert "graph-derived state" in normalized_operational_design
+    assert "deployment-manager state" in normalized_operational_design
+    assert "observed live state" in normalized_operational_design
+    assert "A deliberately different successor is not drift" in operational_design
+    assert "Qualification evidence is not a source of current deployment state" in (
+        normalized_operational_design
+    )
+    assert "Existing-module adoption" in normalized_operational_design
+    assert "design/000_M12_W5_operational_contract_module_design.md" in m12_plan
+    assert "five ordered evidence layers" in normalized_evaluation
+    assert "aligned record graph and transition interfaces" in normalized_evaluation
     assert "Neither direction is an automatic request-time fallback" in normalized_operational_adr
     assert "Before M12-W1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan

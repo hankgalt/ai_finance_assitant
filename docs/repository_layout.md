@@ -42,6 +42,7 @@ migration plan, and release evidence.
 | Path | Owner |
 | --- | --- |
 | `docs/adr/` | Stable individual architecture decisions indexed by the canonical architecture decision register |
+| `docs/design/` | Sequenced, bounded implementation design proposals linked from authoritative system design and plans; proposals do not establish implementation or operator authority |
 | `docs/engineering/` | Mandatory cross-cutting implementation standards applied incrementally to new and touched execution paths |
 | `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index |
 | `docs/policies/` | Current cross-milestone product policies owned by durable capabilities rather than delivery milestones |

@@ -14,10 +14,11 @@ generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result recor
 outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
 owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
 proving temporary IAM database-user removal and a disabled Cloud SQL Data API. M12-W5 aligns the
-repository operational state machine without cloud mutation. M12-W6 may select a successor source;
-its Live Provider Capability installation requires a successful registered and validated
-credential-free predecessor Application Release, not r35 source reuse or predecessor
-qualification.**
+repository operational state machine, then requires a successor owner-only credential-free staging
+Candidate to pass deployment, registration, verification, and qualification through the aligned
+interfaces. M12-W6 may then select a successor source; its Live Provider Capability installation
+requires a successful registered and validated credential-free predecessor Application Release,
+not r35 source reuse or predecessor qualification.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035, ADR-036; EVAL-21
@@ -38,11 +39,12 @@ host and project connection, registration/generation lifecycle, and Platform Sta
 validates and routes to the targets; it does not create, update, scale, secure, deploy, destroy, or
 roll back them.
 
-M12 remains owner-only. M12-W4 qualified the one-time Credential-Free Qualification Posture.
-M12-W5 aligns the operational contract state machine without changing runtime state. M12-W6
-installs the durable Live Provider Capability, registers a live-enabled successor Application
-Release, and qualifies the complete implemented feature set for the retained owner. Successful
-qualification leaves the capability active and `live` selected as the desired staging profile.
+M12 remains owner-only. M12-W4 qualified the initial Credential-Free Qualification Posture.
+M12-W5 aligns the operational contract state machine and qualifies one successor credential-free
+staging Candidate through it before live-provider work begins. M12-W6 installs the durable Live
+Provider Capability, registers a live-enabled successor Application Release, and qualifies the
+complete implemented feature set for the retained owner. Successful qualification leaves the
+capability active and `live` selected as the desired staging profile.
 M12-W7 qualifies one owner-only live-enabled staging Release from `main`; it does not rerun
 credential-free as a Release profile. A later explicit deployment may select either profile, but
 never as automatic failure fallback. M12 does not implement or test the future market-data Feature
@@ -318,9 +320,11 @@ The protected integration branch is `feat/app-platform-migration`.
    source revisions do not inherit or invalidate that historical result. A pull request's base
    branch does not make its head revision Accepted Source or release-qualified.
 5. M12-W5 replaces procedural lifecycle inference with the ADR-036 Environment Foundation, Live
-   Provider Capability, and Application Release state model. It uses
-   deterministic fixtures and read-only inspection only; it does not activate providers, apply
-   infrastructure, register an application, or create qualification evidence.
+   Provider Capability, Deployment Environment Profile, and Application Release state model. It
+   first uses deterministic fixtures and read-only inspection, then selects one exact pushed
+   non-`main` successor and runs the aligned credential-free deployment, Finance handoff, manual
+   App Platform registration, Finance verification, and owner-only Candidate qualification. It
+   reuses the retained owner and neither installs nor calls live providers.
 6. M12-W6 may select a successor source for Live Provider Capability installation. It requires and
    references a successful registered and validated credential-free predecessor Application
    Release, registers and validates the live-enabled successor, qualifies the complete feature set
@@ -690,7 +694,7 @@ part of the operator model:
 | r32 (`8854fcf6dc2f`) | The product journey assumed Platform Identity supplied an email and looked for `null · owner` | Treat email as optional display metadata; qualify the immutable issuer/subject-derived Principal and owner role |
 | r33 (`a3a087b2c7de`) | The market quote passed, but the workstation-relative history window did not include the credential-free fixture's dated observations | Derive a bounded fixture-compatible date window for the deterministic Candidate journey |
 | r34 (`2095cbdd0a9d`) | Playwright's broad `getByLabel("To")` matched navigation and region labels as well as the date input | Use exact role/name selectors for the market date inputs |
-| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as exact M12-W4 evidence; M12-W5 must not rewrite it, and M12-W6 may use its successful credential-free Application Release posture as a predecessor or select another recorded credential-free predecessor without inheriting its qualification |
+| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as exact M12-W4 evidence; it cannot satisfy M12-W5's aligned-flow exit qualification and is never rewritten or promoted into successor evidence |
 
 Latest deterministic verification for the qualification implementation:
 
@@ -725,7 +729,8 @@ Branch: `refactor/app-platform-operational-contracts`
 Status: **current**.
 
 Authority: PR-018; ADR-031 through ADR-036; EVAL-21 authority, lifecycle, and truthful-status
-groups. This work item creates no deployment or qualification evidence.
+groups. Its exit creates one successor credential-free Candidate qualification result through the
+aligned operational contract.
 
 #### Outcome and boundary
 
@@ -736,16 +741,25 @@ Releases; preserve the manual Finance/App Platform handoff; and keep owner boots
 one-time Application State operation. The market-data Feature Entitlement and feature hiding are
 future product work, not a state identity or gate in M12, M13, or M14.
 
+The sequenced implementation reference is the proposed
+[M12-W5 operational-contract module design](../design/000_M12_W5_operational_contract_module_design.md).
+It refines this plan without changing its authority, scope, or exit gate and remains non-operational
+until the implementation and required verification exist.
+
 The existing granular operator tasks and aggregate wizards remain supported. They must delegate to
 shared transition implementations and one canonical read-only state inspector rather than infer
 completion independently from command order or file presence. Completed M12-W4 transactions,
 including r35, remain immutable historical inputs and are never upgraded, rewritten, or treated as
 new qualification evidence.
 
-M12-W5 is repository-only work. It does not apply Terraform, build or publish images, create or
-change a secret, activate a provider profile, mutate an attachment, generate a handoff for live
-use, call App Platform, register Finance, bootstrap an owner, change DNS/OAuth, qualify a deployed
-application, or clean the former project.
+M12-W5 implementation remains repository-only until its deterministic gates pass. Its final bounded
+qualification then creates one successor `credential_free` Application Release through the aligned
+operator interfaces: exact source and profile resolution, immutable intent and graph creation,
+Finance-owned reconciliation, handoff generation, manual App Platform registration, Finance
+registration verification, retained-owner readback, and owner-authenticated Candidate
+qualification. This authority does not install or call live providers, create live-provider
+secrets or bindings, rerun owner bootstrap, change DNS/OAuth, exercise whole-generation rollback,
+or clean the former project.
 
 #### Required contract
 
@@ -815,9 +829,20 @@ M12-W5 exits when:
 - all touched aggregate and granular operator paths use the shared transition interfaces;
 - the transition, failure-injection, idempotency, recovery, cleanup, successor, and
   non-inheritance suites pass deterministically without credentials;
-- affected module/component documentation and EVAL-21 consumers describe the same state model; and
-- the repository gate required by this plan passes with no cloud operation, deployment,
-  registration, provider-capability installation, qualification, or historical-record mutation.
+- affected module/component documentation and EVAL-21 consumers describe the same state model;
+- the repository gate required by this plan passes before any external operation;
+- one exact clean, committed, pushed non-`main` successor resolves the `credential_free` profile
+  and completes the aligned aggregate flow using the same transition implementations as the
+  granular commands;
+- Finance reconciles that successor's exact source images, foundation reuse or changes, knowledge,
+  schema, complete `web`/`api` attachment set, target readbacks, and Application Handoff Request;
+- App Platform independently registers the handoff and Finance verifies the exact active
+  generation without importing or mutating Platform State;
+- the retained active owner is read back without rerunning bootstrap, and the complete
+  owner-authenticated credential-free Candidate staging qualification passes with cleanup and
+  immutable state-graph, registration, route, identity, origin-denial, and product evidence; and
+- no live-provider capability, provider call, live secret or runtime binding, DNS/OAuth change,
+  whole-generation rollback, former-project cleanup, or historical-record mutation occurs.
 
 ### M12-W6 — live-provider-capable staging Candidate
 

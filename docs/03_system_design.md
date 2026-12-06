@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.34 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-05
+Version 1.36 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-05
 
 ## 1. Architecture principles
 
@@ -1000,14 +1000,16 @@ confirmed exact-plan execution for one exact pushed Candidate revision. It then 
 qualifies that revision in the Credential-Free Qualification Posture at the live App Platform
 staging route.
 M12-W5 aligns the repository implementation to ADR-036's explicit operational state machine and
-performs no provider-capability installation or cloud mutation. M12-W6 may then select a successor
-source. Its separate transition names an existing successful registered and validated
-credential-free predecessor Application Release, installs the Live Provider Capability, selects the
-`live` Deployment Environment Profile, registers a live-enabled successor Application Release, and
-qualifies the complete owner-visible provider journeys. A successful transition leaves the live
-capability active and `live` selected as the desired staging profile. A later explicit deployment
-may select `credential_free` by detaching live runtime bindings without using it as an automatic
-fallback. M12-W7 exercises
+then deploys, registers, verifies, and qualifies one successor credential-free staging Candidate
+through those aligned transition interfaces. The exit run reuses the retained owner and performs no
+live-provider installation or call. M12-W6 may then select a successor source. Its separate
+transition names an existing successful registered and validated credential-free predecessor
+Application Release, installs the Live Provider Capability, selects the `live` Deployment
+Environment Profile, registers a live-enabled successor Application Release, and qualifies the
+complete owner-visible provider journeys. A successful transition leaves the live capability
+active and `live` selected as the desired staging profile. A later explicit deployment may select
+`credential_free` by detaching live runtime bindings without using it as an automatic fallback.
+M12-W7 exercises
 whole-generation rollback between live-enabled releases and qualifies one live-enabled staging
 Release from `main`. M13 later selects and qualifies a separate live-enabled production release.
 
@@ -1047,15 +1049,25 @@ mutation boundary, immutable output, required live readback, replay behavior, re
 and successor semantics. One canonical read-only inspector projects the valid next transitions.
 Aggregate wizards and granular operator commands delegate to the same transition implementations;
 they do not independently infer completion from file presence or procedural order. A stage is
-reusable only when both its immutable result and current provider readback agree.
+reusable only when its graph-derived immutable result, responsible deployment-manager state, and
+normalized current live readback reconcile. A deliberately different approved successor is a
+planned transition; an unapproved difference in accepted state is drift or interrupted work.
+
+The proposed M12-W5 module seams, environment-level durable graph nodes, transition-precedence DAG,
+record compatibility, and existing-module adoption sequence are specified in the
+[M12-W5 operational-contract module design](design/000_M12_W5_operational_contract_module_design.md).
+That bounded proposal is not implemented behavior and remains subordinate to this system design,
+accepted ADRs, and the M12 plan.
 
 The handoff to App Platform remains a manual ownership boundary: Finance produces a complete
 Application Handoff Request and stops, App Platform separately activates the generation, and
 Finance later verifies Platform-owned durable state in place. Owner bootstrap remains the
 standalone ADR-034 Application State operation and is not a recurring Environment Foundation,
 Live Provider Capability, Deployment Environment Profile, or Application Release transition.
-M12-W5 implements and deterministically verifies this model without activating providers or
-mutating cloud state.
+M12-W5 implements and deterministically verifies this model before any external operation, then
+uses it to prepare one credential-free successor, crosses the manual App Platform handoff, verifies
+the active registration, rereads the retained owner, and passes Candidate staging qualification.
+It does not activate or call live providers.
 
 ### 15.5 Qualification and environment progression
 
@@ -1066,12 +1078,14 @@ pushed non-`main` revision, and registers the complete set through App Platform 
 requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
 product, failure-isolation, detachment-refusal, cleanup, and truthful-evidence results while
 provider/model mode remains `credential_free`; it does not exercise whole-generation rollback.
-M12-W5 aligns and deterministically verifies the operational contract model without changing
-runtime state. M12-W6 installs and qualifies the Live Provider Capability for a selected staging
-source. Its entry contract requires an immutable credential-free predecessor Application Release
-and fresh readback of that predecessor's successful registration and validation; predecessor
-qualification and source-SHA equality are not required. The live-enabled successor then repeats the
-provider-specific product/readiness gate for the complete owner-visible feature set. Candidate
+M12-W5 aligns and deterministically verifies the operational contract model, then requires a
+successor credential-free Application Release to pass the complete owner-only Candidate staging
+gate through that implementation. M12-W6 installs and qualifies the Live Provider Capability for a
+selected staging source. Its entry contract requires an immutable credential-free predecessor
+Application Release and fresh readback of that predecessor's successful registration and
+validation; predecessor qualification and source-SHA equality are not required. The live-enabled
+successor then repeats the provider-specific product/readiness gate for the complete owner-visible
+feature set. Candidate
 evidence remains bound to the exact source and capability posture it evaluated but does not constrain a
 later staging successor. A dirty deployment may execute the same gate to find defects but writes no
 qualification result. M12-W7 first requires and exercises whole-generation rollback and

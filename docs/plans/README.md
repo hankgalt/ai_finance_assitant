@@ -26,14 +26,18 @@ Status snapshot: 2026-12-05
   machine. Separate Environment Foundation, Live Provider Capability, Deployment Environment
   Profile, and Application Release; give every transition one shared implementation, immutable
   input/output graph, live-readback contract, idempotent replay/recovery behavior, and successor
-  semantics. Preserve the App Platform handoff and standalone owner-bootstrap boundaries. This
-  work item performs no cloud mutation or provider-capability installation.
+  semantics. Preserve the App Platform handoff and standalone owner-bootstrap boundaries. After
+  deterministic verification, deploy, register, verify, and qualify one successor owner-only
+  credential-free staging Candidate through the aligned interfaces. Do not install or call live
+  providers or rerun owner bootstrap.
 - **Immediate next step:** Specify and deterministically test the transition matrix and canonical
   read-only state inspector, then make aggregate and granular operator entry points delegate to the
   shared transition implementations. Implement deterministic profile resolution and validate the
   complete credential-free/live mode matrix. Use synthetic failure injection for partial execution,
   stale readback, retry, cleanup, profile transitions, successor release, owner-only access denial,
-  and evidence non-inheritance; do not rewrite r35 records or qualification evidence.
+  and evidence non-inheritance; do not rewrite r35 records or qualification evidence. Then select
+  one exact pushed non-`main` successor, execute the aligned credential-free preparation and manual
+  handoff, verify its active registration and retained owner, and pass Candidate qualification.
 - **Next implementation item:** M12-W6 — after operational-contract alignment, install and
   qualify the durable Live Provider Capability and one owner-only live-enabled staging Candidate
   from a successful registered and validated credential-free predecessor Application Release.
@@ -124,7 +128,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — M12-W0 through M12-W4 complete; M12-W5 current | **Current** | Candidate r35 passed the pre-live credential-free staging qualification; align the operational state machine before durable live-provider capability installation. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — M12-W0 through M12-W4 complete; M12-W5 current | **Current** | Candidate r35 passed the initial credential-free gate; align the operational state machine and qualify a credential-free successor before durable live-provider capability installation. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

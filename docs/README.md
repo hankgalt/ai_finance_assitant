@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.28 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
+Version 3.29 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -50,6 +50,9 @@ boundary and must not imply implementation progress.
   and lifecycle status; the [ADR guide](adr/README.md) links the individual records.
 - [System design](03_system_design.md) owns module interfaces, runtime flows, data contracts,
   responsibilities, and failure behavior.
+- [Design proposals](design/README.md) contain sequenced, bounded implementation proposals linked
+  by authoritative design and plans; a proposal is not implemented behavior or external-operation
+  authority.
 - [Implementation plan index](04_implementation_plan.md) owns shared delivery rules, dependency and
   release sequencing, and links to each detailed milestone plan.
 - [Evaluation strategy](05_evaluation_strategy.md) owns current product release gates and identifies
@@ -67,8 +70,9 @@ boundary and must not imply implementation progress.
   adopted M12–M14 cross-project integration track.
 
 Directory conventions and complete local indexes are maintained by the
-[milestone-plan](plans/README.md), [policy](policies/README.md), [research](research/README.md), and
-[evidence](evidence/README.md) guides.
+[design-proposal](design/README.md), [milestone-plan](plans/README.md),
+[policy](policies/README.md), [research](research/README.md), and [evidence](evidence/README.md)
+guides.
 
 Milestone specifications and their actual delivery records are consolidated in the sequenced files
 under [docs/plans/](plans/). Use the [milestone dashboard](plans/README.md) to identify current and

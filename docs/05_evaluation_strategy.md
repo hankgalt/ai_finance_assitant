@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.7 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-05
+Version 2.8 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-05
 
 ## 1. Evaluation principles
 
@@ -82,7 +82,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
-| EVAL-21 | App Platform adoption | Compatibility Qualification followed by credential-free and live-enabled non-`main` Candidate Qualification and one live-enabled main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, owner-only admission, Deployment Environment Profile, complete owner-visible product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and restricted owner access pass; direct origin, unknown/disabled/non-owner access, synthetic fallback, incomplete or mixed live profiles, and invalid targets fail; and critical product journeys and destruction refusal pass. Market-data Feature Entitlements and feature hiding are outside M12 through M14. M12-W5 first aligns the ADR-036 operational contract without cloud mutation. M12-W7 additionally requires and proves whole-generation rollback/restoration between live-enabled releases before Accepted Source staging qualification; exact Finance/platform revisions, profile, and digests are recorded without secrets. Production and former-project cleanup require separate gates |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by initial and operationally aligned credential-free non-`main` Candidate Qualifications, one live-enabled non-`main` Candidate Qualification, and one live-enabled main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, owner-only admission, Deployment Environment Profile, complete owner-visible product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and restricted owner access pass; direct origin, unknown/disabled/non-owner access, synthetic fallback, incomplete or mixed live profiles, and invalid targets fail; and critical product journeys and destruction refusal pass. Market-data Feature Entitlements and feature hiding are outside M12 through M14. M12-W5 first aligns ADR-036 deterministically, then qualifies a successor credential-free Candidate through the aligned record graph and transitions without installing or calling live providers. M12-W7 additionally requires and proves whole-generation rollback/restoration between live-enabled releases before Accepted Source staging qualification; exact Finance/platform revisions, profile, and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -120,13 +120,14 @@ access, broader provider rights, or the production-hardening horizon.
 
 ### EVAL-21 App Platform adoption gate
 
-EVAL-21 qualification has four ordered evidence layers. Compatibility Qualification is
+EVAL-21 qualification has five ordered evidence layers. Compatibility Qualification is
 credential-free and does not register Finance. M12-W4 registers one exact committed, clean,
 pushed non-`main` revision and qualifies its owner-only Credential-Free Qualification Posture.
-Before the next evidence layer, M12-W5 deterministically aligns the implementation with ADR-036's
-Environment Foundation, Live Provider Capability, Deployment Environment Profile, and Application
-Release model; it creates no qualification evidence and performs no cloud mutation. M12-W6 may
-then select a successor source.
+M12-W5 first aligns the implementation deterministically with ADR-036's Environment Foundation,
+Live Provider Capability, Deployment Environment Profile, and Application Release model. It then
+registers and qualifies one successor credential-free staging Candidate through the aligned record
+graph and transition interfaces, reusing the retained owner without installing or calling live
+providers. M12-W6 may then select a successor source.
 It references an existing successful registered and validated credential-free
 predecessor Application Release, installs the durable Live Provider Capability, registers and
 validates the live-enabled successor, and qualifies the complete implemented feature set for the
@@ -151,6 +152,13 @@ A dirty staging transaction may execute the complete qualification journey to ex
 registration, routing, provider, product, or cleanup defects. It must emit only bounded ephemeral
 diagnostics, persist no qualification result, and grant no Candidate, Release, promotion, or
 production authority.
+
+The M12-W5 Candidate must bind one exact successor source to the aligned versioned record graph,
+canonical transition projection, credential-free Deployment Environment Profile, Finance target
+readbacks, Application Handoff Request, active App Platform registration, retained owner, product
+journeys, and cleanup result. The aggregate preparation flow and its granular commands must use the
+same transition implementations and reach the same accepted projection. Existing r35 evidence
+remains M12-W4 history and cannot satisfy or be rewritten into this result.
 
 The gate contains these required groups:
 
@@ -209,10 +217,10 @@ The gate contains these required groups:
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
    environment, project, Deployment Environment Profile and resolved provider selections,
    bundle/request/schema/target/image/generation digests, timestamps, results, failures, warnings,
-   skips, limitations, and cleanup. The pre-live credential-free Candidate,
-   live-enabled Candidate, and live-enabled staging Release remain separate and may evaluate
-   different staging sources. Candidate and staging Release results are never labeled production
-   or former-project cleanup evidence. A later
+   skips, limitations, and cleanup. The initial and operationally aligned pre-live credential-free
+   Candidates, live-enabled Candidate, and live-enabled staging Release remain separate and may
+   evaluate different staging sources. Candidate and staging Release results are never labeled
+   production or former-project cleanup evidence. A later
    Qualification-neutral Documentation Change records the evaluated source and its own revision
    separately; it cannot substitute its descendant source for the recorded result. M13 separately
    requires an exact live-enabled production Application Release and capability-readiness result;
