@@ -12,8 +12,8 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 Status snapshot: 2026-12-05
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 4 are complete;
-  Slice 5 is current. Candidate r35
+- **Milestone in progress:** M12 — App Platform staging adoption. M12-W0 through M12-W4 are
+  complete; M12-W5 is current. Candidate r35
   (`20261205T070416Z-ab52a1bfca82-r35`, source
   `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
   against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
@@ -22,27 +22,34 @@ Status snapshot: 2026-12-05
   passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
   reread the original active owner and consumed bootstrap singleton unchanged, removed the
   temporary IAM database user, and left the Cloud SQL Data API disabled.
-- **Current work item:** Complete M12 Slice 5 for a selected staging source. Create the mutually
-  exclusive owner-only live-provider activation from a successful registered and validated
-  credential-free predecessor activation, register and validate its complete attachment successor,
-  qualify it, retain least-data provider evidence, and prove restoration to credential-free. The
-  predecessor may use r35 or another source and need not carry credential-free qualification.
-- **Immediate next step:** After the separate operational-contract review is resolved, implement
-  the approval-gated live-provider activation and qualification flow without treating r35 as the
-  required live source. Revalidate current provider rights, budgets, positive numeric secret
-  versions, and exact target/registration posture. Allow dirty staging transactions to execute the
-  journey diagnostically without writing qualification evidence. Whole-generation
-  rollback/restoration remains a mandatory Slice 6 entry gate.
-- **Next implementation item:** M12 Slice 6 — after Slice 5, run independent credential-free and
-  live-provider staging Release qualifications, beginning with the required whole-generation
-  rollback/restoration interface and evidence contract. Exact cross-profile identity becomes a
-  production-activation prerequisite in M13 rather than an M12 staging constraint.
+- **Current work item:** Complete M12-W5 by implementing ADR-036's explicit operational state
+  machine. Separate Environment Foundation, Live Provider Capability, Deployment Environment
+  Profile, and Application Release; give every transition one shared implementation, immutable
+  input/output graph, live-readback contract, idempotent replay/recovery behavior, and successor
+  semantics. Preserve the App Platform handoff and standalone owner-bootstrap boundaries. This
+  work item performs no cloud mutation or provider-capability installation.
+- **Immediate next step:** Specify and deterministically test the transition matrix and canonical
+  read-only state inspector, then make aggregate and granular operator entry points delegate to the
+  shared transition implementations. Implement deterministic profile resolution and validate the
+  complete credential-free/live mode matrix. Use synthetic failure injection for partial execution,
+  stale readback, retry, cleanup, profile transitions, successor release, owner-only access denial,
+  and evidence non-inheritance; do not rewrite r35 records or qualification evidence.
+- **Next implementation item:** M12-W6 — after operational-contract alignment, install and
+  qualify the durable Live Provider Capability and one owner-only live-enabled staging Candidate
+  from a successful registered and validated credential-free predecessor Application Release.
+  Leave the capability active and `live` selected as the desired staging profile. A later profile
+  change is an explicit successor deployment, never automatic fallback. A dirty staging run may
+  execute diagnostically but must persist no qualification result.
+- **Following M12 item:** M12-W7 runs one live-enabled staging Release Qualification, beginning
+  with the required whole-generation rollback/restoration interface and evidence contract and
+  proving rollback between live-enabled generations. M13 separately qualifies and activates an
+  exact live-enabled production release.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
   clean only a newly validated and separately approved exact manifest.
 - **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
-  milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
-  v1 contract/parser/fixture foundation.
+  milestone. Its first work item still begins by resolving Cash-flow import profiles and delivering
+  the v1 contract/parser/fixture foundation.
 
 ## Status meanings
 
@@ -86,6 +93,11 @@ locations and are linked rather than copied.
 - Milestone identifiers are permitted here because these files describe delivery sequencing and
   history. Implementation, test, contract, infrastructure, and generated-evidence paths remain
   capability-owned under [the repository layout](../repository_layout.md).
+- A Milestone Work Item uses the milestone-scoped `M<n>-W<n>` form, such as `M12-W5`. Use “work
+  item” in prose and the full identifier in cross-document references. Work-item identifiers are
+  planning metadata and must not be embedded in reusable machine transitions, contracts, operator
+  records, or evidence identities. Preserve superseded terminology only in immutable historical
+  evidence, quoted external source language, and completed older milestone records.
 - Update a plan and its consumers together when a milestone changes a public interface, domain
   term, machine contract, evidence path, or hard-to-reverse decision.
 - Preserve historical results. Add a dated follow-up when later maintenance changes paths or
@@ -112,16 +124,16 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–4 complete; Slice 5 current | **Current** | Candidate r35 passed owner-only credential-free staging qualification; activate and qualify a live-provider successor from a recorded credential-free predecessor, then prove credential-free restoration. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — M12-W0 through M12-W4 complete; M12-W5 current | **Current** | Candidate r35 passed the pre-live credential-free staging qualification; align the operational state machine before durable live-provider capability installation. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## Adopted App Platform migration authority
 
-PR-018, ADR-031 through ADR-035, M12 through M14, and EVAL-21 are the Finance-owned authority for
+PR-018, ADR-031 through ADR-036, M12 through M14, and EVAL-21 are the Finance-owned authority for
 App Platform adoption. The [migration handoff](../integrations/app_platform_migration_handoff.md)
 and [review plan](../integrations/app_platform_migration_implementation_plan.md) remain supporting
-review inputs; they do not override the adopted documents. M12 Slice 3 separately authorizes only
+review inputs; they do not override the adopted documents. M12-W3 separately authorizes only
 the bounded, twice-confirmed project-bootstrap helper under its named gate; running it is optional
-testing and not a Slice 3 exit requirement. Documentation alone authorizes no registration,
+testing and not an M12-W3 exit requirement. Documentation alone authorizes no registration,
 attachment deployment, DNS/OAuth mutation, production activation, cleanup, or deletion.

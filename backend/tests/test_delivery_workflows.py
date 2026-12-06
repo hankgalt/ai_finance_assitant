@@ -25,6 +25,9 @@ APP_PLATFORM_M13_PLAN = REPO_ROOT / "docs/plans/017_M13_app_platform_production_
 APP_PLATFORM_M14_PLAN = (
     REPO_ROOT / "docs/plans/018_M14_former_project_residual_audit_and_cleanup.md"
 )
+APP_PLATFORM_OPERATIONAL_ADR = (
+    REPO_ROOT / "docs/adr/0036-separate-environment-capability-from-application-release.md"
+)
 FORMER_PROJECT_AUDIT = (
     REPO_ROOT
     / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
@@ -286,12 +289,14 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     m12_plan = APP_PLATFORM_M12_PLAN.read_text(encoding="utf-8")
     m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
     m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
+    operational_adr = APP_PLATFORM_OPERATIONAL_ADR.read_text(encoding="utf-8")
     former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
     cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
     normalized_handoff = " ".join(handoff.split())
     normalized_assets = " ".join(assets.split())
     normalized_prompt = " ".join(starting_prompt.split())
     normalized_m12_plan = " ".join(m12_plan.split())
+    normalized_operational_adr = " ".join(operational_adr.split())
 
     assert (
         "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
@@ -319,12 +324,23 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert "Status: **In progress — Slices 0 through 4 are complete" in normalized_m12_plan
-    assert "Slice 5 is current" in normalized_m12_plan
-    assert "Before Slice 1 begins" in m12_plan
+    assert "Status: **In progress — M12-W0 through M12-W4 are complete" in normalized_m12_plan
+    assert "M12-W5 is current" in normalized_m12_plan
+    assert "M12-W5 — operational-contract alignment" in normalized_m12_plan
+    assert "ADR-036" in m12_plan
+    assert "M12-W6 — live-provider-capable staging Candidate" in normalized_m12_plan
+    assert "M12-W7 — Accepted Source staging evidence" in normalized_m12_plan
+    assert "Deployment Environment Profile" in normalized_operational_adr
+    assert "AIFA_PROVIDER_MODE=credential_free" in operational_adr
+    assert "AIFA_PROVIDER_MODE=live" in operational_adr
+    assert "Supplied selectors are constraints" in normalized_operational_adr
+    assert "exactly one market adapter: Alpha Vantage or Massive" in normalized_operational_adr
+    assert "It does not require both market adapters" in normalized_operational_adr
+    assert "Neither direction is an automatic request-time fallback" in normalized_operational_adr
+    assert "Before M12-W1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan
-    assert "Slice 0 requires no App Platform source" in normalized_m12_plan
+    assert "M12-W0 requires no App Platform source" in normalized_m12_plan
     assert "fail-before-mutation destruction guards" in normalized_m12_plan
     assert "cloud mutation" in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan
@@ -339,6 +355,7 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "no Cloud Run attachment is deployed" in normalized_m12_plan
     assert "no App Platform registration exists" in normalized_m12_plan
     assert "production Release Qualification" in " ".join(m13_plan.split())
+    assert "production neither selects nor automatically falls back" in m13_plan.lower()
     assert "Required predecessor:" in m14_plan
     assert "M13" in m14_plan
     assert "Planned — not implemented; M13 is the required predecessor" in m14_plan

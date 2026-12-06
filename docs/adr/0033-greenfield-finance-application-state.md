@@ -21,8 +21,13 @@ improvised VPC/peering topology are rejected.
 The exact project identifiers, billing/budget inputs, and database private-connectivity topology
 remain M12 entry decisions. Private Service Connect is the preferred topology but must pass a
 credential-free Terraform prototype and reviewed plan before selection; this ADR does not claim it
-is already feasible. Fresh knowledge collections and `credential_free` provider mode qualify
-first. Live providers remain a separate Finance rights and secret-activation gate.
+is already feasible. Fresh knowledge collections and the Credential-Free Qualification Posture
+qualify first. Live providers remain a separate Finance rights and capability-installation gate;
+after that capability qualifies, the `live` Deployment Environment Profile becomes the desired
+deployed state. A later deployment may explicitly select `credential_free` as a new immutable
+Application Release; that transition detaches live runtime bindings without automatically deleting
+the reusable Live Provider Capability. No runtime error or missing provider may silently change the
+selected profile or fall back to synthetic data.
 
 Old-project work is a separate M14 read-only residual audit followed, if explicitly authorized, by
 an exact deletion manifest. M14 begins only after M13 production activation is complete. M12 may

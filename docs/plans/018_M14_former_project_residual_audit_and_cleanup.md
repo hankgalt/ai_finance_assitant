@@ -18,6 +18,9 @@ runtime or rollback dependency. Refresh the preliminary inventory, classify ever
 and delete only confirmed Finance-owned residue named by a separately owner-approved exact
 manifest.
 
+M14 is a former-project audit and cleanup milestone only. It does not implement or qualify the
+future market-data Feature Entitlement, feature hiding, or broader Principal admission.
+
 ## Dependencies and entry gates
 
 - M13 production activation is complete at exact accepted Finance and platform revisions.

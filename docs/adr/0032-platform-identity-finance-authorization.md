@@ -9,11 +9,22 @@ ADR-034 supersedes the owner-bootstrap lifecycle described below. The Platform I
 Finance authorization boundary remains accepted.
 
 For the App Platform route, use the platform's required Verified Identity Context as the
-authentication input while retaining Finance-owned Application Principals, roles, status, Feature
-Entitlements, provider rights, resource ownership, and authorization. Platform Membership is only
+authentication input while retaining Finance-owned Application Principals, roles, status, resource
+ownership, and authorization. Platform Membership is only
 coarse admission to restricted routes. It never creates a Finance Principal and never grants an
 owner/viewer role, administrative permission, provider right, or access to another Principal's
 data.
+
+M12 through M14 deliberately restrict Platform Membership to the intended owner and additionally
+require the retained active Finance owner Principal. The current product does not implement the
+per-Principal market-data Feature Entitlement or vary frontend feature visibility by Principal.
+Once the Live Provider Capability is active and the `live` Deployment Environment Profile is
+selected, the
+admitted owner receives the complete implemented feature set; unknown, disabled, and non-owner
+identities are denied at the application boundary. A future Feature Entitlement applies only to
+market-data-backed features; model and news-provider access is not governed by that permission. It
+and broader Principal admission require separate future requirements, design, implementation, and
+qualification.
 
 The Shared Edge removes any visitor-supplied identity value and sends a short-lived ES256 assertion
 in `X-Comfforts-Verified-Identity`, bound to the exact platform issuer and

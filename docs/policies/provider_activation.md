@@ -1,8 +1,9 @@
 # Provider activation policy
 
-Version: `provider-policy-v5`
+Version: `provider-policy-v7`
 
-Status: Credential-free and owner-only Massive/Tavily deployment postures qualified
+Status: Credential-free pre-live posture qualified; historical M11 owner-only live posture
+qualified; M12 durable live capability and deployment-profile transitions planned
 
 Decision: ADR-024, ADR-025
 
@@ -12,11 +13,34 @@ This document is the current provider-mode, execution, rights, privacy, and acti
 
 | Mode | MarketDataProvider | NewsProvider | Intended use |
 | --- | --- | --- | --- |
-| `credential_free` (default) | `FakeMarketDataProvider` | `FakeNewsProvider` | CI, local development, and deterministic private demonstration |
+| `credential_free` | `FakeMarketDataProvider` | `FakeNewsProvider` | CI, local development, and bounded pre-live qualification only |
 | `live` + `alpha_vantage` | `AlphaVantageMarketDataProvider` | `TavilyNewsProvider` | Conditional private demonstration after the activation gate passes |
 | `live` + `massive` | `MassiveMarketDataProvider` | `TavilyNewsProvider` | Owner-only testing, or a shared demonstration covered by approved Business/commercial rights |
 
-`AIFA_PROVIDER_MODE` selects one mode and `AIFA_MARKET_DATA_PROVIDER=alpha_vantage|massive` selects one live market adapter before a workflow. `ProviderBundle` rejects mixed live/synthetic modes. Each live adapter additionally requires its explicit `AIFA_*_TERMS_APPROVED=true` activation flag; setting the flag records an operator decision but does not itself create legal rights. Missing credentials, an unapproved flag, an open circuit, or insufficient request budget makes live readiness fail and prevents a call; it does not silently select fake data or the other live market adapter. The M4 workflow must create one bundle per Run and retain its mode and actual provider in RunEvents.
+`AIFA_PROVIDER_MODE=credential_free|live` selects the provider bundle and
+`AIFA_MODEL_MODE=credential_free|openai_live` currently selects the model adapter.
+`AIFA_MARKET_DATA_PROVIDER=alpha_vantage|massive` selects the live market adapter. A
+`credential_free` Deployment Environment Profile requires both mode selectors to equal
+`credential_free`. A `live` profile requires provider mode `live`, one supported live model mode,
+Tavily news, and exactly one selected market adapter: Alpha Vantage or Massive. It does not activate
+or require both market adapters. `ProviderBundle` rejects mixed live/synthetic modes. Each selected
+live adapter additionally requires its explicit `AIFA_*_TERMS_APPROVED=true`
+activation flag; setting the flag records an operator decision but does not itself create legal
+rights. Missing credentials or another required live input, an unapproved flag, an open circuit,
+or insufficient request budget makes the complete live profile not ready and prevents deployment
+or a call; it is not an optional provider difference and does not silently select fake data or
+another live provider. The M4 workflow must create one bundle per Run and retain its mode and
+actual providers in RunEvents.
+
+That process-wide selection describes the current adapter implementation. Under ADR-036, M12
+installs one durable Live Provider Capability and later Application Releases require that
+capability. M12 through M14 remain owner-only: Platform Membership is restricted to the intended
+owner, Finance requires the retained active owner Principal, and that owner receives the complete
+implemented feature set. The current application neither enforces per-feature entitlements nor
+hides features by Principal. A future Feature Entitlement applies only to market-data-backed
+features; model and news access do not use it. That permission and broader Principal admission
+require future authority and are not M12, M13, or M14 implementation or qualification gates.
+Credential-free synthetic data is never an automatic fallback for a failed live provider.
 
 Alpha Vantage supplies symbol search, `GLOBAL_QUOTE`, and compact `TIME_SERIES_DAILY`. Massive supplies ticker search, the previous-day aggregate, and unadjusted one-day aggregate ranges. Both quote paths are labeled end-of-day. Daily bars are historical unless Massive returns HTTP 200 with a body status of `DELAYED` and schema-valid bars; that is a successful delayed result and remains labeled `delayed` in provenance. Currency comes from the validated request when the price response does not establish it. Daily-bar volume is a bounded nonnegative Decimal because Massive's documented numeric `v` field can contain fractional values; adapters never truncate it. Massive authentication uses an authorization header rather than a URL query value. Tavily uses Search with `topic=finance`, basic depth, a maximum of ten results, an explicit date window, `include_answer=false`, and `include_raw_content=false`. It preserves article URL/host attribution and treats `published_date` as a provider estimate, not publisher-confirmed fact.
 
@@ -70,14 +94,30 @@ supersede the historical M3 result. The merged-main M11 activation for revision
 attribution without retaining their payloads, qualifying only the approved owner-only posture.
 Credential-free remains the default and rollback target.
 
-M12 does not inherit that live result. App Platform staging adoption first qualifies one exact
-owner-only Candidate and one exact accepted `main` Release in `credential_free` mode. Each revision
-then receives a separate owner-only `live` activation and qualification against the new Finance
-project, App Platform route, current provider accounts, numeric Secret Manager versions, and current
-rights/budgets. The two modes are mutually exclusive at runtime and are never represented as
-simultaneously available. Every live gate proves restoration to credential-free. Additional
-Finance Principals, ordinary-user credential-free access, principal-aware provider selection,
-per-Principal caches/budgets, and non-owner live-provider rights remain separately gated work.
+M12 does not inherit that live result. App Platform staging adoption first qualified one exact
+owner-only Credential-Free Qualification Posture. M12-W6 then installs the new Finance project's
+Live Provider Capability from current account rights, positive numeric Secret Manager versions,
+IAM, budgets, adapter configuration, and outbound-data policy; deploys and qualifies a live-enabled
+Candidate; and leaves `live` as the desired staging profile. M12-W7 qualifies one live-enabled
+accepted `main` Application Release. A later explicit deployment may select `credential_free` and
+detach live configuration, secret references, and runtime access while retaining reusable provider
+capability; it is a new immutable deployment transaction, not request-time fallback. Re-entering
+`live` requires complete current capability readback.
+
+The deployment operator resolves its profile from an explicitly supplied single profile value,
+compatible `AIFA_PROVIDER_MODE`/`AIFA_MODEL_MODE` selectors in `.env/.finance.env`, and prompts for
+any unresolved value. A supplied selector is a constraint and cannot be contradicted by the profile
+parameter or prompt. Credential-free provider or model mode forces the other selector to
+`credential_free`; live provider mode requires a prompted supported live model mode when missing,
+and a supported live model mode forces provider mode `live`. Contradictory pairs fail. When neither
+selector exists, a negative or empty live-mode answer selects the credential-free pair.
+
+Live selection resolves every selector with more than one supported value, chooses exactly one of
+Alpha Vantage or Massive, and requires the complete selected model, market, and Tavily configuration
+and inputs. The operator displays the complete derived environment and asset/binding effects and
+obtains final approval before the immutable Deployment Intent becomes authoritative. Broader
+Principal admission, market-data Feature Entitlements, per-Principal budgets and caches, and
+market-feature qualification remain separately gated future work outside M12 through M14.
 
 ## Opt-in live account qualification
 

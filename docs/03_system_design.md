@@ -235,7 +235,17 @@ The provider policy defines rate limits, concurrency, timeout, retry eligibility
 
 News preserves publisher and publication time and distinguishes source text from generated interpretation. Market statistics are computed from returned structured series rather than model guesses.
 
-M3 implements the application ports with deterministic credential-free adapters, conditional Alpha Vantage and Massive market adapters, and a conditional Tavily news adapter under ADR-024/025. `AIFA_PROVIDER_MODE` selects one bundle and `AIFA_MARKET_DATA_PROVIDER` selects one live market adapter before workflow execution. Each bundle uses one mode and one market adapter; missing credentials, insufficient budget, quota failure, or failed readiness returns an explicit unavailable state and never switches a running workflow to fake data or another live provider. The initial bounded in-memory cache is scoped to the provider process/workflow and is not a durable user record.
+M3 implements the application ports with deterministic credential-free adapters, conditional Alpha Vantage and Massive market adapters, and a conditional Tavily news adapter under ADR-024/025. `AIFA_PROVIDER_MODE=credential_free|live` selects the provider bundle, `AIFA_MODEL_MODE=credential_free|openai_live` currently selects the model adapter, and `AIFA_MARKET_DATA_PROVIDER` selects one live market adapter. Credential-free requires both mode selectors to equal `credential_free`. Live requires provider mode `live`, one supported live model-mode value, and complete model, market, and news configuration; a missing provider input or mixed mode pair is invalid rather than an alternate profile. Missing credentials, insufficient budget, quota failure, or failed readiness returns an explicit unavailable state and never switches a running workflow to fake data or another live provider. The initial bounded in-memory cache is scoped to the provider process/workflow and is not a durable user record.
+
+ADR-036 changes the App Platform deployment target without rewriting that historical adapter
+behavior: M12-W6 installs and readies the selected adapter for every required live-provider role as
+an environment capability for the owner-only deployment. M12 through M14 do not implement the
+future market-data Feature
+Entitlement or feature hiding; the admitted active owner receives the complete implemented feature
+set. Unknown, disabled, and non-owner identities are denied at the application boundary. Model and
+news providers are not subject to the planned market feature permission. Credential-free adapters
+remain deterministic test and pre-live qualification tools and are never an automatic fallback for
+a failed live provider.
 
 The M11 deployed live-mode contract selects the existing `openai_live` ModelAdapter, Massive, and
 Tavily together only for the owner Principal. It adds no application setting name and does not
@@ -687,9 +697,17 @@ unavailable or stale verification material fails closed.
 
 Finance derives the Application Principal from the verified platform issuer and subject. Platform
 Membership is coarse admission only; Finance remains authoritative for Principal status,
-owner/viewer roles, Feature Entitlements, provider rights, ownership, and resource authorization.
-Email is optional display metadata, never identity or authority. Finance first emits the complete
-Application Handoff Request from bundle-bound target readback and App Platform activates the
+owner/viewer roles, ownership, and resource authorization. Email is optional display metadata,
+never identity or authority. For M12 through M14, Platform Membership is restricted to the intended
+owner and Finance additionally requires the retained active owner Principal. The application does
+not vary feature access or visibility by Principal: the admitted owner receives the complete
+implemented feature set, while unknown, disabled, and non-owner identities are denied at the
+application boundary. The market-data Feature Entitlement, feature hiding, and broader Principal
+admission are future work; model and news-provider access is not subject to that future market
+permission.
+
+Finance first emits the complete Application Handoff Request from bundle-bound target readback and
+App Platform activates the
 candidate route. Finance then runs the standalone one-time application operation
 `make bootstrap-owner`. It validates the configured Finance project, active gcloud identity, live
 backend posture, schema v6, existing singleton bootstrap row, and empty Principal store. After
@@ -810,10 +828,10 @@ create or promote Release authority.
 
 Registration is not rollback evidence. Candidate qualification requires exact complete-generation
 activation and failure isolation, but neither the credential-free nor live-provider Candidate gate
-mutates the active generation to prove rollback. Before Slice 6 may begin Accepted Source staging
+mutates the active generation to prove rollback. Before M12-W7 may begin Accepted Source staging
 qualification, Finance requires the canonical App Platform operator interface to roll back the
 active complete generation, read it back, and restore it with exact Platform source and generation
-digests. Finance stops Slice 6 if that interface is unavailable; it does not import or call App
+digests. Finance stops M12-W7 if that interface is unavailable; it does not import or call App
 Platform internal modules to bypass the public ownership boundary, and it does not accept an
 arbitrary operator-supplied file as rollback evidence. Finance retains the exact prerequisite
 Platform Integration Bundle and its independently returned digest as transaction input. Platform
@@ -824,17 +842,39 @@ or imports the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
-overrides). `.env/.finance.env` is a separate,
-strict non-secret runtime-override profile limited to diagnostics and observability; it cannot
-select a project, target environment, qualification kind, stage, source or attachment revision,
-image, provider/model mode, secret, data service, document path, or digest. Every M12 deployment
-starts from a policy-derived `credential_free` provider/model profile. The owner-only `live`
-profile is a later immutable activation transaction bound to a successful registered and validated
-credential-free predecessor activation. The predecessor may use a different source revision and
-need not be qualified. The live activation never edits the predecessor intent or enters either
-environment file. Neither file is executed as shell
-code or committed, and local developer credentials in `backend/.env` never enter cloud deployment
-tooling.
+overrides). `.env/.finance.env` is a separate strict non-secret selection and runtime-override file.
+It may supply the allow-listed `AIFA_PROVIDER_MODE` and `AIFA_MODEL_MODE` profile preferences plus
+diagnostic and observability overrides; it cannot select a project, target environment,
+qualification kind, stage, source or attachment revision, image, secret, data service, document
+path, or digest. A supplied mode pair must already be one valid Deployment Environment Profile and
+never becomes authoritative after intent creation.
+
+Before creating the immutable Deployment Intent, the operator resolves the profile from an
+explicit single profile parameter, compatible `.env/.finance.env` selectors, and prompts for any
+value still unresolved. A supplied selector is a constraint: neither the parameter nor a prompt may
+contradict it. Provider mode `credential_free` forces model mode `credential_free`; provider mode
+`live` forbids credential-free model mode and prompts for a supported live model mode when absent.
+Model mode `credential_free` forces provider mode `credential_free`; a supported live model mode
+forces provider mode `live`. A contradictory complete pair fails instead of being repaired. When
+neither selector exists, a negative or empty answer to the live-mode prompt selects both
+credential-free values.
+
+Live resolution also selects exactly one market adapter—Alpha Vantage or Massive—and Tavily as the
+current news adapter; it does not require both market adapters. Every required model, selected
+market, and news input must then be present. The operator approves the complete derived
+environment, secret bindings, IAM effects, and cloud changes. The resulting intent becomes the
+sole profile authority for plan, apply, readback, handoff, registration, and qualification.
+
+Every M12 deployment before M12-W6 uses the Credential-Free Qualification Posture. M12-W6
+installs the durable Live Provider Capability through an immutable, separately approved transition
+bound to a successful registered and validated credential-free predecessor Application Release.
+The predecessor may use a different source revision and need not be qualified. Successful
+capability installation leaves `live` as the desired staging profile without editing the
+predecessor intent or either environment file. A later explicit profile transition may detach or
+reattach live runtime bindings without deleting the durable capability. Deployment configuration
+establishes provider availability and readiness; only future market-data feature permission may
+vary by Principal. Neither file is executed as shell code or committed, and local developer
+credentials in `backend/.env` never enter cloud deployment tooling.
 
 Before App Platform connects the Finance project, the Finance-owned project lifecycle requires
 Resource Manager, Compute, IAM, Cloud Run, and Service Usage APIs; the exact project-number-derived
@@ -854,11 +894,11 @@ posture: it owns the later Shared VPC association and host-network/subnet grants
 Finance transaction entry point consumes the same strict project-prerequisite validator;
 credential-free compatibility and plan-policy targets remain provider-independent.
 
-One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
-`.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Before any provider read, the
-operator approves inspection of the active `gcloud` identity and exact project; after Git/project
-readback derives the exact source snapshot, publication posture, monotonic attachment revision,
-and workload label, the
+One approved operation creates an immutable **Deployment Intent** and Deployment Environment
+Profile under ignored `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`.
+Before any provider read, the operator approves inspection of the active `gcloud` identity and exact
+project; after Git/project readback derives the exact source snapshot, publication posture,
+monotonic attachment revision, workload label, profile, provider choices, and asset effects, the
 operator separately approves the displayed intent. A changed input creates a new transaction; no
 record is promoted or edited. Production intent remains M13 authority and cannot be created by the
 M12 entry point.
@@ -954,16 +994,22 @@ secret payloads. Terraform/layer deployment, database-privilege initialization, 
 migration are the initial consumers; other execution flows adopt the same interface whenever they
 are next modified.
 
-Slice 4 implements the record contracts, intent confirmation flow, record-derived attachment input,
+M12-W4 implements the record contracts, intent confirmation flow, record-derived attachment input,
 canonical readback placement, build/foundation/knowledge/migration producers, and separately
 confirmed exact-plan execution for one exact pushed Candidate revision. It then registers and
-qualifies that revision in the credential-free profile at the live App Platform staging route.
-Slice 5 may select a successor source. Its separate owner-only live-provider activation names an
-existing successful registered and validated credential-free predecessor activation, reconciles
-and validates its own complete successor posture, qualifies it, and proves credential-free
-restoration. Slice 6 repeats both staging profiles as independent Release qualifications; neither
-must reuse a prior Candidate or the other profile's source revision. Exact cross-profile source and
-runtime identity becomes mandatory only for the M13 production-activation selection.
+qualifies that revision in the Credential-Free Qualification Posture at the live App Platform
+staging route.
+M12-W5 aligns the repository implementation to ADR-036's explicit operational state machine and
+performs no provider-capability installation or cloud mutation. M12-W6 may then select a successor
+source. Its separate transition names an existing successful registered and validated
+credential-free predecessor Application Release, installs the Live Provider Capability, selects the
+`live` Deployment Environment Profile, registers a live-enabled successor Application Release, and
+qualifies the complete owner-visible provider journeys. A successful transition leaves the live
+capability active and `live` selected as the desired staging profile. A later explicit deployment
+may select `credential_free` by detaching live runtime bindings without using it as an automatic
+fallback. M12-W7 exercises
+whole-generation rollback between live-enabled releases and qualifies one live-enabled staging
+Release from `main`. M13 later selects and qualifies a separate live-enabled production release.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an
@@ -974,33 +1020,72 @@ current detachment evidence bound to the environment, application, generation, i
 digest, and both resource references. Missing, active, stale, partial, or mismatched evidence is a
 hard refusal. Finance never reads Platform State as a substitute.
 
-### 15.4 Qualification and environment progression
+### 15.4 Operational contract state model
+
+ADR-036 separates four identities. The **Environment Foundation** contains durable Finance-owned
+infrastructure, Application State, knowledge, connectivity, identities, and service boundaries.
+The **Live Provider Capability** contains provider accounts and rights, Secret Manager versions,
+IAM, budgets, adapter configuration, outbound-data policy, and readiness. The **Deployment
+Environment Profile** is the exact `credential_free` or `live` model/provider selection and runtime
+binding set. Its live form contains one supported model adapter, Tavily news, and exactly one
+selected market adapter—Alpha Vantage or Massive. An **Application Release** binds exact
+source-derived images, that profile, runtime
+requirements, attachment posture, handoff, and registration.
+
+The Credential-Free Qualification Posture proves the application and route without live runtime
+bindings. M12-W6 moves the environment to its desired live-capable profile. If that transition
+fails, all-or-none reconciliation preserves or recovers the last valid predecessor. After it
+succeeds, a later deployment may explicitly select either profile, but a request or provider
+failure never changes profiles. Selecting `credential_free` detaches live configuration, secret
+references, and runtime access; it does not implicitly destroy the Live Provider Capability. A
+missing live capability or required live-provider input is a readiness failure, not a configuration
+variant or synthetic fallback.
+
+The operational record family is an append-only, digest-linked graph rather than one mutable
+deployment document. Every transition declares its immutable inputs, authority, approval and
+mutation boundary, immutable output, required live readback, replay behavior, recovery behavior,
+and successor semantics. One canonical read-only inspector projects the valid next transitions.
+Aggregate wizards and granular operator commands delegate to the same transition implementations;
+they do not independently infer completion from file presence or procedural order. A stage is
+reusable only when both its immutable result and current provider readback agree.
+
+The handoff to App Platform remains a manual ownership boundary: Finance produces a complete
+Application Handoff Request and stops, App Platform separately activates the generation, and
+Finance later verifies Platform-owned durable state in place. Owner bootstrap remains the
+standalone ADR-034 Application State operation and is not a recurring Environment Foundation,
+Live Provider Capability, Deployment Environment Profile, or Application Release transition.
+M12-W5 implements and deterministically verifies this model without activating providers or
+mutating cloud state.
+
+### 15.5 Qualification and environment progression
 
 Compatibility Qualification is credential-free and non-mutating; it proves schemas, fixtures,
-adapters, policies, identity verification, and lifecycle guards without registering Finance. Slice
-4 then qualifies fresh Finance/Tax knowledge, creates both targets from one exact committed, clean,
+adapters, policies, identity verification, and lifecycle guards without registering Finance.
+M12-W4 then qualifies fresh Finance/Tax knowledge, creates both targets from one exact committed, clean,
 pushed non-`main` revision, and registers the complete set through App Platform staging. Its exit
 requires owner access at `/finance_assistant`, real shared-edge identity, routing, network, IAM,
 product, failure-isolation, detachment-refusal, cleanup, and truthful-evidence results while
 provider/model mode remains `credential_free`; it does not exercise whole-generation rollback.
-Slice 5 activates the mutually exclusive owner-only live-provider profile for a selected staging
-source. Its entry contract requires an immutable credential-free predecessor activation record and
-fresh readback of that predecessor's successful registration and validation; predecessor
-qualification and source-SHA equality are not required. The live activation then repeats its
-provider-specific product/readiness gate and proves restoration to credential-free. Candidate
-evidence remains bound to the exact source and runtime identity it evaluated but does not constrain
-a later staging successor. A dirty activation may execute the same gate to find defects but writes
-no qualification result. Slice 6 first requires and exercises whole-generation rollback and
-restoration, then runs credential-free and live-provider staging Release qualifications
-independently. Candidate evidence does not qualify a Release source, and neither profile's evidence
-substitutes for the other.
+M12-W5 aligns and deterministically verifies the operational contract model without changing
+runtime state. M12-W6 installs and qualifies the Live Provider Capability for a selected staging
+source. Its entry contract requires an immutable credential-free predecessor Application Release
+and fresh readback of that predecessor's successful registration and validation; predecessor
+qualification and source-SHA equality are not required. The live-enabled successor then repeats the
+provider-specific product/readiness gate for the complete owner-visible feature set. Candidate
+evidence remains bound to the exact source and capability posture it evaluated but does not constrain a
+later staging successor. A dirty deployment may execute the same gate to find defects but writes no
+qualification result. M12-W7 first requires and exercises whole-generation rollback and
+restoration between live-enabled generations, then qualifies one live-enabled staging Release from
+`main`. Candidate evidence does not qualify that Release source.
 
 M13 begins only after M12 staging adoption completes and separately gates greenfield production
 activation. Non-`main` M13 revisions can produce only production Candidate evidence. Before any
-production activation, successful credential-free and live-provider qualifications must bind the
-same exact selected Finance `main` source and runtime identity, and production must promote that
-identity without rebuilding or substituting artifacts. Earlier staging or Candidate evidence that
-does not match that selection never qualifies production or authorizes production DNS.
+production activation, the exact selected Finance `main` Application Release must be live-enabled
+and pass the production qualification and capability-readiness gates. Production promotes that
+identity without rebuilding or substituting artifacts. Credential-free staging evidence establishes
+historical pre-live behavior but is neither deployed nor rerun as a production profile. Earlier
+staging or Candidate evidence that does not match the production selection never qualifies
+production or authorizes production DNS.
 M14 begins only after M13 completes, refreshes any preliminary former-project inventory recorded
 during M12, and permits deletion only from an exact owner-approved manifest. A preliminary inventory
 or M13 completion does not itself authorize cleanup.

@@ -1,6 +1,6 @@
 # App Platform migration implementation plan
 
-Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-035,
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-036,
 M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
@@ -28,6 +28,9 @@ adopted authority is:
   candidate route activation;
 - `ADR-035` — Finance-owned manual Cloud SQL Private Service Connect endpoint and private DNS
   binding to exact Platform Integration Bundle network references;
+- `ADR-036` — explicit Environment Foundation, Live Provider Capability, Deployment Environment
+  Profile, and Application Release state model, with the future market-data Feature Entitlement
+  deferred outside M12 through M14;
 - `M12` — new-project staging adoption and qualification;
 - `M13` — separately qualified production activation;
 - `M14` — post-M13 former-project residual audit and separately authorized cleanup; and
@@ -81,9 +84,11 @@ these material ways:
 | One staging qualification after merge | Qualify the exact Finance Candidate Source with `environment=qualification` before merge, then repeat from Accepted Source with `environment=staging`. |
 
 The parts that do not change are application-side assertion verification, Finance-owned roles and
-Feature Entitlements, per-Principal authorization, Finance-owned Application State, exact
-cross-project IAM/network readback, product-parity qualification, provider-rights gates, and
-detach-before-destroy lifecycle safety.
+Principal authorization, Finance-owned Application State, exact cross-project IAM/network
+readback, product-parity qualification, provider-rights gates, and detach-before-destroy lifecycle
+safety. M12 through M14 retain one admitted owner with the complete implemented feature set; the
+per-Principal market-data Feature Entitlement and feature hiding remain future work and do not
+govern model or news-provider access.
 
 ## 3. Recommended target
 
@@ -223,7 +228,7 @@ fixture, and fixture-scoped qualification are implemented. Platform and fixture 
 Accepted Source qualification passed at the revisions recorded above.
 
 The open prerequisite is selected-application evidence, not more generic platform implementation.
-Finance Slice 0 and credential-free implementation do not require an App Platform change. Before
+The proposed Finance work item 0 and credential-free implementation do not require an App Platform change. Before
 Finance starts Candidate Qualification or another external operation:
 
 1. Finance must record the new project, `finance-assistant`, route, policies, root `web`, additional
@@ -256,7 +261,7 @@ repositories.
 Finance is no longer responsible for platform Google login, OAuth secret custody, Platform Session
 storage, membership, shared hostname routing, shared-edge limits, assertion signing/JWKS, shared
 DNS/TLS, or Platform State. Platform admission and `platform_member: true` never grant a Finance
-role, provider right, or Feature Entitlement.
+role, provider right, or market-data Feature Entitlement.
 
 ## 6. Finance modules and adapters
 
@@ -357,7 +362,7 @@ initialization or mutation.
 
 The official runbook requires `platform-detach` followed by readback before application-owned
 destruction, but the reviewed platform command surface does not define a canonical cross-owner
-detachment receipt. Finance Slice 0 must select the exact least-data operator evidence that its
+detachment receipt. Proposed Finance work item 0 must select the exact least-data operator evidence that its
 destructive guard will accept. Until that Finance authority and adapter exist, target destruction
 remains blocked. Finance must never read Platform State directly or treat a verbal assertion as
 detachment evidence.
@@ -433,15 +438,18 @@ The label transition is an application-owned workload reconciliation, not eviden
 project identity does not select the label, and neither allowed value proves its corresponding
 Candidate or Accepted Source qualification.
 
-## 9. Ordered delivery slices
+## 9. Ordered delivery work items
 
-Slice 0 starts from updated clean `main`, establishes Finance authority, and exits when that
-authority is accepted into the protected integration branch. Slices 1–5 then land there in order,
+The numbers in this superseded review are historical proposal-local labels, not current `M12-Wn`
+identifiers. The adopted M12 plan owns current work-item numbering and scope.
+
+Proposed work item 0 starts from updated clean `main`, establishes Finance authority, and exits when
+that authority is accepted into the protected integration branch. Proposed work items 1–5 then land there in order,
 remain credential-free except for the explicitly approved Candidate Qualification, and produce one
 clean committed and pushed candidate revision. Any non-`main` revision can produce only Candidate
 evidence for its exact latest SHA. The cumulative integration revision must pass Candidate
 Qualification before it may merge to `main`; the merge produces a distinct Accepted Source SHA
-that inherits no release claim. Slice 6 runs staging Release Qualification only from that exact
+that inherits no release claim. Proposed work item 6 runs staging Release Qualification only from that exact
 clean `main` revision. An evidence branch is created only after that run to record the result and is
 not itself release-qualified. M12 closes only when the evidence is accepted on `main`. Every branch
 follows the repository's semantic naming convention.
@@ -456,12 +464,12 @@ Repository: App Platform
 - Finance Candidate Qualification and joint Accepted Source release qualification remain open.
 
 **Gate consumed by Finance:** exact platform interfaces and fixture results remain readable. No App
-Platform repository change or selection is a Finance Slice 0 prerequisite, and no new generic
+Platform repository change or selection is a proposed Finance work item 0 prerequisite, and no new generic
 platform implementation is a Finance implementation prerequisite. Registration/operator
 coordination begins only when the committed Finance Candidate revision reaches its qualification
 gate.
 
-### Finance Slice 0 — authority and destination decisions
+### Proposed Finance work item 0 — authority and destination decisions
 
 Branch: `docs/app-platform-adoption-authority`
 
@@ -476,7 +484,7 @@ Branch: `docs/app-platform-adoption-authority`
 `feat/app-platform-migration` branch; no App Platform change, registration, deployment, cleanup, or
 cloud mutation has occurred.
 
-### Finance Slice 1 — contracts and lifecycle guards
+### Proposed Finance work item 1 — contracts and lifecycle guards
 
 Branch: `feat/app-platform-handoff-contracts`
 
@@ -491,7 +499,7 @@ Branch: `feat/app-platform-handoff-contracts`
 **Exit:** Finance cannot emit an invalid or partial request or permit teardown without accepted
 detachment evidence; it does not generate platform-owned compiled documents.
 
-### Finance Slice 2 — platform identity and empty-store Principal
+### Proposed Finance work item 2 — platform identity and empty-store Principal
 
 Branch: `feat/platform-identity-bootstrap`
 
@@ -506,7 +514,7 @@ Branch: `feat/platform-identity-bootstrap`
 **Exit:** both targets independently reject invalid identity; the new owner has a fresh Principal
 and no former data.
 
-### Finance Slice 3 — new-project foundation
+### Proposed Finance work item 3 — new-project foundation
 
 Branch: `feat/platform-project-foundation`
 
@@ -518,7 +526,7 @@ Branch: `feat/platform-project-foundation`
 
 **Exit:** the new project foundation and empty managed state are reproducible and isolated.
 
-### Finance Slice 4 — two attachment workloads
+### Proposed Finance work item 4 — two attachment workloads
 
 Branch: `feat/platform-application-attachments`
 
@@ -539,7 +547,7 @@ application-side readback tests; a complete test request can be produced only fr
 readbacks. Neither target is registered, Candidate-qualified, or treated as the exact Candidate
 deployment.
 
-### Finance Slice 5 — knowledge and Candidate Qualification
+### Proposed Finance work item 5 — knowledge and Candidate Qualification
 
 Branch: `feat/platform-adoption-qualification`
 
@@ -561,7 +569,7 @@ Branch: `feat/platform-adoption-qualification`
 joint Candidate Qualification before its cumulative implementation merges to `main`. This is
 Candidate evidence only, not staging Release Qualification.
 
-### Finance Slice 6 — Accepted Source staging adoption evidence
+### Proposed Finance work item 6 — Accepted Source staging adoption evidence
 
 Branch: `evidence/platform-staging-adoption`
 
@@ -570,9 +578,9 @@ reconcile both targets to `environment=staging`, emit a new request bound to tha
 revision, and run staging Release Qualification by repeating the complete joint gate. After that
 main-revision run completes, create the evidence branch from the qualified revision and record
 AP-EVAL-M9-10 and Finance EVAL-21 release evidence at the same revisions and digests. The evidence
-branch itself is not release-qualified. Slice 6 cannot exit without the exact Finance main revision.
+branch itself is not release-qualified. Proposed work item 6 cannot exit without the exact Finance main revision.
 Exercise and restore whole-generation rollback. Do not change implementation during qualification;
-a defect returns to a new reviewed implementation slice and invalidates the affected
+a defect returns to a new reviewed implementation work item and invalidates the affected
 candidate/release evidence.
 
 ## 10. Staging adoption sequence
@@ -727,4 +735,4 @@ resources are gone.
 Until Finance adoption authority is accepted into the protected integration branch and a committed
 Candidate revision implements the required decisions, the correct work remains Finance
 documentation and deterministic compatibility implementation—not registration or cloud mutation.
-App Platform operator coordination starts at Candidate Qualification, not at Finance Slice 0.
+App Platform operator coordination starts at Candidate Qualification, not at proposed Finance work item 0.

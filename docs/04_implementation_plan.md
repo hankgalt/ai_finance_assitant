@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.7 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
+Version 4.8 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
 
 ## 1. Delivery rules
 
@@ -42,7 +42,9 @@ The completed initial and coursework releases were production-oriented private d
 releases, not public launches. Their historical qualification used a documented live-demo mode with
 approved provider calls inside a predeclared entitlement-aware request budget and a separate
 credential-free mode with deterministic adapters. Current and future modes remain explicit; a run
-never silently changes from live to synthetic data.
+never silently changes from live to synthetic data. For App Platform deployments, the immutable
+Deployment Environment Profile binds the valid provider/model-mode combination and every required
+live provider input; a profile change is a new deployment transaction, not request-time fallback.
 
 Observability has three distinct records that must not be collapsed into one vendor:
 
@@ -60,7 +62,10 @@ repository work status, the current and next milestone, and the next work item. 
 specification for each milestone lives in one sequenced file under `docs/plans/`; those files retain
 the milestone's deliverables, dependencies, acceptance criteria, tests, evidence requirements,
 consolidated delivery records, and supporting-authority links. Numerical prefixes preserve
-presentation order. The dependency graph in §3 remains authoritative when execution order differs.
+presentation order. A Milestone Work Item uses the milestone-scoped `M<n>-W<n>` identifier only as
+planning metadata; machine transitions, contracts, operator records, and evidence identities use
+stable semantic identifiers instead. The dependency graph in §3 remains authoritative when
+execution order differs.
 
 | Sequence | Milestone | Detailed plan |
 |---:|---|---|
@@ -96,7 +101,7 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
-M9.1 + accepted PR-018/ADR-031–ADR-035 authority → M12, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-036 authority → M12, independent of M10
 M12 → M13 → M14
 ~~~
 

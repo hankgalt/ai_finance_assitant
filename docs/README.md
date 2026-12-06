@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.27 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-03
+Version 3.28 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-05
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,7 +10,7 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-035, M12
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-036, M12
 through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
 external inputs: they take effect for Finance only through those Finance-owned requirements,
 decisions, designs, plans, contracts, and evidence gates. For migration work, read the
@@ -122,8 +122,10 @@ All controls and capabilities in these documents are requirements or designs unt
 
 Product requirements use PR and QR identifiers. Historical M9 coursework criteria use CA
 identifiers. Decisions use ADR identifiers. Milestones use M0 through M14, with M4.1 and M6.1 as
-explicitly sequenced intermediate gates. M10 remains independent; M12–M14 form the adopted App
-Platform migration track while M11 remains historical deployment truth.
+explicitly sequenced intermediate gates. Milestone Work Items use milestone-scoped identifiers such
+as `M12-W5`; the identifier is planning metadata and must not become a machine transition, contract,
+or evidence identity. M10 remains independent; M12–M14 form the adopted App Platform migration
+track while M11 remains historical deployment truth.
 Evaluation cases use EV identifiers. The requirements specification contains the cross-document
 traceability matrix; the [historical M9 coursework baseline](evidence/m9/coursework-acceptance-baseline.md)
 preserves the completed release's source-to-product mapping.

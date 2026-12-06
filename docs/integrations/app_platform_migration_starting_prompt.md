@@ -12,7 +12,7 @@ pre-ADR-017 platform interface. Those assumptions no longer describe the owner-s
 It is preserved only as proposal history.
 
 Do not use the prompt below for current work. Start from the adopted M12 authority and current
-milestone slice rather than editing or copying this historical block piecemeal.
+milestone work item rather than editing or copying this historical block piecemeal.
 
 ```text
 Continue the separately governed AI Finance Assistant project from its dedicated repository root.
@@ -35,7 +35,7 @@ Before editing:
    implementation plan, threat model, Live evidence, and inactive Finance integration package at an
    exact merged revision. Do not use a stale pinned revision merely because it appears in the
    Finance handoff.
-5. State the proposed post-M11 Finance slice and every PR-*, QR-*, ADR-*, milestone, evaluation, and
+5. State the proposed post-M11 Finance work item and every PR-*, QR-*, ADR-*, milestone, evaluation, and
    platform contract identifier it would implement. Treat absent Finance authority or absent
    platform Live/cross-project evidence as unresolved and stop before implementation.
 

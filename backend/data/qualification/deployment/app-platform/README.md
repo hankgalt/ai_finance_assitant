@@ -11,14 +11,14 @@ active Registration Generation, accepted detachment, Candidate Qualification, or
 Qualification.
 
 `foundation-plan-input.staging.synthetic.v1.json` supplies deterministic non-secret inputs for the
-Slice 3 credential-free Terraform plan. Its referenced
+M12-W3 credential-free Terraform plan. Its referenced
 `finance-infrastructure-integration-input.staging.synthetic.v1.json` is the exact digest-bound
 application projection of the synthetic Platform bundle; infrastructure never imports the backend
 or revalidates the external bundle. The resulting plan may contain only Finance-owned state,
 delivery, identity, budget, secret metadata, Cloud SQL PSC, private DNS, migration, and retention
 resources. It is never an apply input and authorizes no cloud or platform operation.
 
-`attachment-plan-input.staging.synthetic.v1.json` supplies the complete synthetic Slice 4
+`attachment-plan-input.staging.synthetic.v1.json` supplies the complete synthetic M12-W4
 attachment configuration, infrastructure input, and successful migration readback. The provider
 fixture models the separate `finance-backend` and `finance-frontend` services and their IAM
 policies. The expected normalized readback proves that both targets pass together;
@@ -26,8 +26,8 @@ policies. The expected normalized readback proves that both targets pass togethe
 choices. The expected Application Handoff Request is compiled from that intent plus the complete
 readback, never from operator-authored target claims. All files remain synthetic and inactive.
 
-Live Slice 5 inputs do not reuse this flat synthetic envelope. They are generated into one ignored,
-owner-private transaction under
+Non-synthetic M12-W4 operator inputs do not reuse this flat synthetic envelope. They are generated
+into one ignored, owner-private transaction under
 `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Dirty transactions are
 staging-only tests and never become qualification evidence.
 The immutable intent, runtime profile, attachment resolution, validated-plan and apply-result

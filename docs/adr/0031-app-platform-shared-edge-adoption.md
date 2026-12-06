@@ -38,8 +38,8 @@ Finance keeps internal-only ingress, prohibits broad Invoker grants, and grants 
 Platform edge caller the required target roles. A disabled, absent, or malformed target URI fails
 Finance readback before handoff.
 
-No external operation is authorized merely by this decision. Finance Slice 0 and the credential-free
-implementation slices require no App Platform repository change. Before Finance Candidate
+No external operation is authorized merely by this decision. M12-W0 and the credential-free
+Finance work items require no App Platform repository change. Before Finance Candidate
 deployment or registration, Finance must pin the exact consumed platform revision, applicable
 platform/fixture generation, absence of any predecessor Finance generation, contract/schema
 digests, integration-bundle digest, target stage, platform qualification, and separate

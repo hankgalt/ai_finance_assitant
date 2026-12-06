@@ -36,6 +36,11 @@ registration decision.
 product data used to operate Finance Assistant. It excludes App Platform's shared resources and
 registration records.
 
+**Application Release:** An immutable Finance deployment identity containing one exact source,
+image set, **Deployment Environment Profile**, runtime requirements, attachment posture, and
+handoff. It may reuse a qualified **Environment Foundation** and **Live Provider Capability**, but
+has its own registration and qualification evidence.
+
 **Agent:** One of the six named LangGraph specialists that interprets a request, selects allowed tools, and returns a structured result. An agent is not the authority for financial arithmetic.
 
 **Collection version:** An immutable, validated snapshot of one logical knowledge base that can be activated or rolled back as a unit.
@@ -46,21 +51,32 @@ registration records.
 
 **Candidate Source:** The exact Finance source identity evaluated on a branch other than `main`,
 including a work branch or the integration branch. Candidate evidence remains truthful only for
-that evaluated source and runtime identity, but a later staging activation or qualification may
-select a successor source without invalidating or inheriting the earlier result. The branch
-targeted by a pull request does not change this classification, and Candidate evidence is never
-production authority.
+that evaluated source and runtime identity, but a later staging **Application Release** or
+qualification may select a successor source without invalidating or inheriting the earlier result.
+The branch targeted by a pull request does not change this classification, and Candidate evidence
+is never production authority.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
 Candidate.
 
+**Credential-Free Qualification Posture:** A temporary pre-live deployment posture using
+deterministic providers to qualify application, identity, route, and product behavior without live
+provider bindings. It remains suitable for CI, local development, and an explicitly selected
+deployment, but is never an automatic fallback from a failed live provider.
+
+**Deployment Environment Profile:** The immutable `credential_free` or `live` runtime selection
+bound to one **Application Release**. It compiles to one valid model/provider-mode combination and
+the exact runtime bindings required by that combination, including exactly one selected adapter for
+each required live-provider role.
+_Avoid_: Provider fallback, ambient runtime mode
+
 **Deployment Intent:** An immutable, operator-approved Finance record binding one exact source
-snapshot and publication posture, Finance project, target environment, operation kind, derived
-workload label, runtime profile, and monotonic attachment revision. Candidate and Release intents
-require clean published source; a **Dirty Test Deployment** may bind clean or modified local source.
-Later plan, apply, readback, handoff, and qualification records refer to its digest; they never
-update it.
+snapshot and publication posture, Finance project, target environment, operation kind, required
+environment capabilities, derived workload label, and monotonic attachment revision. Candidate and
+Release intents require clean published source; a **Dirty Test Deployment** may bind clean or
+modified local source. Later plan, apply, readback, handoff, and qualification records refer to its
+digest; they never update it.
 
 **Dirty Test Deployment:** A staging-only operator transaction bound to an exact local-source
 snapshot from any branch, whether clean or modified. It may exercise deployment and the complete
@@ -68,11 +84,23 @@ qualification journey diagnostically, but it must not persist a qualification re
 Candidate or Release gate, or grant acceptance or production authority.
 _Avoid_: Qualified dirty deployment, local Candidate
 
-**Runtime Activation:** An immutable Finance operation that selects one exact source/runtime
-identity and reconciles its complete attachment posture. A live-provider Runtime Activation names
-a successful registered and validated credential-free predecessor activation, which may use a
-different source revision; it does not require or inherit predecessor qualification. Qualification
-may run only after the selected activation is successfully registered and validated.
+**Environment Foundation:** The durable Finance-owned project, infrastructure, Application State,
+knowledge, connectivity, identities, and service boundary used by successive **Application
+Releases**.
+
+**Feature Entitlement:** A planned Finance-owned permission that would make market-data-backed
+features usable by one **Application Principal**. Model- and news-backed features do not use this
+permission.
+_Avoid_: Provider account entitlement, deployment profile, current owner admission
+
+**Live Provider Capability:** The durable environment-level provider accounts, rights, secrets,
+IAM, budgets, adapter configuration, outbound-data policy, and readiness required for live-provider
+features. It may remain installed while a `credential_free` **Deployment Environment Profile**
+detaches its runtime bindings.
+
+**Milestone Work Item:** One bounded unit of planned or delivered work within a milestone,
+identified as `M12-W5`. It is planning metadata, not a machine transition or evidence identity.
+_Avoid_: Slice, milestone slice
 
 **Operator Record:** One immutable private document in a Finance deployment transaction. Operator
 records establish approved intent and execution history, while Terraform/provider readback remains
@@ -168,10 +196,11 @@ whole.
 
 **Release Qualification:** Qualification bound to the exact Finance `main` source and runtime
 identity evaluated in its declared staging or production environment. A later staging Release may
-evaluate a successor without invalidating or inheriting that result. Before production activation,
-both credential-free and live-provider qualifications must match the one exact runtime identity
-selected for production. A revision that exists only on a work or integration branch can run
-Candidate Qualification only, even when its pull request targets `main`.
+evaluate a successor without invalidating or inheriting that result. After live-provider enablement,
+it evaluates the exact **Application Release**, **Deployment Environment Profile**, and required
+capability posture. A
+revision that exists only on a work or integration branch can run Candidate Qualification only,
+even when its pull request targets `main`.
 
 **Production hardening:** Controls required before operating as a public multi-user financial product, beyond the initial local release.
 

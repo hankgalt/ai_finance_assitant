@@ -109,7 +109,7 @@ precedence.
 
 ## M12 App Platform infrastructure layers
 
-M12 Slice 3 established the credential-free foundation design. Slice 4 separates its live
+M12-W3 established the credential-free foundation design. M12-W4 separates its live
 operation into four independently reviewed state layers:
 
 1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
@@ -175,8 +175,8 @@ job prevents accidental breakage of retained M11 implementation and evidence, bu
 not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
 one recursive Terraform formatting prerequisite.
 
-Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
-neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed
+Running the separately approved project bootstrap helper during M12-W3 testing is permitted, but
+neither that operation nor any Terraform apply is part of the M12-W3 exit gate. The committed
 credential-free evidence is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
@@ -184,7 +184,7 @@ Candidate gates.
 
 ## M12 App Platform attachment operation
 
-Slice 4 adds separate attachment roots without merging their state with the foundation:
+M12-W4 adds separate attachment roots without merging their state with the foundation:
 
 1. `environments/app-platform-staging-attachments/` composes the Finance-owned
    `finance-frontend` and `finance-backend` services and their exact edge-caller grants; and
@@ -264,11 +264,18 @@ CI.
 
 The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
 separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
-action counts, and policy result. The Slice 4 apply entry point rechecks those bindings, displays
+action counts, and policy result. The M12-W4 apply entry point rechecks those bindings, displays
 the exact selected values and effects, obtains explicit approval, and applies only `plan.tfplan`
-without replanning. Slice 4 owns the live credential-free Candidate deployment and its records;
-Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
-profile and then proves credential-free restoration.
+without replanning. M12-W4 owns the live credential-free Candidate deployment and its records;
+M12-W5 aligns the operational contracts without cloud mutation. M12-W6 may select a successor
+Application Release, installs and qualifies the durable Live Provider Capability, and deploys one
+immutable `live` Deployment Environment Profile containing every required model, market, and news
+provider and input. Missing or mixed live configuration fails rather than producing a partial
+profile. The qualified capability and live profile remain the desired staging state. A later
+explicit successor deployment may select `credential_free`; that transition detaches live
+environment, secret, IAM, and runtime bindings but does not automatically destroy the reusable Live
+Provider Capability. No runtime failure triggers an automatic profile change or synthetic
+fallback.
 
 Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
 Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
@@ -306,7 +313,7 @@ reflects no provider values to the terminal. A missing or invalid target yields 
 
 ### Repeatable Candidate transaction
 
-After the Slice 4 implementation revision is committed and pushed, run the owner-driven workflow:
+After the M12-W4 implementation revision is committed and pushed, run the owner-driven workflow:
 
 ```bash
 make app-platform-candidate
@@ -421,7 +428,7 @@ remain omitted.
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
 Make/CLI surface. That limitation does not block credential-free or live-provider Candidate
-qualification. It is a Slice 6 entry blocker: Accepted Source staging qualification cannot begin
+qualification. It is an M12-W7 entry blocker: Accepted Source staging qualification cannot begin
 until App Platform emits exact source- and generation-bound rollback/restoration evidence through a
 supported interface and Finance validates that evidence. Finance never accepts an arbitrary
 evidence path, treats product evidence as rollback proof, or invokes a Platform-internal module.
@@ -455,7 +462,7 @@ qualified lifecycle record.
 
 ## App Platform target-destruction guard
 
-M12 Slice 1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
+M12-W1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
 targets. `scripts/require-app-platform-detachment.sh` accepts exactly two local JSON documents:
 
 1. short-lived Finance-normalized detachment evidence conforming to

@@ -28,11 +28,11 @@ automate, or merge that step.
 
 App Platform Membership and a Finance Application Principal are separate controls. App Platform
 owns its Platform Member Directory and restricted-route admission. Finance owns its Principal
-records, roles, status, entitlements, provider rights, and resource authorization. Adding a
-Platform Member must never create a Finance Principal implicitly, and a Finance command must never
-mutate App Platform membership.
+records, roles, status, provider rights, and resource authorization, and would own any future
+market-data Feature Entitlement. Adding a Platform Member must never create a Finance Principal
+implicitly, and a Finance command must never mutate App Platform membership.
 
-The Slice 2 repository layer provides an explicit later-Principal provisioning seam, but Finance
+The M12-W2 repository layer provides an explicit later-Principal provisioning seam, but Finance
 does not yet expose a reviewed operator command for it. Until this item is promoted and delivered,
 unknown platform subjects remain denied.
 
@@ -286,4 +286,63 @@ Before scheduling implementation:
    the selected read-only reuse policy; and
 6. qualify operator recovery, repository/owner rename handling, and any machine-operator path
    before making owner-only verification a release dependency.
+
+## BL-004 — Principal-aware market-data Feature Entitlement
+
+Status: **Deferred product capability — not scheduled**
+
+Trigger: before Finance admits an ordinary user to market-data-backed features, exposes different
+market-data feature sets to different Principals, or claims market feature-level authorization.
+
+### Context
+
+M12 through M14 deliberately use restricted App Platform membership plus the retained active
+Finance owner Principal as the application-access boundary. The current product does not implement
+the per-Principal market-data Feature Entitlement and does not hide or expose market-data-backed
+features according to who is logged in. Once the Live Provider Capability is active and the `live`
+Deployment Environment Profile is selected, the admitted owner receives the complete implemented
+feature set. Unknown, disabled, and non-owner identities are denied at the application boundary.
+
+The market-data Feature Entitlement therefore is not an M12, M13, or M14 implementation,
+evaluation, staging, production, or cleanup requirement. It does not govern model or news-provider
+access. Provider configuration and provider-account rights determine environment capability and
+lawful provider use; they are not a substitute for future Principal-level market authorization.
+
+### Recommended scope
+
+- Define a typed, persistent market-data Feature Entitlement model independently from Platform
+  Membership, Finance role, provider-account right, and Deployment Environment Profile.
+- Enforce the resulting authorization at every market-data-backed backend REST, SSE, agent, tool,
+  provider, cache, history, and administrative boundary. Default deny market access when
+  entitlement state is absent, malformed, stale, or unreadable. Do not apply this permission to
+  model or news-provider features.
+- Derive market-feature visibility and disabled states from a bounded Finance-authorized frontend
+  projection while keeping backend authorization authoritative.
+- Define entitlement grant, revocation, expiry, audit, lifecycle, and administrative workflows;
+  none may be inferred from login, email, Platform Membership, or owner bootstrap.
+- Resolve market-provider budget, account-right, data-retention, cache-isolation, and
+  outbound-data-policy interactions without falling back from live providers to synthetic data.
+- Add a multi-Principal matrix covering different market grants, revocation during a session,
+  disabled Principals, guessed resource identifiers, market streams, caches, history, and
+  UI/backend agreement. Prove that model and news-provider behavior is unchanged by the market
+  permission.
+- Preserve the owner-only M12–M14 deployment as historical evidence rather than retroactively
+  describing it as entitlement-aware.
+
+### Promotion and acceptance gates
+
+Before scheduling implementation:
+
+1. adopt a product requirement defining market-data feature identities, Principal populations,
+   and the exact access matrix;
+2. accept an ADR for entitlement ownership, persistence, administration, enforcement boundaries,
+   frontend projection, and failure behavior;
+3. assign a milestone after M14 or explicitly revise the dependency plan without rewriting M12–M14
+   evidence;
+4. extend the threat model for confused-deputy, stale projection, cache, stream, and provider-call
+   bypasses;
+5. qualify market-backend denial and frontend agreement with at least two Principals holding
+   materially different grants, plus non-regression for model and news-provider access; and
+6. separately approve broader App Platform membership and Finance Principal administration before
+   any ordinary-user release claim.
 

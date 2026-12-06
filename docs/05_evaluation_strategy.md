@@ -82,7 +82,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
-| EVAL-21 | App Platform adoption | Compatibility Qualification followed by exact non-`main` Candidate Qualification and main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; and critical product journeys and destruction refusal pass for Candidate. Slice 6 additionally requires and proves whole-generation rollback/restoration before Accepted Source staging qualification; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by credential-free and live-enabled non-`main` Candidate Qualification and one live-enabled main-only Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, owner-only admission, Deployment Environment Profile, complete owner-visible product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and restricted owner access pass; direct origin, unknown/disabled/non-owner access, synthetic fallback, incomplete or mixed live profiles, and invalid targets fail; and critical product journeys and destruction refusal pass. Market-data Feature Entitlements and feature hiding are outside M12 through M14. M12-W5 first aligns the ADR-036 operational contract without cloud mutation. M12-W7 additionally requires and proves whole-generation rollback/restoration between live-enabled releases before Accepted Source staging qualification; exact Finance/platform revisions, profile, and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -120,21 +120,25 @@ access, broader provider rights, or the production-hardening horizon.
 
 ### EVAL-21 App Platform adoption gate
 
-EVAL-21 has four ordered layers. Compatibility Qualification is credential-free and does not
-register Finance. Slice 4 registers one exact committed, clean, pushed non-`main` revision and
-qualifies its owner-only credential-free Candidate route. Slice 5 may select a successor source.
-Its owner-only live-provider activation must reference an existing successful registered and
-validated credential-free predecessor activation, but requires neither predecessor qualification
-nor source-revision equality. The selected live activation is registered and validated before its
-provider-specific qualification, and Slice 5 proves restoration to credential-free. Candidate
-qualification proves complete-set activation and failure isolation but does not exercise App
-Platform generation rollback. Slice 6 cannot begin either staging Release profile until the
-canonical App Platform operator interface for whole-generation rollback and restoration is
-available and its exact evidence contract is accepted. Slice 6 then exercises the lifecycle and
-runs credential-free and owner-only live-provider staging Release qualifications independently. A
-later source, contract, target, image, runtime profile, platform generation, or material
-configuration creates a successor that needs its own evidence; it neither invalidates nor inherits
-an earlier exact result.
+EVAL-21 qualification has four ordered evidence layers. Compatibility Qualification is
+credential-free and does not register Finance. M12-W4 registers one exact committed, clean,
+pushed non-`main` revision and qualifies its owner-only Credential-Free Qualification Posture.
+Before the next evidence layer, M12-W5 deterministically aligns the implementation with ADR-036's
+Environment Foundation, Live Provider Capability, Deployment Environment Profile, and Application
+Release model; it creates no qualification evidence and performs no cloud mutation. M12-W6 may
+then select a successor source.
+It references an existing successful registered and validated credential-free
+predecessor Application Release, installs the durable Live Provider Capability, registers and
+validates the live-enabled successor, and qualifies the complete implemented feature set for the
+retained owner.
+The successful live capability remains the desired staging state. Candidate qualification proves
+complete-set activation and failure isolation but does not exercise App Platform generation
+rollback. M12-W7 cannot begin until the canonical App Platform operator interface for
+whole-generation rollback and restoration is available and its exact evidence contract is
+accepted. M12-W7 then exercises rollback between live-enabled generations and runs one
+live-enabled staging Release Qualification from `main`. A later source, contract, target, image,
+capability input, platform generation, or material configuration creates a successor that needs its
+own evidence; it neither invalidates nor inherits an earlier exact result.
 A Qualification-neutral Documentation Change may record a completed result without invalidating it,
 provided the diff is limited to truthful status/evidence prose, links, and indexes and changes none
 of the evaluated authority, executable inputs, controls, behavior, product/evaluation tests, or
@@ -150,10 +154,11 @@ production authority.
 
 The gate contains these required groups:
 
-1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-024, ADR-025, ADR-031–ADR-035,
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-024, ADR-025, ADR-031–ADR-036,
    exact selected Finance and App Platform revisions, Version 3 schema digests, integration bundle,
-   request, runtime-profile or live-activation record, and Version 2 generation projection are
-   mutually consistent and secret-free.
+   request, Environment Foundation, Live Provider Capability, Deployment Environment Profile,
+   Application Release, and Version 2 generation projection are mutually consistent and
+   secret-free.
 2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.
@@ -166,8 +171,11 @@ The gate contains these required groups:
    reads back the exact Principal/method/time/identity-version result and proves removal of the
    temporary database identity and Data API access. Ordinary runtime requests cannot bootstrap;
    later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
-   unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
-   are denied.
+   unknown, disabled, malformed, expired, wrong-issuer/audience, non-owner, and unauthorized
+   resource cases are denied. The current application exposes the complete implemented feature set
+   to the retained active owner; it does not implement or qualify the future market-data Feature
+   Entitlement or feature hiding in M12 through M14. Model and news-provider access is not subject
+   to that future market permission.
 4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
    VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
    ADR-035 manual PSC database endpoint/private DNS path, service identities, and readiness match
@@ -176,29 +184,41 @@ The gate contains these required groups:
    Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
    the registered base path without weakening existing product gates.
 6. **EVAL-21-06 — Knowledge, providers, privacy, and rights:** fresh ready Finance/Tax collections
-   and exact provenance pass in both profiles. Credential-free qualification proves that no live
-   secret is present. The separate owner-only live-provider qualification proves current account
-   rights, terms approval, positive numeric Secret Manager versions, budgets, readiness, measured
-   model usage, market provenance, news attribution, log/trace redaction, secret/payload exclusion,
-   and data cleanup. It must also prove credential-free restoration and cannot claim ordinary-user
-   or simultaneous mixed-mode provider access.
+   and exact provenance pass. M12-W4 credential-free evidence proves that no live secret was
+   present in the bounded pre-live posture. M12-W6 requires the exact `live` Deployment
+   Environment Profile: `AIFA_PROVIDER_MODE=live`, one supported live `AIFA_MODEL_MODE`, the
+   Tavily news adapter, exactly one selected market provider—Alpha Vantage or Massive—and every
+   required input for those selected providers. Deterministic pre-deployment evaluation covers
+   complete and partial selector inputs and refuses any parameter or prompt choice that contradicts
+   a supplied selector. Missing, mixed, contradictory, or partially configured live state fails
+   before deployment or qualification. M12-W6 proves current account rights, terms approval,
+   positive numeric Secret Manager versions, IAM, budgets, readiness, measured model usage, market
+   provenance, news attribution, log/trace redaction, secret/payload exclusion, data cleanup,
+   complete owner-visible product journeys, and no synthetic or request-time profile fallback. It
+   leaves the qualified capability and `live` profile active but cannot claim broader-user provider
+   rights, admission, or market-data feature-level authorization. A later explicit deployment may select
+   `credential_free`; that successor must detach live environment, secret, IAM, and runtime
+   bindings without implicitly deleting the reusable Live Provider Capability.
 7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** Candidate qualification proves
    complete-generation failure isolation and active, missing, stale, partial, or mismatched
-   detachment-evidence refusal without mutating the active generation. As the Slice 6 entry gate,
+   detachment-evidence refusal without mutating the active generation. As the M12-W7 entry gate,
    Accepted Source qualification additionally requires the canonical Platform operator interface,
-   then exercises complete-generation rollback and restoration before either staging profile may
-   qualify. Application suspension remains distinct from target destruction.
+   then exercises complete-generation rollback to a retained live-enabled predecessor and
+   restoration of the selected live-enabled generation. Application suspension remains distinct
+   from target destruction.
 8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
-   environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
-   failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results
-   remain separate and may evaluate different staging sources. Candidate and staging Release
-   results are never labeled production or former-project cleanup evidence. A later
+   environment, project, Deployment Environment Profile and resolved provider selections,
+   bundle/request/schema/target/image/generation digests, timestamps, results, failures, warnings,
+   skips, limitations, and cleanup. The pre-live credential-free Candidate,
+   live-enabled Candidate, and live-enabled staging Release remain separate and may evaluate
+   different staging sources. Candidate and staging Release results are never labeled production
+   or former-project cleanup evidence. A later
    Qualification-neutral Documentation Change records the evaluated source and its own revision
-   separately; it cannot substitute its descendant source for the recorded result. Before M13
-   production activation, both profile qualifications must instead match the same exact selected
-   production source and runtime identity.
+   separately; it cannot substitute its descendant source for the recorded result. M13 separately
+   requires an exact live-enabled production Application Release and capability-readiness result;
+   it does not promote or rerun credential-free as a production profile.
 
-The Slice 4 reviewed operator entry point is `make app-platform-candidate-qualify
+The M12-W4 reviewed operator entry point is `make app-platform-candidate-qualify
 DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It directly composes the Finance
 registration verifier and target/runtime readbacks, uses the deployed App Platform Playwright
 journey, rereads the active registration and target/runtime posture after the journey, and writes a

@@ -9,7 +9,7 @@ Current re-review: 2026-11-28
 This document preserves the Finance-side discovery path and compatibility review that informed
 App Platform adoption. It is not a product requirement, architecture decision, machine contract,
 implementation plan, state-migration procedure, or release approval. PR-018, ADR-031 through
-ADR-035, [M12](../plans/016_M12_app_platform_staging_adoption.md),
+ADR-035, ADR-036, [M12](../plans/016_M12_app_platform_staging_adoption.md),
 [M13](../plans/017_M13_app_platform_production_activation.md),
 [M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and EVAL-21 are the current
 Finance authority. Where this review differs, those adopted documents control.
@@ -21,7 +21,7 @@ at current `main` revision `b408bdfbc496de9d992c75b1e3f983748b7d573f`. App Platf
 ADR-017, implemented the Version 3 root-plus-additional attachment handoff and Version 1 Application
 Handoff Request compiler, and passed platform plus separate plural-fixture release qualification at
 `366c7bfe4a126869a867498acc282da834958ec1`. Real-application Candidate and Accepted Source
-qualification remain open. Finance Slice 0 requires no App Platform source, plan, selection,
+qualification remain open. M12-W0 requires no App Platform source, plan, selection,
 registration, or infrastructure change; platform coordination begins when a committed Finance
 Candidate revision is ready for joint qualification. The [review implementation
 plan](app_platform_migration_implementation_plan.md) informed the adopted milestone split. Under
@@ -68,7 +68,7 @@ This handoff indexes five additional Finance-owned review assets:
 - [Current App Platform update review](apps_platform_update_review_2026-11-28.md) records the
   implemented Version 3 contract, compiler, W12 readiness, remaining gates, and plan deltas.
 - [Migration implementation review](app_platform_migration_implementation_plan.md) records the
-  analysis that informed the adopted authority, modules, adapters, state changes, delivery slices,
+  analysis that informed the adopted authority, modules, adapters, state changes, delivery work items,
   gates, rollback, production activation, and cleanup split.
 
 The six documents are supporting inputs only. They do not replace the Finance requirements,
@@ -115,8 +115,8 @@ state, or current rollback path. The qualified Finance edge remains available wh
 route proves registration, routing, platform assertion verification, cross-project reachability,
 product journeys, provider boundaries, and data continuity.
 
-The first implementation slice after Finance adoption authority is approved must change and test
-the `down` scripts; no live `down` script may run first. That slice introduces the exclusive
+The first implementation work item after Finance adoption authority is approved must change and test
+the `down` scripts; no live `down` script may run first. That work item introduces the exclusive
 ownership manifest, makes every Finance teardown refuse platform-owned or mixed-owner state before
 any mutation-capable command, and proves the refusal with credential-free tests.
 
@@ -146,8 +146,8 @@ Any future Finance adoption must preserve all of these boundaries:
    acceptance gate.
 3. `/finance_assistant` browser, API, SSE, and application-data behavior remains stable unless a
    separately reviewed Finance requirement changes it.
-4. Platform Admission never grants a Finance role, Feature Entitlement, provider right, display
-   right, cache right, retention right, or spending authority.
+4. Platform Admission never grants a Finance role, market-data Feature Entitlement, provider right,
+   display right, cache right, retention right, or spending authority.
 5. Finance independently verifies platform identity, derives an Application Principal, and checks
    every product resource and feature after Platform Admission.
 6. Anonymous access, visitor-supplied identity, cross-application identity reuse, unknown routes,
@@ -233,7 +233,7 @@ Before approving the Finance adoption plan, the owner must select:
 - the maintenance window, rollback objective, and retained compatibility window; and
 - the point at which Finance edge workflows lose mutation authority and later become historical.
 
-The recommended answer for the first migration slice is to defer every production-edge ownership
+The recommended answer for the first migration work item is to defer every production-edge ownership
 decision: qualify the cross-project Finance attachments on `apps-staging.comfforts.com`, preserve
 the complete Finance-owned IAP edge, and collect the evidence needed for the later choice.
 

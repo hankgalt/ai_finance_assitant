@@ -2,7 +2,7 @@
 
 This independently installable package owns Finance GCP project operations, credential-free
 Terraform plan qualification, GCP project and Cloud Run target readback, and
-fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
+fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment configuration,
 all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
 operator checks. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
@@ -33,17 +33,42 @@ host/subnet grants; this package never performs those platform mutations.
 scope, billing account, bounded monthly-budget selection, and the global non-secret `FA_DEBUG`
 operator preference. The top-level Makefile safely injects only that diagnostic preference into
 infrastructure operator targets; it is not exported into verification or application test
-processes, and an explicit process value overrides the file. `.env/.finance.env` now accepts only
-allow-listed non-secret diagnostic/observability
-overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
-database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
-generated into immutable operator records. Provider and model mode are fixed to `credential_free`
-for the Slice 4 transaction. The planned Slice 5 interface uses a separate immutable activation
-record for the owner-only live-provider profile. It must reference a successful registered and
-validated credential-free predecessor activation, which may use a different source revision and
-need not be qualified, and must prove restoration to credential-free. Provider credentials and
-every other secret payload remain outside both files and enter Secret Manager only through that
-separately approved path.
+processes, and an explicit process value overrides the file. The completed M12-W4 implementation
+accepts only allow-listed non-secret diagnostic/observability overrides from
+`.env/.finance.env`; provider and model mode are fixed to `credential_free` for that historical
+Credential-Free Qualification Posture. Deployment stage, source/attachment revisions, immutable
+images, service identities, database/Qdrant outputs, Platform inputs, migration readback, paths,
+and digests are derived or generated into immutable operator records.
+
+M12-W5 expands the contract—not the cloud state—to accept allow-listed non-secret Deployment
+Environment Profile preferences in `.env/.finance.env`, including `AIFA_PROVIDER_MODE`,
+`AIFA_MODEL_MODE`, and applicable non-secret provider selectors such as
+`AIFA_MARKET_DATA_PROVIDER`. They are inputs to resolution, not deployment authority. M12-W5
+aligns these operations to ADR-036's Environment Foundation, Live Provider Capability, Deployment
+Environment Profile, and Application Release state model. Its planned resolver uses an explicitly
+supplied profile first, treats every mode selector in `.env/.finance.env` as a compatibility
+constraint, and prompts for unresolved values. Credential-free provider or model mode forces the
+other selector to `credential_free`; live provider mode requires a supported live model selection,
+and a supported live model mode forces provider mode `live`. A parameter or prompt cannot
+contradict a supplied selector. When neither selector exists, a negative or empty live-mode answer
+selects both credential-free values. A live selection requires explicit choice for any selector
+with multiple supported values, selects exactly one market adapter—Alpha Vantage or Massive—and
+requires the complete selected model, market, and Tavily inputs. It rejects missing, mixed, or
+contradictory live configuration, displays the complete derived environment and infrastructure
+effects, and obtains final approval. The resulting immutable Deployment Intent—not the environment
+file or prompt transcript—is authoritative.
+
+The planned M12-W6 interface uses a separate immutable capability-transition record. It must
+reference a successful registered and validated credential-free predecessor Application Release,
+which may use a different source revision and need not be qualified; install and read back the
+live-provider assets; deploy a complete `live` profile; and leave the capability and live profile
+active after qualification. A later explicit successor deployment may select `credential_free`,
+which detaches live environment, secret, IAM, and runtime bindings without automatically deleting
+the reusable Live Provider Capability. Provider credentials and every other secret payload remain
+outside both files and enter Secret Manager only through that separately approved path. Deployment
+configuration establishes provider availability for the owner-only M12 deployment. The future
+market-data Feature Entitlement and feature hiding are outside M12 through M14 and do not govern
+model or news-provider access.
 
 Before starting Candidate or Release qualification, run
 `make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
@@ -83,10 +108,10 @@ require `HEAD` to equal its upstream. The GitHub source-image operation necessar
 the trusted remote builder cannot read local commits or worktree changes; uncommitted
 backend/frontend runtime changes are not present in those images.
 
-The Slice 5 qualification implementation must also allow a dirty staging transaction to execute
+The M12-W6 qualification implementation must also allow a dirty staging transaction to execute
 the complete qualification journey diagnostically after successful registration and validation.
 That execution may emit bounded terminal diagnostics and temporary test artifacts but must not
-write a qualification result or grant any acceptance authority. The current Slice 4
+write a qualification result or grant any acceptance authority. The current M12-W4
 `app-platform-candidate-qualify` interface remains Candidate-only until that separately scoped
 implementation is delivered.
 
@@ -114,7 +139,8 @@ Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `knowledge/`, `attachments/`, `handoff/`, and `qualification/`
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
-runtime-profile, application-validated Platform projection, provenance-verified image publication,
+Deployment Environment Profile, application-validated Platform projection, provenance-verified
+image publication,
 knowledge-release operation binding, generated attachment-resolution, bootstrap-backend selection,
 resumable first-bootstrap local-apply checkpoint, validated-plan, exact apply-result, and bounded
 Terraform-output shapes. It also closes the approved database-privilege operation, successful
@@ -426,7 +452,7 @@ closed readback model. New readbacks omit the retired owner-bootstrap schema-rea
 readback that contains its historical value `true` remains replay-compatible and is normalized
 away, while `false` and every unrelated extra field remain invalid.
 
-After Slice 4 producers populate an exact transaction, run
+After M12-W4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
 runtime profile, generated values, Platform input, and migration readback after the shared
 read-only `platform-connect-check` passes. Deterministic document validation itself makes no
