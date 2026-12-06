@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.36 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-05
+Version 1.37 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-05
 
 ## 1. Architecture principles
 
@@ -1053,9 +1053,11 @@ reusable only when its graph-derived immutable result, responsible deployment-ma
 normalized current live readback reconcile. A deliberately different approved successor is a
 planned transition; an unapproved difference in accepted state is drift or interrupted work.
 
-The proposed M12-W5 module seams, environment-level durable graph nodes, transition-precedence DAG,
-record compatibility, and existing-module adoption sequence are specified in the
-[M12-W5 operational-contract module design](design/000_M12_W5_operational_contract_module_design.md).
+The proposed M12-W5 module seams, closed graph records and identities, environment-level durable
+nodes, semantic transition catalogue, transition-precedence DAG, three-way reconciliation,
+concurrency/recovery rules, record compatibility, and phased implementation sequence are specified
+in the [M12-W5 operational-contract module
+design](design/000_M12_W5_operational_contract_module_design.md).
 That bounded proposal is not implemented behavior and remains subordinate to this system design,
 accepted ADRs, and the M12 plan.
 

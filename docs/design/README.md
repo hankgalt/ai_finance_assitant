@@ -16,4 +16,4 @@ define execution order or become machine identifiers.
 
 | Sequence | Status | Proposal | Scope |
 |---:|---|---|---|
-| 000 | Proposed — not implemented | [M12-W5 operational-contract module design](000_M12_W5_operational_contract_module_design.md) | Finance-owned operational state graph, module seams, transition precedence, durable environment reuse, legacy-record compatibility, and existing-module adoption for M12-W5 |
+| 000 | Proposed — not implemented | [M12-W5 operational-contract module design](000_M12_W5_operational_contract_module_design.md) | Closed Finance-owned state graph, semantic transitions, reconciliation/readback adapters, recovery and concurrency rules, legacy compatibility, and phased M12-W5 implementation plan |
