@@ -1,8 +1,8 @@
 # Finance infrastructure Python package
 
-This independently installable package owns Finance GCP project operations, credential-free
-Terraform plan qualification, GCP project and Cloud Run target readback, and
-fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
+This independently installable package currently owns Finance GCP project operations,
+credential-free Terraform plan qualification, GCP project and Cloud Run target readback, and
+fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment configuration,
 all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
 operator checks. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
@@ -38,10 +38,29 @@ allow-listed non-secret diagnostic/observability
 overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
 generated into immutable operator records. Provider and model mode are fixed to `credential_free`
-for the Slice 4 transaction. Slice 5 uses a separate immutable activation record for the
-owner-only live-provider profile and proves restoration to credential-free; provider credentials
-and every other secret payload remain outside both files and enter Secret Manager only through
-that separately approved path.
+for the implemented M12-W4 transaction. M12-W5 is planned to resolve an explicit deployment
+profile, persist the complete non-secret live requirements, and create a separate immutable Live
+Provider Capability activation record. Successful live qualification leaves `live` as the desired
+staging profile; credential-free restoration is not an M12-W5 condition. Provider credentials and
+every other secret payload remain outside both files and enter Secret Manager only through the
+separately approved path.
+
+### Planned M12-W5 extension
+
+M12-W5 will extend the existing transaction in six dependent, independently reviewable
+checkpoints: profile resolution followed by profile-aware preflight; immutable live intent/profile;
+foundation-owned provider
+secret metadata; a post-migration capability-activation operation; live-aware attachment
+resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
+all unrelated execution stages remain structurally unchanged. This section is an implementation
+plan, not a claim that the current package can deploy or qualify the live profile.
+
+Foundation will own durable model, market, and news Secret Manager containers and their stable
+non-secret metadata. The capability-activation operation will verify exact positive enabled
+versions without reading payloads and will write an immutable activation record before attachment
+resolution. Attachments will own only the selected release's runtime settings, exact secret-version
+references, and runtime access grants. A credential-free attachment may therefore remove runtime
+bindings without deleting the durable capability.
 
 Before starting Candidate or Release qualification, run
 `make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
@@ -99,6 +118,14 @@ after the immutable intent succeeds, and the wizard reads deployment identifiers
 dedicated machine document. Interactive prompts, Make recipe output, and the human-readable JSON
 copy remain presentation output and are never parsed. Standalone intent creation does not require
 the result-file variable.
+
+M12-W5 will replace the fixed credential-free presentation at this interface with the resolved
+profile and its complete non-secret provider, foundation, runtime-binding, and IAM effects. Make
+will not synthesize a default for an omitted profile parameter. The deployment executor will use
+explicit command input, then explicit deployment-environment selectors, then the interactive
+live-mode prompt; only a negative or empty-negative response will select `credential_free`.
+Profile-specific preflight begins only after that resolution and emits a bounded private result.
+Intent creation consumes that exact result and does not apply another default or prompt.
 
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
@@ -339,6 +366,12 @@ This Finance-owned target runs no App Platform command, Terraform plan/apply, pr
 transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
 Candidate result is neither Accepted Source staging evidence nor production qualification.
 
+The planned M12-W5 extension will retain that interface and its non-mutation guarantees while
+selecting qualification outcomes from the immutable runtime profile. Live qualification will
+require the capability-activation digest, the successor's own successful registration and target
+validation, complete live target/runtime readback, and owner-only model/market/news journeys. Dirty
+transactions may execute those checks diagnostically but will not persist a qualification result.
+
 After foundation and knowledge qualification, run the database stages separately and in order:
 
 ```bash
@@ -417,7 +450,7 @@ closed readback model. New readbacks omit the retired owner-bootstrap schema-rea
 readback that contains its historical value `true` remains replay-compatible and is normalized
 away, while `false` and every unrelated extra field remain invalid.
 
-After Slice 4 producers populate an exact transaction, run
+After M12-W4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
 runtime profile, generated values, Platform input, and migration readback after the shared
 read-only `platform-connect-check` passes. Deterministic document validation itself makes no

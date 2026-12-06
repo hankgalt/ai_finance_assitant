@@ -10,10 +10,10 @@ does not merge milestone identities, status, dependencies, acceptance gates, or 
 
 ## Current repository work status
 
-Status snapshot: 2026-12-04
+Status snapshot: 2026-12-06
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Slices 0 through 4 are complete;
-  Slice 5 is current. Candidate r35
+- **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W4
+  are complete; M12-W5 is current. Candidate r35
   (`20261205T070416Z-ab52a1bfca82-r35`, source
   `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
   against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
@@ -22,19 +22,23 @@ Status snapshot: 2026-12-04
   passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
   reread the original active owner and consumed bootstrap singleton unchanged, removed the
   temporary IAM database user, and left the Cloud SQL Data API disabled.
-- **Current work item:** Complete M12 Slice 5 against the exact r35 Candidate Source. Activate and
-  qualify the mutually exclusive owner-only live-provider staging profile, retain least-data
-  provider evidence, and prove restoration to the credential-free profile.
-- **Immediate next step:** Begin `feat/platform-adoption-qualification` from the reviewed
-  integration history, derive the evaluated source from the immutable r35 Slice 4 result, and
-  implement the approval-gated live-provider activation and qualification flow. Revalidate current
-  provider rights, budgets, positive numeric secret versions, and exact target/registration posture
-  before activation. A Qualification-neutral Documentation Change may record the Slice 4 outcome
-  without rebuilding r35, but it does not qualify its descendant SHA; any material tracked change
-  returns the affected flow to Slice 4 qualification. Whole-generation rollback/restoration remains
-  a mandatory Slice 6 entry gate.
-- **Next implementation item:** M12 Slice 6 — after Slice 5, qualify the distinct exact accepted
-  `main` revision in credential-free and live-provider staging profiles, beginning with the required
+- **Current Work-Item:** Complete M12-W5 from the successful credential-free predecessor
+  baseline. Select and validate a clean successor when needed, install the durable Live Provider
+  Capability, activate and qualify the complete owner-only `live` staging profile, and retain
+  least-data provider evidence. Dirty executions may diagnose the journey but persist no
+  qualification.
+- **Immediate next step:** On `feat/platform-adoption-qualification`, implement M12-W5 as six
+  ordered checkpoints: Stage 1 profile resolution followed by profile-specific preflight; Stage
+  3.1 immutable live intent/profile;
+  foundation-owned durable provider secret metadata; one post-migration, pre-resolution capability
+  activation record; live-aware resolution/attachment apply/readback; and Stage 7 live
+  qualification. These are independently reviewable but operationally dependent: only the complete
+  chain can pass the owner-only live-provider Candidate exit gate. Stage 2 bundle acquisition and
+  the remaining execution sequence stay structurally unchanged. Every operation remains bound to
+  its own exact source; a successor inherits no earlier qualification. Whole-generation
+  rollback/restoration remains a mandatory M12-W6 entry gate.
+- **Next Work-Item:** M12-W6 — after M12-W5, qualify the distinct exact accepted
+  `main` revision as one live-enabled staging Release, beginning with the required
   whole-generation rollback/restoration interface and evidence contract.
 - **Following milestones:** M13 activates a separately qualified production environment after M12.
   M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
@@ -111,16 +115,16 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — Slices 0–4 complete; Slice 5 current | **Current** | Candidate r35 passed owner-only credential-free staging qualification; activate and qualify live providers on that exact SHA, then prove credential-free restoration. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — M12-W0–M12-W4 complete; M12-W5 current | **Current** | Candidate r35 is the historical credential-free baseline; validate an eligible predecessor activation, then activate and qualify a complete live successor while leaving live as the desired staging profile. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## Adopted App Platform migration authority
 
-PR-018, ADR-031 through ADR-035, M12 through M14, and EVAL-21 are the Finance-owned authority for
+PR-018, ADR-031 through ADR-036, M12 through M14, and EVAL-21 are the Finance-owned authority for
 App Platform adoption. The [migration handoff](../integrations/app_platform_migration_handoff.md)
 and [review plan](../integrations/app_platform_migration_implementation_plan.md) remain supporting
-review inputs; they do not override the adopted documents. M12 Slice 3 separately authorizes only
+review inputs; they do not override the adopted documents. M12-W3 separately authorizes only
 the bounded, twice-confirmed project-bootstrap helper under its named gate; running it is optional
-testing and not a Slice 3 exit requirement. Documentation alone authorizes no registration,
+testing and not an M12-W3 exit requirement. Documentation alone authorizes no registration,
 attachment deployment, DNS/OAuth mutation, production activation, cleanup, or deletion.

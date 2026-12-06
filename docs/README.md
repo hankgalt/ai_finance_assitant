@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.27 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-03
+Version 3.29 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,7 +10,7 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-035, M12
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-036, M12
 through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
 external inputs: they take effect for Finance only through those Finance-owned requirements,
 decisions, designs, plans, contracts, and evidence gates. For migration work, read the
@@ -127,4 +127,9 @@ Platform migration track while M11 remains historical deployment truth.
 Evaluation cases use EV identifiers. The requirements specification contains the cross-document
 traceability matrix; the [historical M9 coursework baseline](evidence/m9/coursework-acceptance-baseline.md)
 preserves the completed release's source-to-product mapping.
+
+Numbered Finance delivery increments use **Work-Item** identifiers in the form
+`<milestone>-W<number>`, such as `M12-W5`. Historical records that were delivered under Slice
+terminology and externally owned App Platform Slice identifiers retain their original names; they
+must not be silently relabeled as current Finance Work-Items.
 

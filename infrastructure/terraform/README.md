@@ -109,7 +109,7 @@ precedence.
 
 ## M12 App Platform infrastructure layers
 
-M12 Slice 3 established the credential-free foundation design. Slice 4 separates its live
+M12-W3 established the credential-free foundation design. M12-W4 separates its live
 operation into four independently reviewed state layers:
 
 1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
@@ -134,6 +134,13 @@ no durable foundation job, service account, database user, or challenge-secret r
 Attachments own exactly the separate private frontend/backend Cloud Run services and
 their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
 State, public DNS/OAuth, or former-project cleanup.
+
+M12-W5 will extend that existing ownership rather than add another Terraform state layer.
+Foundation will add the durable Secret Manager resource metadata for the required model, market,
+and news providers; it will not create provider payloads or Secret Manager versions. Attachments
+will add only the live release's exact Cloud Run secret-version references and profile-specific
+runtime `secretAccessor` grants. This split allows an explicit credential-free attachment to remove
+live runtime bindings and access without deleting the foundation-owned provider capability.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -175,8 +182,8 @@ job prevents accidental breakage of retained M11 implementation and evidence, bu
 not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
 one recursive Terraform formatting prerequisite.
 
-Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
-neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed
+Running the separately approved project bootstrap helper during M12-W3 testing is permitted, but
+neither that operation nor any Terraform apply is part of the M12-W3 exit gate. The committed
 credential-free evidence is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
@@ -184,7 +191,7 @@ Candidate gates.
 
 ## M12 App Platform attachment operation
 
-Slice 4 adds separate attachment roots without merging their state with the foundation:
+M12-W4 adds separate attachment roots without merging their state with the foundation:
 
 1. `environments/app-platform-staging-attachments/` composes the Finance-owned
    `finance-frontend` and `finance-backend` services and their exact edge-caller grants; and
@@ -264,11 +271,21 @@ CI.
 
 The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
 separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
-action counts, and policy result. The Slice 4 apply entry point rechecks those bindings, displays
+action counts, and policy result. The M12-W4 apply entry point rechecks those bindings, displays
 the exact selected values and effects, obtains explicit approval, and applies only `plan.tfplan`
-without replanning. Slice 4 owns the live credential-free Candidate deployment and its records;
-Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
-profile and then proves credential-free restoration.
+without replanning. M12-W4 owns the live credential-free Candidate deployment and its records.
+M12-W5 may deploy a clean successor source after validating an eligible credential-free
+Application Activation Record; it does not require the r35 SHA and does not restore
+credential-free after successful live qualification.
+
+The planned M12-W5 execution changes are limited to profile resolution followed by
+profile-specific preflight, immutable intent, foundation secret metadata, one
+capability-activation operation after migration and before attachment resolution, live-aware
+resolution/apply/readback, and live Candidate qualification.
+The capability operation verifies exact positive enabled provider versions without reading their
+payloads and writes its own immutable record. Attachment resolution references that record by
+digest; it does not duplicate capability policy or rewrite a predecessor resolution. Platform
+bundle acquisition and the remaining execution stages retain their current ordering and ownership.
 
 Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
 Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
@@ -306,7 +323,7 @@ reflects no provider values to the terminal. A missing or invalid target yields 
 
 ### Repeatable Candidate transaction
 
-After the Slice 4 implementation revision is committed and pushed, run the owner-driven workflow:
+After the M12-W4 implementation revision is committed and pushed, run the owner-driven workflow:
 
 ```bash
 make app-platform-candidate
@@ -421,7 +438,7 @@ remain omitted.
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
 Make/CLI surface. That limitation does not block credential-free or live-provider Candidate
-qualification. It is a Slice 6 entry blocker: Accepted Source staging qualification cannot begin
+qualification. It is an M12-W6 entry blocker: Accepted Source staging qualification cannot begin
 until App Platform emits exact source- and generation-bound rollback/restoration evidence through a
 supported interface and Finance validates that evidence. Finance never accepts an arbitrary
 evidence path, treats product evidence as rollback proof, or invokes a Platform-internal module.
@@ -455,7 +472,7 @@ qualified lifecycle record.
 
 ## App Platform target-destruction guard
 
-M12 Slice 1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
+M12-W1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
 targets. `scripts/require-app-platform-detachment.sh` accepts exactly two local JSON documents:
 
 1. short-lived Finance-normalized detachment evidence conforming to

@@ -32,7 +32,7 @@ records, roles, status, entitlements, provider rights, and resource authorizatio
 Platform Member must never create a Finance Principal implicitly, and a Finance command must never
 mutate App Platform membership.
 
-The Slice 2 repository layer provides an explicit later-Principal provisioning seam, but Finance
+The M12-W2 repository layer provides an explicit later-Principal provisioning seam, but Finance
 does not yet expose a reviewed operator command for it. Until this item is promoted and delivered,
 unknown platform subjects remain denied.
 

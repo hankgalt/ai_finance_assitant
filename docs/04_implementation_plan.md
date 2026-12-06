@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.6 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-04
+Version 4.9 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
 
 ## 1. Delivery rules
 
@@ -81,6 +81,15 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 017 | M13 | [App Platform production activation](plans/017_M13_app_platform_production_activation.md) |
 | 018 | M14 | [Former-project residual audit and authorized cleanup](plans/018_M14_former_project_residual_audit_and_cleanup.md) |
 
+The current M12-W5 implementation order is owned by the
+[M12 plan](plans/016_M12_app_platform_staging_adoption.md#ordered-implementation-plan). It extends
+the existing credential-free transaction through six dependent checkpoints: profile resolution
+and profile-specific preflight, immutable live intent/profile, foundation secret metadata,
+post-migration capability activation,
+live-aware attachments/readback, and live Candidate qualification. The checkpoints may be
+implemented and reviewed independently in that order, but only their complete chain can satisfy
+the M12-W5 exit gate.
+
 ## 3. Dependency sequence
 
 ~~~text
@@ -93,7 +102,7 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
-M9.1 + accepted PR-018/ADR-031–ADR-035 authority → M12, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-036 authority → M12, independent of M10
 M12 → M13 → M14
 ~~~
 

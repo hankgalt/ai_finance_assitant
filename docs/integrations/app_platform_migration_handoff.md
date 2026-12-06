@@ -9,7 +9,7 @@ Current re-review: 2026-11-28
 This document preserves the Finance-side discovery path and compatibility review that informed
 App Platform adoption. It is not a product requirement, architecture decision, machine contract,
 implementation plan, state-migration procedure, or release approval. PR-018, ADR-031 through
-ADR-035, [M12](../plans/016_M12_app_platform_staging_adoption.md),
+ADR-036, [M12](../plans/016_M12_app_platform_staging_adoption.md),
 [M13](../plans/017_M13_app_platform_production_activation.md),
 [M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and EVAL-21 are the current
 Finance authority. Where this review differs, those adopted documents control.
@@ -21,7 +21,7 @@ at current `main` revision `b408bdfbc496de9d992c75b1e3f983748b7d573f`. App Platf
 ADR-017, implemented the Version 3 root-plus-additional attachment handoff and Version 1 Application
 Handoff Request compiler, and passed platform plus separate plural-fixture release qualification at
 `366c7bfe4a126869a867498acc282da834958ec1`. Real-application Candidate and Accepted Source
-qualification remain open. Finance Slice 0 requires no App Platform source, plan, selection,
+qualification remain open. Finance M12-W0 requires no App Platform source, plan, selection,
 registration, or infrastructure change; platform coordination begins when a committed Finance
 Candidate revision is ready for joint qualification. The [review implementation
 plan](app_platform_migration_implementation_plan.md) informed the adopted milestone split. Under
@@ -78,8 +78,9 @@ accepted ADRs, system design, M12–M14 plans, machine contracts, or release evi
 
 Finance Assistant historically owned and qualified the `apps.comfforts.com` IAP edge, its Terraform
 state and operator procedures, the `/finance_assistant` browser and API contract, two Cloud Run
-workloads, signed-IAP verification, Application Principals, product data, providers, Feature
-Entitlements, and historical evidence. The owner reports that the cloud resources and DNS have
+workloads, signed-IAP verification, Application Principals, product data, providers, Finance-owned
+authorization, and historical evidence. The current app has no Feature Entitlement or feature
+hiding; that is future market-data-only work. The owner reports that the cloud resources and DNS have
 since been destroyed, subject to read-only residual verification. PR-017, ADR-030, the private-edge
 contract, and their revision-scoped evidence remain authoritative historical truth; they are not
 evidence of a currently serving deployment.
@@ -89,8 +90,9 @@ evidence, provider-runtime code tested with fakes and process-local loopback, an
 planning. At the reviewed revision it has no Terraform implementation, deployed Shared Edge, Live
 evidence, cross-project qualification, Finance registration, or Application Adoption.
 
-The adopted destination keeps Finance workloads, data, providers, Application Principals, Feature
-Entitlements, and Application State under Finance ownership. App Platform would own the hostname
+The adopted destination keeps Finance workloads, data, providers, Application Principals, current
+authorization, any future market-data Feature Entitlement, and Application State under Finance
+ownership. App Platform would own the hostname
 Shared Edge, root catalogue, Registration Generation, Platform Admission, Platform Sessions,
 application-bound identity assertions, and registration-derived routing. It is adopted Finance
 design but remains unimplemented until both projects approve compatible revision-scoped authority
@@ -146,7 +148,7 @@ Any future Finance adoption must preserve all of these boundaries:
    acceptance gate.
 3. `/finance_assistant` browser, API, SSE, and application-data behavior remains stable unless a
    separately reviewed Finance requirement changes it.
-4. Platform Admission never grants a Finance role, Feature Entitlement, provider right, display
+4. Platform Admission never grants a Finance role, future Feature Entitlement, provider right, display
    right, cache right, retention right, or spending authority.
 5. Finance independently verifies platform identity, derives an Application Principal, and checks
    every product resource and feature after Platform Admission.

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Product requirements specification
 
-Version 1.14 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-12-04
+Version 1.15 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-12-06
 
 ## 1. Mission and product posture
 
@@ -49,7 +49,7 @@ former-project cleanup. M10 remains independent of those deployment tracks.
 | PR-015 | Completed M9 release | Expose approved read-only capabilities through MCP using the same validation and deterministic modules as the web application | Protocol and external-client tests demonstrate no bypass of authorization, validation, or provenance |
 | PR-016 | Planned enhancement | Add personal cash flow analysis from user-controlled, versioned JSON or CSV bank and credit-card imports as a deterministic domain module available to authorized agents, not as a seventh LLM agent | Equivalent JSON/CSV inputs produce reproducible normalized transactions, reconciliation, summaries, and authorized goal context without requiring a financial-data provider or changing existing agent identities |
 | PR-017 | Completed M11 private deployment MVP | Deploy the existing product at `https://apps.comfforts.com/finance_assistant` behind Google IAP for the owner and later approved Google accounts, with per-Principal isolation, managed protected state, offline-promoted RAG collections, reproducible Terraform, short-lived CI/CD identity, and an explicit on-demand create/destroy lifecycle | Historical M11 evidence records owner feature parity, denied IAP and direct-origin bypass, isolation, base-path behavior, empty-store creation, schema migration, Qdrant readiness, provider gates, and reviewed destroy/recreate behavior. It does not establish a currently serving edge or production readiness |
-| PR-018 | App Platform adoption | Adopt Finance Assistant through App Platform as one restricted, unlisted application with required Identity Delivery and one atomic attachment set: Finance-owned `web` at `/` and `api` at `/api`. App Platform owns shared edge, Platform Identity, member admission, project connection, and registration lifecycle; Finance owns workloads, Application State, Principal authorization, deployment, rollback, and destruction | Credential-free compatibility passes first; an exact committed non-`main` Finance revision passes Candidate Qualification before merge, but Candidate evidence is never release evidence. A Qualification-neutral Documentation Change may record that outcome without requalifying or qualifying its own descendant SHA; every material tracked change invalidates the affected Candidate evidence. Only the resulting exact accepted `main` revision may pass staging Release Qualification with both attachments, independent identity verification, owner bootstrap, longest-mount routing, direct-origin denial, product parity, complete-generation rollback/restoration, and active-registration destruction refusal. M12 completion gates M13 production activation, and M13 completion gates M14 former-project audit and cleanup |
+| PR-018 | App Platform adoption | Adopt Finance Assistant through App Platform as one restricted, unlisted application with required Identity Delivery and one atomic attachment set: Finance-owned `web` at `/` and `api` at `/api`. App Platform owns shared edge, Platform Identity, member admission, project connection, and registration lifecycle; Finance owns workloads, Application State, Principal authorization, deployment, rollback, and destruction | Credential-free compatibility and one owner-only credential-free Candidate establish the bounded pre-live baseline. A successor live-provider activation may use a different exact source after it verifies an immutable successful credential-free predecessor activation, source existence, registration, and validation; it then installs the complete model, market, and news capability, registers and validates its own live Application Release, and qualifies it before merge. Staging dirty, Candidate, and Release operations bind their own exact source and artifacts without inheriting or invalidating predecessor evidence; dirty journeys persist no qualification. Successful live qualification leaves live as the desired environment profile and does not restore credential-free. Before production activation, the exact selected live runtime lineage must contain successful credential-free and live-provider Candidate baselines; production pins that exact runtime and evidence. M12–M14 remain owner-only and do not implement or test the future market-data-only Feature Entitlement. M12 completion gates M13 production activation, and M13 completion gates M14 former-project audit and cleanup |
 
 ## 4. Six-agent product contract
 
@@ -201,8 +201,8 @@ Brokerage execution, automated financial transactions, custody, bank aggregation
 | PR-015 | ADR-010; historical M9 coursework baseline | M9 | MCP protocol/client and completed coursework evidence |
 | PR-016 | ADR-020/022; design §13 | Interface in M2; provider-independent implementation in M10 | cash-flow import, reconciliation, lifecycle, and summary suites |
 | PR-017 | ADR-019/029/030; design §12/14 | M11, independent of M10 | EVAL-13/18–20 plus identity, private-deployment MVP, and deferred hardening suites |
-| PR-018 | ADR-031/032/033/034/035; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
-| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033/034/035; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
+| PR-018 | ADR-031/032/033/034/035/036; design §15 | M12 staging → M13 production → M14 cleanup; independent of M10 | EVAL-21 compatibility, Candidate, Accepted Source, lifecycle, and production-extension suites |
+| QR-001–QR-015 | ADR-011/012/019/028/030/031/032/033/034/035/036; design §12/15 | Every milestone, including M6.1 and M11–M14; consolidated M8 for the initial release and milestone-specific deployment qualification | security, quality, reliability, response-cache, deployment, and benchmark suites |
 
 ## 12. Resolved conflicts and open decisions
 
@@ -221,13 +221,20 @@ Resolved architectural conflicts:
 - App Platform staging database connectivity uses a Finance-owned manual Private Service Connect
   endpoint and private DNS zone bound to the exact validated Shared VPC references; Finance does
   not create a second VPC, peering topology, public database address, or platform connection policy.
+- Credential-free App Platform deployment is a bounded one-time pre-live testing posture. Live
+  provider capability is durable environment setup, and a deployment profile is distinct from an
+  exact source-bound Application Release. Staging successors do not inherit or invalidate earlier
+  evidence; production activation alone requires the exact selected qualified live runtime.
+- M12 through M14 admit only the intended owner, who receives the complete implemented live feature
+  set. A future Finance Feature Entitlement applies only to market-data-backed features and is not
+  an M12, M13, or M14 requirement or evaluation claim.
 
 Open decisions that require implementation research or owner approval:
 
-- M12 destination project and billing inputs, fresh Qdrant
-  destination, exact platform contract and qualification digests, minimum predecessor retention,
-  and least-data detachment evidence;
-- later Finance Principal admission, broader live-provider entitlements, authenticated public-member
+- M12 destination project and billing inputs, fresh Qdrant destination, exact platform contract
+  and qualification digests, minimum live-release predecessor retention, and least-data detachment
+  evidence;
+- later Finance Principal admission, market-data Feature Entitlements, authenticated public-member
   access, and the post-MVP backup/PITR, HA, disaster recovery, load/soak, SLO/alert rehearsal, and
   broader-availability posture;
 - authoritative market and news providers, licensing, entitlements, cache terms, and fallback ordering;
