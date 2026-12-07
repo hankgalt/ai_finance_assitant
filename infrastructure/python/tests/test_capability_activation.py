@@ -519,7 +519,9 @@ def test_cli_keeps_expected_and_unexpected_failures_bounded(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Return distinct refusal/failure codes without leaking unclassified exception detail."""
+    """Return distinct normal-mode failure codes without leaking unclassified detail."""
+
+    monkeypatch.delenv("FA_DEBUG", raising=False)
 
     def expected(**kwargs: object) -> capability_activation.CapabilityActivationResult:
         del kwargs
