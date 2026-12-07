@@ -1,4 +1,4 @@
-"""Credential-free Terraform qualification for Finance App Platform attachments."""
+"""Offline Terraform qualification for Finance App Platform attachments."""
 
 from __future__ import annotations
 
@@ -76,9 +76,9 @@ class SubprocessCommandRunner:
                 timeout=self.timeout_seconds,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise AttachmentPlanError("credential-free attachment plan did not complete") from error
+            raise AttachmentPlanError("attachment plan did not complete") from error
         if completed.returncode != 0:
-            raise AttachmentPlanError("credential-free attachment plan failed")
+            raise AttachmentPlanError("attachment plan failed")
         return completed.stdout
 
 
@@ -129,16 +129,14 @@ def _write_private_qualification_variables(
             # codeql[py/clear-text-storage-sensitive-data]
             output.write(json.dumps(variables))
     except OSError as error:
-        raise AttachmentPlanError(
-            "credential-free attachment variables could not be protected"
-        ) from error
+        raise AttachmentPlanError("attachment variables could not be protected") from error
 
 
 def review_attachment_plan(
     plan: Mapping[str, Any],
     variables: Mapping[str, object],
 ) -> dict[str, object]:
-    """Require the exact create-only two-service attachment plan and return a safe summary."""
+    """Require the exact mode-aware create-only attachment plan and return a safe summary."""
 
     changes = plan.get("resource_changes")
     if not isinstance(changes, list):
@@ -148,9 +146,12 @@ def review_attachment_plan(
         "google_cloud_run_v2_service_iam_member": 4,
         "terraform_data": 1,
     }
+    if variables["provider_mode"] == "live":
+        expected_counts["google_secret_manager_secret_iam_member"] = 3
     observed: Counter[str] = Counter()
     services: dict[str, Mapping[str, Any]] = {}
     edge_bindings: list[Mapping[str, Any]] = []
+    provider_bindings: list[Mapping[str, Any]] = []
     for raw_change in changes:
         if not isinstance(raw_change, Mapping):
             raise AttachmentPlanError("Terraform attachment change is invalid")
@@ -171,6 +172,8 @@ def review_attachment_plan(
             services[name] = cast(Mapping[str, Any], after)
         elif resource_type == "google_cloud_run_v2_service_iam_member":
             edge_bindings.append(cast(Mapping[str, Any], after))
+        elif resource_type == "google_secret_manager_secret_iam_member":
+            provider_bindings.append(cast(Mapping[str, Any], after))
         elif resource_type != "terraform_data":
             raise AttachmentPlanError("Terraform attachment plan contains an unapproved resource")
     if dict(observed) != expected_counts:
@@ -194,6 +197,22 @@ def review_attachment_plan(
     for iam in edge_bindings:
         if iam.get("member") in {"allUsers", "allAuthenticatedUsers"}:
             raise AttachmentPlanError("Terraform attachment plan permits public invocation")
+    expected_provider_access: set[tuple[object, object, object]] = set()
+    live_runtime = variables.get("live_provider_runtime")
+    if isinstance(live_runtime, Mapping):
+        expected_provider_access = {
+            (
+                cast(Mapping[str, object], live_runtime[f"{role}_secret"])["id"],
+                "roles/secretmanager.secretAccessor",
+                f"serviceAccount:{variables['backend_service_account_email']}",
+            )
+            for role in ("model", "market", "news")
+        }
+    observed_provider_access = {
+        (iam.get("secret_id"), iam.get("role"), iam.get("member")) for iam in provider_bindings
+    }
+    if observed_provider_access != expected_provider_access:
+        raise AttachmentPlanError("Terraform provider secret policy differs from resolution")
     for name, service in services.items():
         _review_service(name, service, variables)
 
@@ -210,6 +229,7 @@ def review_attachment_plan(
             "migration_precondition": True,
             "shared_edge_only": True,
             "exact_edge_caller": True,
+            "exact_provider_secret_access": True,
             "independent_identity_verification": True,
             "all_traffic_shared_vpc": True,
             "application_registration": False,
@@ -267,6 +287,19 @@ def _review_service(
         for item in named[0].get("env", [])
         if isinstance(item, Mapping) and isinstance(item.get("value"), str)
     }
+    secret_environment: dict[object, tuple[object, object]] = {}
+    for item in named[0].get("env", []):
+        if not isinstance(item, Mapping) or not isinstance(item.get("name"), str):
+            continue
+        source = item.get("value_source")
+        if not isinstance(source, list) or len(source) != 1 or not isinstance(source[0], Mapping):
+            continue
+        references = source[0].get("secret_key_ref")
+        if not isinstance(references, list) or len(references) != 1:
+            continue
+        reference = references[0]
+        if isinstance(reference, Mapping):
+            secret_environment[item["name"]] = (reference.get("secret"), reference.get("version"))
     identity = cast(Mapping[str, object], variables["platform_identity"])
     network = cast(Mapping[str, object], variables["platform_network"])
     runtime_overrides = cast(Mapping[str, object], variables["backend_runtime_overrides"])
@@ -292,10 +325,17 @@ def _review_service(
         "platform audience annotation": isinstance(annotations, Mapping)
         and annotations.get("comfforts.com/identity-audience") == identity["audience"],
         "identity JWKS": environment.get("AIFA_APP_PLATFORM_JWKS_URI") == identity["jwks_uri"],
-        "credential-free providers": name != "finance-backend"
-        or (
-            environment.get("AIFA_PROVIDER_MODE") == "credential_free"
-            and environment.get("AIFA_MODEL_MODE") == "credential_free"
+        "provider literals": name != "finance-backend"
+        or all(
+            environment.get(key) == value
+            for key, value in cast(
+                Mapping[str, str], variables["provider_literal_environment"]
+            ).items()
+        ),
+        "provider secrets": _planned_provider_secret_environment(
+            name,
+            secret_environment,
+            variables,
         ),
         "runtime overrides": name != "finance-backend"
         or all(environment.get(key) == value for key, value in runtime_overrides.items()),
@@ -309,6 +349,38 @@ def _review_service(
     failures = sorted(key for key, value in valid.items() if not value)
     if failures:
         raise AttachmentPlanError(f"Terraform {name} posture differs: {', '.join(failures)}")
+
+
+def _planned_provider_secret_environment(
+    service_name: str,
+    environment: Mapping[object, tuple[object, object]],
+    variables: Mapping[str, object],
+) -> bool:
+    """Match backend-only provider secret references to the immutable live projection.
+
+    The decoded planned service environment and already validated Terraform variables are the only
+    inputs. Frontend and credential-free plans must contain no provider secret references; a live
+    backend must contain the model, selected-market, and news names bound to exact IDs and positive
+    numeric versions. Qdrant and unrelated non-provider entries are ignored by this focused helper.
+    It performs no file, provider, credential, payload, Terraform, or mutation operation.
+    """
+
+    provider_names = {
+        "AIFA_OPENAI_API_KEY",
+        "AIFA_ALPHA_VANTAGE_API_KEY",
+        "AIFA_MASSIVE_API_KEY",
+        "AIFA_TAVILY_API_KEY",
+    }
+    observed = {key: value for key, value in environment.items() if key in provider_names}
+    runtime = variables.get("live_provider_runtime")
+    if service_name != "finance-backend" or not isinstance(runtime, Mapping):
+        return not observed
+    expected = {
+        binding["environment_variable"]: (binding["id"], binding["version"])
+        for role in ("model", "market", "news")
+        if isinstance(binding := runtime.get(f"{role}_secret"), Mapping)
+    }
+    return observed == expected and len(expected) == 3
 
 
 def qualify_attachment_plan(
@@ -380,7 +452,7 @@ def _decode_plan(value: str) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run credential-free attachment qualification and emit only the safe summary."""
+    """Run mode-aware attachment qualification and emit only the safe summary."""
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)

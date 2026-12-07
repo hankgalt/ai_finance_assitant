@@ -209,6 +209,79 @@ variable "qdrant_secret_version" {
   }
 }
 
+variable "provider_mode" {
+  type = string
+
+  validation {
+    condition     = contains(["credential_free", "live"], var.provider_mode)
+    error_message = "provider_mode must be credential_free or live."
+  }
+}
+
+variable "model_mode" {
+  type = string
+
+  validation {
+    condition     = contains(["credential_free", "openai_live"], var.model_mode)
+    error_message = "model_mode must be credential_free or openai_live."
+  }
+}
+
+variable "provider_secret_metadata" {
+  type = object({
+    model  = string
+    market = string
+    news   = string
+  })
+  default  = null
+  nullable = true
+}
+
+variable "live_provider_capability_activation_digest" {
+  type     = string
+  default  = null
+  nullable = true
+
+  validation {
+    condition = (
+      var.live_provider_capability_activation_digest == null ||
+      can(regex("^sha256:[0-9a-f]{64}$", var.live_provider_capability_activation_digest))
+    )
+    error_message = "live provider activation digest must be canonical SHA-256 when present."
+  }
+}
+
+variable "live_provider_runtime" {
+  type = object({
+    model_provider                 = string
+    model                          = string
+    market_provider                = string
+    news_provider                  = string
+    model_request_budget           = number
+    market_request_budget          = number
+    market_requests_per_minute     = number
+    news_request_budget            = number
+    news_requests_per_minute       = number
+    run_deadline_seconds           = number
+    market_entitlement             = string
+    news_entitlement               = string
+    model_secret                   = object({ environment_variable = string, id = string, version = string })
+    market_secret                  = object({ environment_variable = string, id = string, version = string })
+    news_secret                    = object({ environment_variable = string, id = string, version = string })
+    durable_provider_cache_allowed = bool
+    automatic_fallback_allowed     = bool
+    feature_entitlement_status     = string
+    secret_payloads_recorded       = bool
+  })
+  default  = null
+  nullable = true
+}
+
+variable "provider_literal_environment" {
+  description = "Closed non-secret provider projection compiled from the immutable resolution."
+  type        = map(string)
+}
+
 variable "backend_runtime_overrides" {
   description = "Allow-listed non-secret runtime diagnostics frozen in the deployment transaction."
   type        = map(string)

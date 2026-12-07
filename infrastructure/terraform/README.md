@@ -123,7 +123,7 @@ operation into four independently reviewed state layers:
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
 a backend so CI can plan and review their complete 59-resource posture without credentials or
 cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
-attachment family.
+credential-free or ten-resource live attachment family.
 
 All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
 Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
@@ -141,9 +141,10 @@ market, and news providers. Their stable IDs come from
 `contracts/deployment/live-provider-configuration.v1.json`; replication uses the selected
 foundation region, labels identify the provider capability, and deletion protection plus
 `prevent_destroy` preserve them across releases and attachment-profile changes. Foundation creates
-no provider payload or Secret Manager version and grants no provider runtime access. The later
-attachments checkpoint will add only the live release's exact Cloud Run secret-version references
-and profile-specific runtime `secretAccessor` grants. This split allows an explicit
+no provider payload or Secret Manager version and grants no provider runtime access. The attachments
+layer adds only the live release's exact Cloud Run secret-version references and three
+profile-specific backend `secretAccessor` grants. Complete readback verifies those grants and the
+two-target runtime projection. This split allows an explicit
 credential-free attachment to remove live runtime bindings and access without deleting the
 foundation-owned provider capability.
 
@@ -276,7 +277,7 @@ Intent creation requires separate approval before provider inspection and before
 derived transaction. It creates owner-private mode-0600 records in ignored
 `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`, segregates private Terraform
 assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
-The attachment gate validates both roots, runs the synthetic seven-resource plan, rejects
+The attachment gate validates both roots, runs synthetic credential-free and live plans, rejects
 partial/public/wrong network or identity posture, tests all-or-none provider normalization and
 handoff construction, and exercises the application identity/runtime policy. Neither command
 applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.

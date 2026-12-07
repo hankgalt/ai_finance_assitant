@@ -309,6 +309,16 @@ class AttachmentReadbackTarget(TargetReadback):
     latest_ready_revision: str = Field(min_length=1, max_length=255)
 
 
+class AttachmentProviderSecretReadback(_ClosedModel):
+    """Least-data provider secret selector and backend IAM proof consumed by Finance."""
+
+    role: Literal["model", "market", "news"]
+    secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    environment_variable: str | None = Field(default=None, pattern=r"^AIFA_[A-Z0-9_]+$")
+    version: str | None = Field(default=None, pattern=r"^[1-9][0-9]*$")
+    backend_secret_accessor: bool
+
+
 class FinanceAttachmentReadback(_ClosedModel):
     """Complete infrastructure-produced attachment readback consumed by Finance."""
 
@@ -319,6 +329,12 @@ class FinanceAttachmentReadback(_ClosedModel):
     application_source_revision: SourceRevision
     attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
     integration_bundle_digest: Digest
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    live_provider_capability_activation_digest: Digest | None = None
+    provider_secret_bindings: tuple[AttachmentProviderSecretReadback, ...] = ()
+    provider_configuration_verified: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
     observed_at: AwareDatetime
     targets: tuple[AttachmentReadbackTarget, AttachmentReadbackTarget]
 
@@ -339,6 +355,51 @@ class FinanceAttachmentReadback(_ClosedModel):
             for target in self.targets
         ):
             raise ValueError("attachment readback routes do not match Finance attachment policy")
+        bindings = self.provider_secret_bindings
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or (
+                self.live_provider_capability_activation_digest is not None
+            ):
+                raise ValueError("credential-free readback contains a live-provider identity")
+            if bindings and (
+                [binding.role for binding in bindings] != ["model", "market", "news"]
+                or any(
+                    binding.environment_variable is not None
+                    or binding.version is not None
+                    or binding.backend_secret_accessor
+                    for binding in bindings
+                )
+            ):
+                raise ValueError("credential-free readback contains a live-provider binding")
+        elif (
+            self.model_mode != "openai_live"
+            or self.live_provider_capability_activation_digest is None
+            or [binding.role for binding in bindings] != ["model", "market", "news"]
+            or any(
+                binding.environment_variable is None
+                or binding.version is None
+                or not binding.backend_secret_accessor
+                for binding in bindings
+            )
+        ):
+            raise ValueError("live-provider attachment readback is incomplete")
+        if bindings and len({binding.secret_id for binding in bindings}) != 3:
+            raise ValueError("provider readback requires three distinct secret containers")
+        if self.provider_mode == "live" and tuple(
+            binding.environment_variable for binding in bindings
+        ) not in {
+            (
+                "AIFA_OPENAI_API_KEY",
+                "AIFA_ALPHA_VANTAGE_API_KEY",
+                "AIFA_TAVILY_API_KEY",
+            ),
+            (
+                "AIFA_OPENAI_API_KEY",
+                "AIFA_MASSIVE_API_KEY",
+                "AIFA_TAVILY_API_KEY",
+            ),
+        }:
+            raise ValueError("live-provider readback environment selection is invalid")
         return self
 
 

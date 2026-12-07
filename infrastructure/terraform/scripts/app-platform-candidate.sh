@@ -264,11 +264,6 @@ TRANSACTION="$REPO_ROOT/.operator-records/$RECORD_DIRECTORY"
 [[ -d "$TRANSACTION" ]] || { warn "immutable transaction is unavailable"; exit 1; }
 say "Created private Finance transaction $DEPLOYMENT_ID."
 say "Bound deployment profile: $RESOLVED_PROVIDER_MODE / $RESOLVED_MODEL_MODE."
-if [[ "$RESOLVED_PROVIDER_MODE" == "live" ]]; then
-  warn "M12-W5 checkpoints 1-4 are implemented for granular operation, but live attachments are not implemented yet."
-  warn "Stopping the complete Candidate wizard before Platform bundle import and cloud mutation."
-  exit 2
-fi
 
 stage "Import the prerequisite Platform Integration Bundle"
 make -C "$REPO_ROOT" app-platform-bundle-import \

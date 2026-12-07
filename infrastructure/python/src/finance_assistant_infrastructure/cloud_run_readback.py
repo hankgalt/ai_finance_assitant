@@ -6,7 +6,7 @@ import json
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
@@ -14,8 +14,10 @@ from urllib.parse import urlsplit
 from finance_assistant_infrastructure.attachments import (
     AttachmentConfiguration,
     AttachmentConfigurationError,
+    AttachmentProviderSecretReadback,
     AttachmentTargetReadback,
     FinanceAttachmentReadback,
+    provider_literal_environment,
     utc_timestamp,
 )
 from finance_assistant_infrastructure.integration_input import (
@@ -88,6 +90,7 @@ class CompleteAttachmentPosture:
 
     readback: FinanceAttachmentReadback
     provider_documents: Mapping[str, ProviderTargetDocuments]
+    provider_secret_policies: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 class GcloudCloudRunProvider:
@@ -124,6 +127,33 @@ class GcloudCloudRunProvider:
         )
         return ProviderTargetDocuments(service=service, iam_policy=policy)
 
+    def read_secret_iam_policy(
+        self,
+        *,
+        secret_id: str,
+        project_id: str,
+    ) -> Mapping[str, Any]:
+        """Read one Secret Manager IAM policy without accessing a secret version or payload.
+
+        The validated secret ID and Finance project are passed directly to one bounded, read-only
+        gcloud IAM-policy command. The decoded object is returned in memory; it is not persisted or
+        logged. Command, provider, timeout, or JSON failures raise a generic readback error and no
+        external state is changed.
+        """
+
+        return _json_object(
+            self._runner.run(
+                [
+                    "secrets",
+                    "get-iam-policy",
+                    secret_id,
+                    f"--project={project_id}",
+                    "--format=json",
+                ]
+            ),
+            "Secret Manager IAM readback",
+        )
+
 
 def read_complete_attachment_posture(
     *,
@@ -134,10 +164,11 @@ def read_complete_attachment_posture(
 ) -> CompleteAttachmentPosture:
     """Freshly read and validate the all-or-none Finance ``api`` and ``web`` target set.
 
-    The provider performs four read-only gcloud calls: service and IAM-policy readback for each
-    exact Finance service. Compilation rejects partial, stale, public, unready, misrouted,
-    incorrectly imaged, or incorrectly networked targets before a normalized result is returned.
-    Raw provider documents remain ephemeral and are never written by this function.
+    The provider reads the service and IAM policy for each exact Finance target. New checkpoint-5
+    resolutions also read the three provider-secret IAM policies, never versions or payloads.
+    Compilation rejects partial, stale, public, unready, misrouted, incorrectly imaged,
+    incorrectly networked, mixed-profile, or wrongly authorized posture before a normalized result
+    is returned. Raw provider documents remain ephemeral and are never written by this function.
     """
 
     documents = {
@@ -152,14 +183,28 @@ def read_complete_attachment_posture(
             region=configuration.region,
         ),
     }
+    metadata = configuration.provider_secret_metadata
+    secret_policies = (
+        {
+            role: provider.read_secret_iam_policy(
+                secret_id=getattr(metadata, role),
+                project_id=configuration.project_id,
+            )
+            for role in ("model", "market", "news")
+        }
+        if metadata is not None
+        else {}
+    )
     return CompleteAttachmentPosture(
         readback=compile_attachment_readback(
             configuration,
             integration,
             documents,
+            provider_secret_policies=secret_policies,
             observed_at=observed_at,
         ),
         provider_documents=documents,
+        provider_secret_policies=secret_policies,
     )
 
 
@@ -285,6 +330,137 @@ def _environment(container: Mapping[str, Any]) -> dict[str, str]:
         if isinstance(name, str) and isinstance(value, str):
             result[name] = value
     return result
+
+
+_PROVIDER_LITERAL_NAMES = frozenset(
+    {
+        "AIFA_PROVIDER_MODE",
+        "AIFA_MODEL_MODE",
+        "AIFA_MARKET_DATA_PROVIDER",
+        "AIFA_ALPHA_VANTAGE_TERMS_APPROVED",
+        "AIFA_ALPHA_VANTAGE_ENTITLEMENT",
+        "AIFA_MASSIVE_TERMS_APPROVED",
+        "AIFA_MASSIVE_ENTITLEMENT",
+        "AIFA_MARKET_PROVIDER_REQUEST_BUDGET",
+        "AIFA_MARKET_PROVIDER_REQUESTS_PER_MINUTE",
+        "AIFA_TAVILY_TERMS_APPROVED",
+        "AIFA_TAVILY_ENTITLEMENT",
+        "AIFA_NEWS_PROVIDER_REQUEST_BUDGET",
+        "AIFA_NEWS_PROVIDER_REQUESTS_PER_MINUTE",
+        "AIFA_OPENAI_MODEL",
+        "AIFA_OPENAI_TERMS_APPROVED",
+        "AIFA_MODEL_REQUEST_BUDGET",
+        "AIFA_API_RUN_DEADLINE_SECONDS",
+        "AIFA_LOCAL_DEPLOYMENT_AUDIENCE",
+        "AIFA_PROVIDER_CACHE_ENABLED",
+    }
+)
+_PROVIDER_SECRET_NAMES = frozenset(
+    {
+        "AIFA_OPENAI_API_KEY",
+        "AIFA_ALPHA_VANTAGE_API_KEY",
+        "AIFA_MASSIVE_API_KEY",
+        "AIFA_TAVILY_API_KEY",
+    }
+)
+
+
+def _provider_environment(
+    container: Mapping[str, Any],
+    *,
+    project_id: str,
+    project_number: str,
+) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    """Extract a closed provider-only literal and secret-reference environment projection.
+
+    The provider container document and selected Finance project identity are inspected entirely in
+    memory. Duplicate names, literal provider credentials, cross-project or malformed secret
+    references, and entries carrying both a literal and a reference are rejected. Same-project
+    fully qualified Secret Manager names are normalized to their ID. The result contains only
+    non-secret literals plus secret IDs and exact numeric versions; it never reads or returns a
+    payload and performs no external operation.
+    """
+
+    literals: dict[str, str] = {}
+    secrets: dict[str, tuple[str, str]] = {}
+    seen: set[str] = set()
+    for raw in _sequence(container.get("env", []), "Cloud Run environment"):
+        entry = _mapping(raw, "Cloud Run environment entry")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name or name in seen:
+            raise CloudRunReadbackError("Cloud Run environment name is invalid")
+        seen.add(name)
+        if (
+            name not in _PROVIDER_SECRET_NAMES
+            and name != "AIFA_QDRANT_API_KEY"
+            and re.fullmatch(r"AIFA_[A-Z0-9_]*(?:API_KEY|TOKEN|SECRET|PASSWORD)", name) is not None
+        ):
+            raise CloudRunReadbackError("Cloud Run contains an unexpected credential variable")
+        if name not in _PROVIDER_LITERAL_NAMES | _PROVIDER_SECRET_NAMES:
+            continue
+        value = entry.get("value")
+        source = entry.get("valueSource") or entry.get("value_source") or entry.get("valueFrom")
+        if name in _PROVIDER_LITERAL_NAMES:
+            if not isinstance(value, str) or source is not None:
+                raise CloudRunReadbackError("Cloud Run provider literal is invalid")
+            literals[name] = value
+            continue
+        if value is not None or not isinstance(source, Mapping):
+            raise CloudRunReadbackError("Cloud Run provider secret reference is invalid")
+        reference = source.get("secretKeyRef") or source.get("secret_key_ref")
+        if not isinstance(reference, Mapping):
+            raise CloudRunReadbackError("Cloud Run provider secret reference is invalid")
+        secret_id = reference.get("secret") or reference.get("name")
+        version = reference.get("version") or reference.get("key")
+        if isinstance(secret_id, str) and "/" in secret_id:
+            match = re.fullmatch(
+                rf"projects/(?:{re.escape(project_id)}|{re.escape(project_number)})/secrets/"
+                r"([A-Za-z0-9_-]{1,255})",
+                secret_id,
+            )
+            if match is None:
+                raise CloudRunReadbackError("Cloud Run provider secret reference is invalid")
+            secret_id = match.group(1)
+        if (
+            not isinstance(secret_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{1,255}", secret_id) is None
+            or not isinstance(version, str)
+            or re.fullmatch(r"[1-9][0-9]*", version) is None
+        ):
+            raise CloudRunReadbackError("Cloud Run provider secret reference is invalid")
+        secrets[name] = (secret_id, version)
+    return literals, secrets
+
+
+def _provider_secret_access(
+    policy: Mapping[str, Any],
+    *,
+    expected_member: str,
+    frontend_member: str,
+    required: bool,
+) -> bool:
+    """Require exact backend-only Secret Manager accessor posture for one provider container.
+
+    The ephemeral policy plus expected backend and prohibited frontend principals are the only
+    inputs. Public principals and any unexpected secretAccessor member are rejected. Live mode
+    requires exactly the backend member; credential-free mode requires no accessor binding. The
+    helper returns the resulting backend-access boolean and performs no provider or mutation call.
+    """
+
+    accessor_members: list[str] = []
+    for raw in _sequence(policy.get("bindings", []), "Secret Manager IAM bindings"):
+        binding = _mapping(raw, "Secret Manager IAM binding")
+        members = _sequence(binding.get("members", []), "Secret Manager IAM members")
+        if any(member in {"allUsers", "allAuthenticatedUsers"} for member in members):
+            raise CloudRunReadbackError("provider secret IAM contains a broad principal")
+        if binding.get("role") == "roles/secretmanager.secretAccessor":
+            if not all(isinstance(member, str) for member in members):
+                raise CloudRunReadbackError("provider secret IAM member is invalid")
+            accessor_members.extend(cast(Sequence[str], members))
+    expected = [expected_member] if required else []
+    if accessor_members != expected or frontend_member in accessor_members:
+        raise CloudRunReadbackError("provider secret IAM differs from backend-only policy")
+    return required
 
 
 def _network(
@@ -431,6 +607,7 @@ def compile_attachment_readback(
     integration: FinanceInfrastructureIntegrationInput,
     provider_documents: Mapping[str, ProviderTargetDocuments],
     *,
+    provider_secret_policies: Mapping[str, Mapping[str, Any]] | None = None,
     observed_at: datetime,
 ) -> FinanceAttachmentReadback:
     """Validate both targets and return one complete canonical readback or nothing.
@@ -458,17 +635,102 @@ def compile_attachment_readback(
         )
         for attachment_id in ("api", "web")
     )
+    provider_bindings = _compile_provider_readback(
+        configuration,
+        provider_documents,
+        provider_secret_policies or {},
+    )
     try:
         return FinanceAttachmentReadback(
             platform_environment=integration.environment,
             application_source_revision=configuration.application_source_revision,
             attachment_revision=configuration.attachment_revision,
             integration_bundle_digest=integration.integration_bundle_digest,
+            provider_mode=configuration.provider_mode,
+            model_mode=configuration.model_mode,
+            live_provider_capability_activation_digest=(
+                configuration.live_provider_capability_activation_digest
+            ),
+            provider_secret_bindings=provider_bindings,
             observed_at=utc_timestamp(observed_at),
             targets=cast(tuple[AttachmentTargetReadback, AttachmentTargetReadback], targets),
         )
     except (AttachmentConfigurationError, ValueError) as error:
         raise CloudRunReadbackError("complete attachment readback is invalid") from error
+
+
+def _compile_provider_readback(
+    configuration: AttachmentConfiguration,
+    provider_documents: Mapping[str, ProviderTargetDocuments],
+    secret_policies: Mapping[str, Mapping[str, Any]],
+) -> tuple[AttachmentProviderSecretReadback, ...]:
+    """Validate the complete backend-only provider projection and return least-data proof.
+
+    The immutable attachment configuration, already fetched Cloud Run documents, and ephemeral
+    Secret Manager IAM policies are the only inputs. Historical records without foundation
+    provider metadata retain their pre-checkpoint-5 compatibility path. New records require exact
+    backend literals, exact live numeric secret references, no frontend provider configuration,
+    and all-or-none backend-only accessor grants. The returned tuple contains IDs, selectors, and
+    access booleans only; payloads are neither accepted nor emitted. No external call or mutation
+    occurs.
+    """
+
+    metadata = configuration.provider_secret_metadata
+    if metadata is None:
+        return ()
+    if set(secret_policies) != {"model", "market", "news"}:
+        raise CloudRunReadbackError("provider secret readback is incomplete")
+    backend = _container(_service_template(provider_documents["api"].service), "backend")
+    frontend = _container(_service_template(provider_documents["web"].service), "frontend")
+    backend_literals, backend_secrets = _provider_environment(
+        backend,
+        project_id=configuration.project_id,
+        project_number=configuration.project_number,
+    )
+    frontend_literals, frontend_secrets = _provider_environment(
+        frontend,
+        project_id=configuration.project_id,
+        project_number=configuration.project_number,
+    )
+    if frontend_literals or frontend_secrets:
+        raise CloudRunReadbackError("frontend contains provider configuration")
+    if backend_literals != provider_literal_environment(configuration):
+        raise CloudRunReadbackError("backend provider literal configuration differs")
+
+    runtime = configuration.live_provider_runtime
+    expected_secret_environment = (
+        {
+            binding.environment_variable: (binding.id, binding.version)
+            for binding in (runtime.model_secret, runtime.market_secret, runtime.news_secret)
+        }
+        if runtime is not None
+        else {}
+    )
+    if backend_secrets != expected_secret_environment:
+        raise CloudRunReadbackError("backend provider secret configuration differs")
+
+    expected_member = f"serviceAccount:{configuration.backend_service_account_email}"
+    frontend_member = f"serviceAccount:{configuration.frontend_service_account_email}"
+    bindings = (
+        ("model", metadata.model, runtime.model_secret if runtime is not None else None),
+        ("market", metadata.market, runtime.market_secret if runtime is not None else None),
+        ("news", metadata.news, runtime.news_secret if runtime is not None else None),
+    )
+    return tuple(
+        AttachmentProviderSecretReadback(
+            role=cast(Any, role),
+            secret_id=secret_id,
+            environment_variable=binding.environment_variable if binding is not None else None,
+            version=binding.version if binding is not None else None,
+            backend_secret_accessor=_provider_secret_access(
+                secret_policies[role],
+                expected_member=expected_member,
+                frontend_member=frontend_member,
+                required=runtime is not None,
+            ),
+        )
+        for role, secret_id, binding in bindings
+    )
 
 
 def _compile_target(

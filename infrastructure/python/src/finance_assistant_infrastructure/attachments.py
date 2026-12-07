@@ -31,8 +31,10 @@ from finance_assistant_infrastructure.operator_records import (
     SAFE_RUNTIME_OVERRIDE_KEYS,
     AttachmentResolution,
     DeploymentIntent,
+    LiveProviderRuntimeProjection,
     OperatorRecordError,
     OperatorRecordStore,
+    ProviderSecretMetadata,
     RuntimeProfile,
     read_attachment_resolution,
     read_private_json,
@@ -96,6 +98,11 @@ class AttachmentConfiguration(_ClosedModel):
     qdrant_url: str = Field(pattern=r"^https://[^\s]+$")
     qdrant_secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     qdrant_secret_version: str = Field(pattern=r"^[1-9][0-9]*$")
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    provider_secret_metadata: ProviderSecretMetadata | None = None
+    live_provider_capability_activation_digest: Digest | None = None
+    live_provider_runtime: LiveProviderRuntimeProjection | None = None
     backend_runtime_overrides: dict[str, str] = Field(default_factory=dict)
     integration_input_path: Path
     integration_input_digest: Digest
@@ -133,6 +140,22 @@ class AttachmentConfiguration(_ClosedModel):
         if unsupported:
             raise ValueError("attachment runtime overrides contain unsupported keys")
         validate_runtime_overrides(self.backend_runtime_overrides)
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_capability_activation_digest,
+                    self.live_provider_runtime,
+                )
+            ):
+                raise ValueError("credential-free attachment contains live-provider input")
+        elif (
+            self.model_mode != "openai_live"
+            or self.provider_secret_metadata is None
+            or self.live_provider_capability_activation_digest is None
+            or self.live_provider_runtime is None
+        ):
+            raise ValueError("live attachment provider input is incomplete")
         return self
 
 
@@ -183,6 +206,16 @@ class AttachmentTargetReadback(_ClosedModel):
     latest_ready_revision: str = Field(min_length=1, max_length=255)
 
 
+class AttachmentProviderSecretReadback(_ClosedModel):
+    """Least-data runtime binding and IAM proof for one durable provider secret container."""
+
+    role: Literal["model", "market", "news"]
+    secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    environment_variable: str | None = Field(default=None, pattern=r"^AIFA_[A-Z0-9_]+$")
+    version: str | None = Field(default=None, pattern=r"^[1-9][0-9]*$")
+    backend_secret_accessor: bool
+
+
 class FinanceAttachmentReadback(_ClosedModel):
     """Complete canonical readback emitted only after both target validations pass."""
 
@@ -193,6 +226,12 @@ class FinanceAttachmentReadback(_ClosedModel):
     application_source_revision: SourceRevision
     attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
     integration_bundle_digest: Digest
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    live_provider_capability_activation_digest: Digest | None = None
+    provider_secret_bindings: tuple[AttachmentProviderSecretReadback, ...] = ()
+    provider_configuration_verified: Literal[True] = True
+    secret_payloads_recorded: Literal[False] = False
     observed_at: AwareDatetime
     targets: tuple[AttachmentTargetReadback, AttachmentTargetReadback]
 
@@ -213,7 +252,95 @@ class FinanceAttachmentReadback(_ClosedModel):
             for target in self.targets
         ):
             raise ValueError("attachment readback routes do not match Finance attachment policy")
+        bindings = self.provider_secret_bindings
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or (
+                self.live_provider_capability_activation_digest is not None
+            ):
+                raise ValueError("credential-free readback contains a live-provider identity")
+            if bindings and (
+                [binding.role for binding in bindings] != ["model", "market", "news"]
+                or any(
+                    binding.environment_variable is not None
+                    or binding.version is not None
+                    or binding.backend_secret_accessor
+                    for binding in bindings
+                )
+            ):
+                raise ValueError("credential-free readback contains a live-provider binding")
+        elif (
+            self.model_mode != "openai_live"
+            or self.live_provider_capability_activation_digest is None
+            or [binding.role for binding in bindings] != ["model", "market", "news"]
+            or any(
+                binding.environment_variable is None
+                or binding.version is None
+                or not binding.backend_secret_accessor
+                for binding in bindings
+            )
+        ):
+            raise ValueError("live-provider attachment readback is incomplete")
+        if bindings and len({binding.secret_id for binding in bindings}) != 3:
+            raise ValueError("provider readback requires three distinct secret containers")
+        if self.provider_mode == "live" and tuple(
+            binding.environment_variable for binding in bindings
+        ) not in {
+            (
+                "AIFA_OPENAI_API_KEY",
+                "AIFA_ALPHA_VANTAGE_API_KEY",
+                "AIFA_TAVILY_API_KEY",
+            ),
+            (
+                "AIFA_OPENAI_API_KEY",
+                "AIFA_MASSIVE_API_KEY",
+                "AIFA_TAVILY_API_KEY",
+            ),
+        }:
+            raise ValueError("live-provider readback environment selection is invalid")
         return self
+
+
+def provider_literal_environment(configuration: AttachmentConfiguration) -> dict[str, str]:
+    """Return the exact non-secret provider environment expected on the backend container.
+
+    The immutable attachment configuration is the only input. Credential-free mode returns only
+    its paired selectors. Live mode projects the selected model, market, news, entitlement, rate,
+    budget, deadline, cache, and no-fallback settings already frozen in the resolution. Secret
+    environment names and versions are deliberately excluded. The pure function performs no file,
+    provider, Terraform, credential, payload, or mutation operation.
+    """
+
+    environment: dict[str, str] = {
+        "AIFA_PROVIDER_MODE": configuration.provider_mode,
+        "AIFA_MODEL_MODE": configuration.model_mode,
+    }
+    runtime = configuration.live_provider_runtime
+    if runtime is None:
+        return environment
+    market_prefix = {
+        "alpha_vantage": "AIFA_ALPHA_VANTAGE",
+        "massive": "AIFA_MASSIVE",
+    }[runtime.market_provider]
+    environment.update(
+        {
+            "AIFA_MARKET_DATA_PROVIDER": runtime.market_provider,
+            f"{market_prefix}_TERMS_APPROVED": "true",
+            f"{market_prefix}_ENTITLEMENT": runtime.market_entitlement,
+            "AIFA_MARKET_PROVIDER_REQUEST_BUDGET": str(runtime.market_request_budget),
+            "AIFA_MARKET_PROVIDER_REQUESTS_PER_MINUTE": str(runtime.market_requests_per_minute),
+            "AIFA_TAVILY_TERMS_APPROVED": "true",
+            "AIFA_TAVILY_ENTITLEMENT": runtime.news_entitlement,
+            "AIFA_NEWS_PROVIDER_REQUEST_BUDGET": str(runtime.news_request_budget),
+            "AIFA_NEWS_PROVIDER_REQUESTS_PER_MINUTE": str(runtime.news_requests_per_minute),
+            "AIFA_OPENAI_MODEL": runtime.model,
+            "AIFA_OPENAI_TERMS_APPROVED": "true",
+            "AIFA_MODEL_REQUEST_BUDGET": str(runtime.model_request_budget),
+            "AIFA_API_RUN_DEADLINE_SECONDS": str(runtime.run_deadline_seconds),
+            "AIFA_LOCAL_DEPLOYMENT_AUDIENCE": "owner_only",
+            "AIFA_PROVIDER_CACHE_ENABLED": "false",
+        }
+    )
+    return environment
 
 
 def load_attachment_configuration(
@@ -301,6 +428,13 @@ def load_attachment_configuration_from_project_environment(
             qdrant_url=resolution.qdrant_url,
             qdrant_secret_id=resolution.qdrant_secret_id,
             qdrant_secret_version=resolution.qdrant_secret_version,
+            provider_mode=resolution.provider_mode,
+            model_mode=resolution.model_mode,
+            provider_secret_metadata=resolution.provider_secret_metadata,
+            live_provider_capability_activation_digest=(
+                resolution.live_provider_capability_activation_digest
+            ),
+            live_provider_runtime=resolution.live_provider_runtime,
             backend_runtime_overrides=profile.backend_overrides,
             integration_input_path=integration_path,
             integration_input_digest=resolution.integration_input_digest,
@@ -331,6 +465,9 @@ def _validate_record_bindings(
         "resolution runtime digest": resolution.runtime_profile_digest
         == intent.runtime_profile_digest,
         "profile target": profile.target_environment == intent.target_environment,
+        "provider mode": resolution.provider_mode
+        == (intent.provider_mode or profile.provider_mode),
+        "model mode": resolution.model_mode == (intent.model_mode or profile.model_mode),
         "integration target": integration.environment == intent.target_environment,
         "integration project ID": integration.application_project.project_id == intent.project_id,
         "integration project number": integration.application_project.project_number
@@ -403,6 +540,22 @@ def build_attachment_variables(
         "qdrant_url": configuration.qdrant_url,
         "qdrant_secret_id": configuration.qdrant_secret_id,
         "qdrant_secret_version": configuration.qdrant_secret_version,
+        "provider_mode": configuration.provider_mode,
+        "model_mode": configuration.model_mode,
+        "provider_secret_metadata": (
+            configuration.provider_secret_metadata.model_dump(mode="json")
+            if configuration.provider_secret_metadata is not None
+            else None
+        ),
+        "live_provider_capability_activation_digest": (
+            configuration.live_provider_capability_activation_digest
+        ),
+        "live_provider_runtime": (
+            configuration.live_provider_runtime.model_dump(mode="json")
+            if configuration.live_provider_runtime is not None
+            else None
+        ),
+        "provider_literal_environment": provider_literal_environment(configuration),
         "backend_runtime_overrides": dict(sorted(configuration.backend_runtime_overrides.items())),
         "migration_readback": {
             "job_name": migration.job_name,

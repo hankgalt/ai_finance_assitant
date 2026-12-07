@@ -17,15 +17,18 @@ output "attachment_targets" {
 
 output "readback_expectation" {
   value = {
-    application_id              = "finance-assistant"
-    application_source_revision = var.application_source_revision
-    attachment_revision         = var.attachment_revision
-    deployment_stage            = var.deployment_stage
-    integration_bundle_digest   = var.integration_bundle_digest
-    edge_caller_reference       = var.platform_identity.edge_caller_reference
-    audience                    = var.platform_identity.audience
-    network_reference           = var.platform_network.network_reference
-    subnetwork_reference        = var.platform_network.subnetwork_reference
-    egress_mode                 = var.platform_network.egress_mode
+    application_id                             = "finance-assistant"
+    application_source_revision                = var.application_source_revision
+    attachment_revision                        = var.attachment_revision
+    deployment_stage                           = var.deployment_stage
+    integration_bundle_digest                  = var.integration_bundle_digest
+    edge_caller_reference                      = var.platform_identity.edge_caller_reference
+    audience                                   = var.platform_identity.audience
+    network_reference                          = var.platform_network.network_reference
+    subnetwork_reference                       = var.platform_network.subnetwork_reference
+    egress_mode                                = var.platform_network.egress_mode
+    provider_mode                              = var.provider_mode
+    model_mode                                 = var.model_mode
+    live_provider_capability_activation_digest = var.live_provider_capability_activation_digest
   }
 }

@@ -157,6 +157,12 @@ LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES: dict[str, str] = {
         'operator["owner_bootstrap"]'
     ): ("google_cloud_run_v2_job"),
 }
+ATTACHMENT_PROVIDER_ACCESS_RESOURCES = frozenset(
+    {
+        f'module.attachments.google_secret_manager_secret_iam_member.live_provider_runtime["{role}"]'
+        for role in ("model", "market", "news")
+    }
+)
 _ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _SECRET_ASSIGNMENT_PATTERN = re.compile(
     r"(?i)\b(api[_-]?key|access[_-]?token|authorization|bearer|credential|password|secret)"
@@ -499,6 +505,9 @@ def review_layer_plan(
     type_counts: Counter[str] = Counter()
     action_counts: Counter[str] = Counter({"create": 0, "delete": 0, "no-op": 0, "update": 0})
     retirement_addresses: set[str] = set()
+    provider_access_removals: set[str] = set()
+    provider_access_resources: set[str] = set()
+    provider_access_secret_ids: set[str] = set()
     for raw_change in changes:
         if not isinstance(raw_change, Mapping) or raw_change.get("mode", "managed") != "managed":
             raise TerraformOperatorError("Terraform plan contains an unsupported resource")
@@ -512,6 +521,32 @@ def review_layer_plan(
         action = actions[0]
         address = raw_change.get("address")
         if action == "delete":
+            if (
+                layer == "attachments"
+                and isinstance(address, str)
+                and address in ATTACHMENT_PROVIDER_ACCESS_RESOURCES
+                and resource_type == "google_secret_manager_secret_iam_member"
+                and change.get("after") is None
+            ):
+                before = change.get("before")
+                expected_member = (
+                    f"serviceAccount:finance-backend@{expected_project_id}.iam.gserviceaccount.com"
+                )
+                if (
+                    not isinstance(before, Mapping)
+                    or expected_project_id is None
+                    or before.get("project") != expected_project_id
+                    or before.get("role") != "roles/secretmanager.secretAccessor"
+                    or before.get("member") != expected_member
+                    or not isinstance(before.get("secret_id"), str)
+                    or not before["secret_id"]
+                ):
+                    raise TerraformOperatorError(
+                        "Terraform plan contains mismatched provider runtime access"
+                    )
+                provider_access_removals.add(address)
+                action_counts[action] += 1
+                continue
             expected_type = (
                 LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES.get(address)
                 if layer == "foundation" and isinstance(address, str)
@@ -557,13 +592,52 @@ def review_layer_plan(
             and resource_project != expected_project_id
         ):
             raise TerraformOperatorError("Terraform plan contains a non-Finance resource project")
+        if layer == "attachments" and resource_type == "google_secret_manager_secret_iam_member":
+            expected_member = (
+                f"serviceAccount:finance-backend@{expected_project_id}.iam.gserviceaccount.com"
+            )
+            if (
+                not isinstance(address, str)
+                or address not in ATTACHMENT_PROVIDER_ACCESS_RESOURCES
+                or expected_project_id is None
+                or after.get("project") != expected_project_id
+                or after.get("role") != "roles/secretmanager.secretAccessor"
+                or after.get("member") != expected_member
+                or not isinstance(after.get("secret_id"), str)
+                or not after["secret_id"]
+            ):
+                raise TerraformOperatorError(
+                    "Terraform plan contains mismatched provider runtime access"
+                )
+            provider_access_resources.add(address)
+            provider_access_secret_ids.add(cast(str, after["secret_id"]))
         type_counts[resource_type] += 1
     if retirement_addresses and action_counts["create"]:
         raise TerraformOperatorError(
             "Terraform plan mixes legacy owner-bootstrap retirement with resource creation"
         )
+    if (
+        provider_access_removals
+        and provider_access_removals != ATTACHMENT_PROVIDER_ACCESS_RESOURCES
+    ):
+        raise TerraformOperatorError(
+            "Terraform plan contains a partial provider runtime access removal"
+        )
+    if provider_access_resources and (
+        provider_access_resources != ATTACHMENT_PROVIDER_ACCESS_RESOURCES
+        or len(provider_access_secret_ids) != 3
+    ):
+        raise TerraformOperatorError("Terraform plan contains partial provider runtime access")
     expected = EXPECTED_RESOURCE_TYPE_COUNTS[layer]
-    if dict(type_counts) != expected:
+    accepted_counts = [expected]
+    if layer == "attachments":
+        accepted_counts.append(
+            {
+                **expected,
+                "google_secret_manager_secret_iam_member": 3,
+            }
+        )
+    if dict(type_counts) not in accepted_counts:
         raise TerraformOperatorError("Terraform plan resource family does not match the layer")
     rendered = json.dumps(plan, sort_keys=True).lower()
     prohibited = (

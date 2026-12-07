@@ -243,6 +243,7 @@ app-platform-infrastructure-check: infrastructure-format-check infrastructure-py
 	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan --input ../../backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.live.synthetic.v1.json
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Run both the historical M11 and current M12 infrastructure regression gates.
@@ -483,6 +484,7 @@ app-platform-attachments-check:
 	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
 	cd infrastructure/python && uv run pytest -q tests/test_attachments.py tests/test_operator_records.py tests/test_package_boundary.py
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan --input ../../backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.live.synthetic.v1.json
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Validate one exact immutable deployment transaction after read-only project validation.

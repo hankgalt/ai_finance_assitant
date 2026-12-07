@@ -4,7 +4,7 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — checkpoints 1 through 4 implemented and deterministically tested; checkpoints 5 and 6 pending**.
+Status: **current — checkpoints 1 through 5 implemented and deterministically tested; checkpoint 6 pending**.
 
 This file owns the detailed implementation order, checkpoint status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -16,7 +16,7 @@ M12-W5 extends the successful credential-free execution in place. It does not ad
 live-provider deployment workflow or a top-level stage between preflight and Platform bundle
 acquisition. The implementation checkpoints are ordered as follows:
 
-Implementation status on 2026-12-06: checkpoints 1 through 4 are implemented and deterministically
+Implementation status on 2026-12-06: checkpoints 1 through 5 are implemented and deterministically
 tested on the M12-W5 work branch. Stage 1 resolves the profile before profile-specific checks, reads the closed
 version-controlled configuration-only contract from `contracts/deployment/`, resolves the exact
 eligible credential-free predecessor through a file selector or prompt, performs only
@@ -34,10 +34,11 @@ preflight requirements, foundation output, current repository policy/configurati
 readback; pauses for direct Secret Manager payload entry only when a version is absent; verifies
 three positive enabled versions without payload access; reconfirms provider-specific rights and
 limits; displays the closed record; and writes it only after approval. It creates no runtime
-binding or IAM grant. No live deployment is yet claimed: checkpoints 5 and 6 remain pending. The
-complete wizard remains stopped after live intent creation while live attachments are unavailable;
-a stepwise operator may continue through Platform bundle import, images, foundation, migration, and
-capability activation.
+binding or IAM grant. Checkpoint 5 now creates a release-specific resolution, attaches the exact
+backend-only provider projection, and proves the applied complete set. No successful live Candidate
+is yet claimed because checkpoint 6 qualification remains pending. A stepwise operator may continue
+through Platform bundle import, images, foundation, migration, capability activation, resolution,
+attachment apply, and complete readback.
 
 1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
    resolve the profile before running any profile-specific preflight check. Expose no provider or
@@ -119,15 +120,24 @@ capability activation.
    enabled versions require an exact operator selection. OpenAI, selected-market, and Tavily rights
    and limits receive separate confirmations. The complete non-secret activation record is shown
    before approval and created mode `0600` without overwrite. Exact replay redescribes all three
-   versions and returns unchanged. The existing credential-free attachment resolver refuses a live
-   transaction after checking this prerequisite, leaving runtime projection to checkpoint 5.
+   versions and returns unchanged. The live-aware attachment resolver consumes this immutable
+   prerequisite without rereading provider payloads.
 5. **Live-aware resolution, attachment apply, and readback.** Create a versioned successor
    resolution for the new deployment ID and bind the capability-activation digest; never modify the
    predecessor's immutable resolution. The attachments layer owns the backend's live environment,
    exact numeric secret references, and runtime `secretAccessor` grants. Complete-set readback
    proves both targets, exact live selectors/bindings/IAM, and no missing, partial, unexpected, or
    payload-bearing configuration. A later explicit credential-free attachment removes those
-   bindings and runtime grants without deleting foundation-owned metadata.
+   bindings and runtime grants without deleting foundation-owned metadata. **Implemented:** the
+   successor `attachment-resolution.v1.json` binds the capability-activation digest, foundation
+   container IDs, complete non-secret runtime projection, and exact three positive numeric secret
+   versions. The shared attachments state conditionally projects the closed live literal set and
+   exact secret references onto the backend only, creates exactly three backend
+   `secretAccessor` members, and never grants the frontend. Terraform policy rejects partial or
+   unexpected resources and permits the inverse credential-free transition only as a complete
+   three-grant removal. Fresh readback inspects both Cloud Run targets plus all three secret IAM
+   policies, rejects mixed/extra/payload-bearing provider configuration, and retains only selectors,
+   access booleans, the activation digest, and `secret_payloads_recorded=false`.
 6. **Stage 7 live qualification.** Extend the existing qualification interface with live-specific
    model, market, news, rights, budget, provenance, attribution, usage, redaction, readiness, and
    cleanup outcomes. Require the live successor's own successful registration and target

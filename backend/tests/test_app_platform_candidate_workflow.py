@@ -197,18 +197,17 @@ def test_candidate_wizard_orders_only_finance_owned_handoff_preparation() -> Non
     assert "operator_cli compile-handoff" not in wizard
 
 
-def test_candidate_wizard_stops_live_after_stage_3_1_until_remaining_checkpoints_exist() -> None:
-    """Keep the full wizard closed while permitting granular operation through foundation."""
+def test_candidate_wizard_continues_live_through_checkpoint_5_preparation() -> None:
+    """Use the shared bundle, preparation, and handoff path for a resolved live profile."""
 
     wizard = WIZARD.read_text(encoding="utf-8")
     intent = wizard.index('stage "Create the immutable Finance deployment intent"')
-    stop = wizard.index('if [[ "$RESOLVED_PROVIDER_MODE" == "live" ]]')
     bundle = wizard.index('stage "Import the prerequisite Platform Integration Bundle"')
+    prepare = wizard.index('stage "Prepare Finance application assets for handoff"')
+    handoff = wizard.index('stage "Compile the Finance handoff"')
 
-    assert intent < stop < bundle
-    assert "M12-W5 checkpoints 1-4 are implemented for granular operation" in wizard
-    assert "live attachments are not implemented yet" in wizard
-    assert "Stopping the complete Candidate wizard before Platform bundle import" in wizard
+    assert intent < bundle < prepare < handoff
+    assert 'if [[ "$RESOLVED_PROVIDER_MODE" == "live" ]]' not in wizard
 
 
 def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:

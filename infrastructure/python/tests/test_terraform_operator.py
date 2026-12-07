@@ -21,6 +21,7 @@ from finance_assistant_infrastructure.operator_records import (
     build_runtime_profile,
 )
 from finance_assistant_infrastructure.terraform_operator import (
+    ATTACHMENT_PROVIDER_ACCESS_RESOURCES,
     EXPECTED_RESOURCE_TYPE_COUNTS,
     LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES,
     SAFE_UPDATE_RESOURCE_TYPES,
@@ -341,6 +342,72 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
             "attachments",
             expected_project_id="finance-app-staging",
         )
+
+
+def test_attachment_policy_requires_complete_provider_access_transition() -> None:
+    """Allow exactly three live grants or their complete credential-free removal, never partial."""
+
+    project_id = "finance-app-staging"
+    member = f"serviceAccount:finance-backend@{project_id}.iam.gserviceaccount.com"
+    live = _plan("attachments")
+    live_changes = cast(list[dict[str, object]], live["resource_changes"])
+    for role in ("model", "market", "news"):
+        live_changes.append(
+            {
+                "address": (
+                    "module.attachments.google_secret_manager_secret_iam_member."
+                    f'live_provider_runtime["{role}"]'
+                ),
+                "mode": "managed",
+                "type": "google_secret_manager_secret_iam_member",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "project": project_id,
+                        "secret_id": f"finance-{role}",
+                        "role": "roles/secretmanager.secretAccessor",
+                        "member": member,
+                    },
+                },
+            }
+        )
+    assert review_layer_plan(live, "attachments", expected_project_id=project_id)["create"] == 10
+
+    removal = _plan("attachments")
+    removal_changes = cast(list[dict[str, object]], removal["resource_changes"])
+    for change in removal_changes:
+        cast(dict[str, object], change["change"])["actions"] = ["no-op"]
+    for address in ATTACHMENT_PROVIDER_ACCESS_RESOURCES:
+        removal_changes.append(
+            {
+                "address": address,
+                "mode": "managed",
+                "type": "google_secret_manager_secret_iam_member",
+                "change": {
+                    "actions": ["delete"],
+                    "before": {
+                        "project": project_id,
+                        "secret_id": "finance-provider",
+                        "role": "roles/secretmanager.secretAccessor",
+                        "member": member,
+                    },
+                    "after": None,
+                },
+            }
+        )
+    assert (
+        review_layer_plan(
+            removal,
+            "attachments",
+            expected_project_id=project_id,
+        )["delete"]
+        == 3
+    )
+
+    partial = cast(dict[str, object], json.loads(json.dumps(removal)))
+    cast(list[object], partial["resource_changes"]).pop()
+    with pytest.raises(TerraformOperatorError, match="partial provider runtime access removal"):
+        review_layer_plan(partial, "attachments", expected_project_id=project_id)
 
 
 def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery() -> None:

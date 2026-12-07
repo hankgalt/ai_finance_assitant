@@ -580,17 +580,19 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
-During ordered M12-W5 implementation, the complete wizard still stops immediately after the
-correct Stage 3.1 live transaction because live attachment and qualification checkpoints remain
-pending. Checkpoints 3 and 4 are implemented for the granular operator flow: Stage 2 bundle import,
+During ordered M12-W5 implementation, checkpoint 6 live qualification remains pending. Checkpoints
+3 through 5 are implemented for the granular operator flow: Stage 2 bundle import,
 image preparation/publication, and `app-platform-layer-deploy ... foundation` reconcile the three
 durable provider metadata containers; after successful migration,
 `app-platform-live-provider-capability-activate` performs the owner payload-entry handoff,
 metadata-only enabled-version verification, provider-specific current-rights review, and immutable
-activation recording. It creates no runtime binding or runtime IAM. Credential-free execution
+activation recording. Checkpoint 5 then creates the activation-bound resolution, applies the exact
+backend-only live projection and three runtime grants, and verifies both targets and all three
+Secret Manager IAM policies. Credential-free execution
 retains the established complete preparation flow, declares the same durable containers so a later
 credential-free attachment cannot plan their deletion, and skips capability activation without
-provider access. Live attachment resolution remains fail-closed until checkpoint 5.
+provider access; a later credential-free attachment removes the complete live binding/grant set
+without deleting foundation metadata.
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying

@@ -47,6 +47,59 @@
         "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
       }
     },
+    "provider_secret_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "market", "news"],
+      "properties": {
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "market": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "news": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" }
+      }
+    },
+    "runtime_secret_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment_variable", "id", "version"],
+      "properties": {
+        "environment_variable": { "type": "string", "pattern": "^AIFA_[A-Z0-9_]+$" },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "live_provider_runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_provider", "model", "market_provider", "news_provider",
+        "model_request_budget", "market_request_budget", "market_requests_per_minute",
+        "news_request_budget", "news_requests_per_minute", "run_deadline_seconds",
+        "market_entitlement", "news_entitlement", "model_secret", "market_secret",
+        "news_secret", "durable_provider_cache_allowed", "automatic_fallback_allowed",
+        "feature_entitlement_status", "secret_payloads_recorded"
+      ],
+      "properties": {
+        "model_provider": { "const": "openai" },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "market_provider": { "enum": ["alpha_vantage", "massive"] },
+        "news_provider": { "const": "tavily" },
+        "model_request_budget": { "type": "integer", "minimum": 1, "maximum": 24 },
+        "market_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "market_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "news_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "news_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "run_deadline_seconds": { "type": "integer", "minimum": 5, "maximum": 300 },
+        "market_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "news_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "model_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "market_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "news_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "durable_provider_cache_allowed": { "const": false },
+        "automatic_fallback_allowed": { "const": false },
+        "feature_entitlement_status": { "const": "not_implemented_out_of_scope" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
     "runtime_overrides": {
       "type": "object",
       "additionalProperties": false,
@@ -452,6 +505,17 @@
         "qdrant_url": { "type": "string", "pattern": "^https://[^\\s]+$" },
         "qdrant_secret_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
         "qdrant_secret_version": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "provider_secret_metadata": {
+          "oneOf": [{ "$ref": "#/$defs/provider_secret_metadata" }, { "type": "null" }]
+        },
+        "live_provider_capability_activation_digest": {
+          "oneOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }]
+        },
+        "live_provider_runtime": {
+          "oneOf": [{ "$ref": "#/$defs/live_provider_runtime" }, { "type": "null" }]
+        },
         "resolved_at": { "type": "string", "format": "date-time" },
         "secret_payloads_recorded": { "const": false }
       }

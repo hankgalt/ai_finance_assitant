@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 from finance_assistant_infrastructure.attachments import FinanceMigrationReadback
+from finance_assistant_infrastructure.deployment_profile import LiveProviderRequirements
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
@@ -40,10 +41,14 @@ from finance_assistant_infrastructure.operator_records import (
     DeploymentIntent,
     ImagePublicationRecord,
     KnowledgeReleaseOperationRecord,
+    LiveProviderCapabilityActivationRecord,
+    LiveProviderRuntimeProjection,
     OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
+    ProviderSecretMetadata,
     QualifiedKnowledgeReleaseSource,
+    RuntimeSecretBinding,
     read_attachment_resolution,
     read_private_json,
 )
@@ -68,6 +73,111 @@ def _foundation_value(directory: Path) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise ResolutionError("foundation Terraform output is invalid")
     return cast(Mapping[str, Any], value)
+
+
+def _provider_secret_metadata(
+    foundation: Mapping[str, Any],
+    *,
+    project_id: str,
+    region: str,
+) -> ProviderSecretMetadata:
+    """Validate and return the three foundation-owned provider secret container IDs.
+
+    The non-sensitive foundation output, selected Finance project, and deployment region are the
+    only inputs. The function accepts exactly the model/market/news metadata set, requires canonical
+    resource names and the selected replication region, and returns IDs only. It performs no file,
+    provider, payload, Terraform, or mutation operation and raises ``ResolutionError`` before any
+    attachment record can be built when output is partial, extra, version-bearing, or inconsistent.
+    """
+
+    raw = foundation.get("live_provider_secrets")
+    if not isinstance(raw, Mapping) or set(raw) != {"model", "market", "news"}:
+        raise ResolutionError("foundation provider secret metadata is incomplete")
+    identifiers: dict[str, str] = {}
+    for role in ("model", "market", "news"):
+        metadata = raw.get(role)
+        if not isinstance(metadata, Mapping) or set(metadata) != {
+            "replication_region",
+            "resource_name",
+            "secret_id",
+        }:
+            raise ResolutionError("foundation provider secret metadata is invalid")
+        secret_id = metadata.get("secret_id")
+        if (
+            not isinstance(secret_id, str)
+            or metadata.get("resource_name") != f"projects/{project_id}/secrets/{secret_id}"
+            or metadata.get("replication_region") != region
+        ):
+            raise ResolutionError("foundation provider secret metadata disagrees")
+        identifiers[role] = secret_id
+    try:
+        return ProviderSecretMetadata.model_validate(identifiers)
+    except ValueError as error:
+        raise ResolutionError("foundation provider secret metadata is invalid") from error
+
+
+def _live_runtime_projection(
+    *,
+    requirements: LiveProviderRequirements,
+    activation: LiveProviderCapabilityActivationRecord,
+) -> LiveProviderRuntimeProjection:
+    """Project validated live requirements and activation selectors into backend runtime input.
+
+    ``requirements`` is the closed transaction-copied live requirement document and ``activation``
+    is the store-revalidated immutable capability record. The returned projection contains only
+    selected runtime settings and exact numeric Secret Manager selectors; account references,
+    cost attestations, payloads, and provider responses are intentionally excluded. The pure
+    transformation performs no external access or mutation and refuses any selector disagreement.
+    """
+
+    bindings = {
+        "model": activation.model_secret.id == requirements.model.secret.secret_id,
+        "market": activation.market_secret.id == requirements.market.secret.secret_id,
+        "news": activation.news_secret.id == requirements.news.secret.secret_id,
+        "model selection": activation.model == requirements.model.model,
+        "market selection": activation.market_provider == requirements.market.provider,
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise ResolutionError(
+            "live-provider capability disagrees with runtime requirements: " + ", ".join(failures)
+        )
+    market_environment = {
+        "alpha_vantage": "AIFA_ALPHA_VANTAGE_API_KEY",
+        "massive": "AIFA_MASSIVE_API_KEY",
+    }[requirements.market.provider]
+    try:
+        return LiveProviderRuntimeProjection(
+            model=requirements.model.model,
+            market_provider=requirements.market.provider,
+            model_request_budget=requirements.model.request_budget_per_run,
+            market_request_budget=requirements.market.request_budget_per_operation,
+            market_requests_per_minute=requirements.market.requests_per_minute,
+            news_request_budget=requirements.news.request_budget_per_run,
+            news_requests_per_minute=requirements.news.requests_per_minute,
+            run_deadline_seconds=requirements.run_deadline_seconds,
+            market_entitlement=requirements.market.entitlement,
+            news_entitlement=requirements.news.entitlement,
+            model_secret=RuntimeSecretBinding(
+                environment_variable="AIFA_OPENAI_API_KEY",
+                id=activation.model_secret.id,
+                version=activation.model_secret.version,
+            ),
+            market_secret=RuntimeSecretBinding(
+                environment_variable=market_environment,
+                id=activation.market_secret.id,
+                version=activation.market_secret.version,
+            ),
+            news_secret=RuntimeSecretBinding(
+                environment_variable="AIFA_TAVILY_API_KEY",
+                id=activation.news_secret.id,
+                version=activation.news_secret.version,
+            ),
+            automatic_fallback_allowed=requirements.automatic_fallback_allowed,
+            feature_entitlement_status=requirements.feature_entitlement_status,
+        )
+    except ValueError as error:
+        raise ResolutionError("live-provider runtime projection is invalid") from error
 
 
 def _knowledge_binding(
@@ -183,15 +293,21 @@ def build_resolution(
     """Build one attachment resolution from exact immutable local records."""
 
     intent = store.load_intent(directory)
-    if intent.provider_mode == "live":
+    profile = store.load_runtime_profile(directory)
+    provider_mode = intent.provider_mode or profile.provider_mode
+    model_mode = intent.model_mode or profile.model_mode
+    activation = None
+    requirements = None
+    if provider_mode == "live":
         try:
-            store.load_live_provider_capability_activation(directory)
+            activation = store.load_live_provider_capability_activation(directory)
+            requirements = store.load_preflight_result(directory).live_requirements
         except OperatorRecordError as error:
             raise ResolutionError(
                 "live-provider capability activation is required before attachment resolution"
             ) from error
-        raise ResolutionError("live-provider attachment resolution is pending M12-W5 checkpoint 5")
-    profile = store.load_runtime_profile(directory)
+        if requirements is None:
+            raise ResolutionError("live-provider requirements are unavailable")
     integration = read_private_json(
         directory / INTEGRATION_INPUT_RELATIVE_PATH,
         "Finance infrastructure integration input",
@@ -253,6 +369,19 @@ def build_resolution(
         )
     ):
         raise ResolutionError("migration readback does not match the deployment intent")
+    provider_secret_metadata = _provider_secret_metadata(
+        foundation,
+        project_id=intent.project_id,
+        region=migration.region,
+    )
+    live_runtime = None
+    activation_digest = None
+    if activation is not None and requirements is not None:
+        live_runtime = _live_runtime_projection(
+            requirements=requirements,
+            activation=activation,
+        )
+        activation_digest = document_digest(activation)
     return AttachmentResolution(
         deployment_id=intent.deployment_id,
         intent_digest=document_digest(intent),
@@ -270,6 +399,11 @@ def build_resolution(
         qdrant_url=qdrant_url,
         qdrant_secret_id=RUNTIME_SECRET_ID,
         qdrant_secret_version=qdrant_secret_version,
+        provider_mode=provider_mode,
+        model_mode=model_mode,
+        provider_secret_metadata=provider_secret_metadata,
+        live_provider_capability_activation_digest=activation_digest,
+        live_provider_runtime=live_runtime,
         resolved_at=resolved_at or datetime.now(UTC),
     )
 
@@ -291,6 +425,29 @@ def _success_document(
         "operation": "attachment-resolution",
         "status": status,
     }
+
+
+def _runtime_secret_versions(
+    resolution: AttachmentResolution,
+) -> tuple[tuple[str, str], ...]:
+    """Return every exact Secret Manager selector that must remain enabled before persistence.
+
+    The immutable local resolution is the only input. Credential-free mode returns only the Qdrant
+    runtime selector; live mode adds the model, selected-market, and news bindings in canonical
+    order. The pure helper returns IDs and positive numeric versions only, never payloads, and
+    performs no provider access or mutation.
+    """
+
+    selectors: list[tuple[str, str]] = [
+        (resolution.qdrant_secret_id, resolution.qdrant_secret_version)
+    ]
+    runtime = resolution.live_provider_runtime
+    if runtime is not None:
+        selectors.extend(
+            (binding.id, binding.version)
+            for binding in (runtime.model_secret, runtime.market_secret, runtime.news_secret)
+        )
+    return tuple(selectors)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -343,21 +500,21 @@ def main(arguments: Sequence[str] | None = None) -> int:
             raise ResolutionError(
                 "existing attachment resolution disagrees with current transaction records"
             )
-        result = GcloudCommandRunner(
-            diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug)
-        ).run(
-            [
-                "secrets",
-                "versions",
-                "describe",
-                resolution.qdrant_secret_version,
-                f"--secret={RUNTIME_SECRET_ID}",
-                f"--project={intent.project_id}",
-                "--format=value(state)",
-            ]
-        )
-        if result.returncode != 0 or result.stdout.strip() != "ENABLED":
-            raise ResolutionError("Qdrant runtime secret version is not enabled")
+        runner = GcloudCommandRunner(diagnostics=OperatorDiagnostics("gcloud-cli", debug=debug))
+        for secret_id, version in _runtime_secret_versions(resolution):
+            result = runner.run(
+                [
+                    "secrets",
+                    "versions",
+                    "describe",
+                    version,
+                    f"--secret={secret_id}",
+                    f"--project={intent.project_id}",
+                    "--format=value(state)",
+                ]
+            )
+            if result.returncode != 0 or result.stdout.strip() != "ENABLED":
+                raise ResolutionError("required runtime secret version is not enabled")
         status: Literal["created", "unchanged"] = "unchanged"
         if existing_resolution is None:
             store.write_attachment_resolution(directory, resolution)

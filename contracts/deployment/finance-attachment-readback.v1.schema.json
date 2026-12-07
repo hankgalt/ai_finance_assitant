@@ -26,6 +26,21 @@
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
+    "provider_mode": { "enum": ["credential_free", "live"] },
+    "model_mode": { "enum": ["credential_free", "openai_live"] },
+    "live_provider_capability_activation_digest": {
+      "oneOf": [
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        { "type": "null" }
+      ]
+    },
+    "provider_secret_bindings": {
+      "type": "array",
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/provider_secret_binding" }
+    },
+    "provider_configuration_verified": { "const": true },
+    "secret_payloads_recorded": { "const": false },
     "observed_at": { "type": "string", "format": "date-time" },
     "targets": {
       "type": "array",
@@ -61,6 +76,30 @@
     }
   },
   "$defs": {
+    "provider_secret_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role", "secret_id", "environment_variable", "version", "backend_secret_accessor"
+      ],
+      "properties": {
+        "role": { "enum": ["model", "market", "news"] },
+        "secret_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "environment_variable": {
+          "oneOf": [
+            { "type": "string", "pattern": "^AIFA_[A-Z0-9_]+$" },
+            { "type": "null" }
+          ]
+        },
+        "version": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            { "type": "null" }
+          ]
+        },
+        "backend_secret_accessor": { "type": "boolean" }
+      }
+    },
     "target": {
       "type": "object",
       "additionalProperties": false,

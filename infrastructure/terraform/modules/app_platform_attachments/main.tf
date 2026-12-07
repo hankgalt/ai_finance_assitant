@@ -14,6 +14,11 @@ locals {
     source-revision = var.application_source_revision
     state_owner     = "application"
   }
+  provider_secret_environment = var.live_provider_runtime == null ? {} : {
+    model  = var.live_provider_runtime.model_secret
+    market = var.live_provider_runtime.market_secret
+    news   = var.live_provider_runtime.news_secret
+  }
   backend_environment = merge({
     AIFA_MODE                             = "production"
     AIFA_HOST                             = "0.0.0.0"
@@ -27,8 +32,6 @@ locals {
     APP_PLATFORM_ASSERTION_AUDIENCE       = var.platform_identity.audience
     AIFA_CORS_ORIGINS                     = jsonencode([local.external_origin])
     AIFA_QDRANT_URL                       = var.qdrant_url
-    AIFA_PROVIDER_MODE                    = "credential_free"
-    AIFA_MODEL_MODE                       = "credential_free"
     AIFA_STORAGE_BACKEND                  = "postgres"
     AIFA_POSTGRES_DSN                     = "postgresql://${local.runtime_database_uri_user}@127.0.0.1:5432/${var.database_name}?sslmode=disable"
     AIFA_POSTGRES_POOL_MIN_SIZE           = "1"
@@ -42,7 +45,7 @@ locals {
     AIFA_OTEL_EXPORT_ENABLED              = "false"
     AIFA_LANGSMITH_TRACING_ENABLED        = "false"
     AIFA_LANGSMITH_PROJECT                = "finance-assistant-${var.deployment_stage}"
-  }, var.backend_runtime_overrides)
+  }, var.provider_literal_environment, var.backend_runtime_overrides)
   frontend_environment = {
     AIFA_BASE_PATH                  = "/finance_assistant"
     AIFA_APP_PLATFORM_ISSUER        = var.platform_identity.issuer
@@ -84,6 +87,30 @@ resource "terraform_data" "migration_gate" {
         length(var.migration_readback.execution_name) > 0
       )
       error_message = "backend deployment requires successful schema-v6 migration readback for the exact source and image."
+    }
+
+    precondition {
+      condition = (
+        var.provider_mode == "credential_free" ?
+        (
+          var.model_mode == "credential_free" &&
+          var.live_provider_runtime == null &&
+          var.live_provider_capability_activation_digest == null
+        ) :
+        (
+          var.model_mode == "openai_live" &&
+          var.provider_secret_metadata != null &&
+          var.live_provider_runtime != null &&
+          var.live_provider_capability_activation_digest != null &&
+          try(
+            var.live_provider_runtime.model_secret.id == var.provider_secret_metadata.model &&
+            var.live_provider_runtime.market_secret.id == var.provider_secret_metadata.market &&
+            var.live_provider_runtime.news_secret.id == var.provider_secret_metadata.news,
+            false,
+          )
+        )
+      )
+      error_message = "provider attachment input must be complete and mode-consistent."
     }
   }
 }
@@ -146,6 +173,19 @@ resource "google_cloud_run_v2_service" "backend" {
           secret_key_ref {
             secret  = var.qdrant_secret_id
             version = var.qdrant_secret_version
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.provider_secret_environment
+        content {
+          name = env.value.environment_variable
+          value_source {
+            secret_key_ref {
+              secret  = env.value.id
+              version = env.value.version
+            }
           }
         }
       }
@@ -336,4 +376,13 @@ resource "google_cloud_run_v2_service_iam_member" "edge_access" {
   }[each.value.service]
   role   = each.value.role
   member = var.platform_identity.edge_caller_reference
+}
+
+resource "google_secret_manager_secret_iam_member" "live_provider_runtime" {
+  for_each = local.provider_secret_environment
+
+  project   = var.project_id
+  secret_id = each.value.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.backend_service_account_email}"
 }

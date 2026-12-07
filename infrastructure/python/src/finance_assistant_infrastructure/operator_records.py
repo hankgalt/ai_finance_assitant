@@ -267,8 +267,84 @@ class DeploymentIntent(_ClosedModel):
         return self
 
 
+class ProviderSecretMetadata(_ClosedModel):
+    """Foundation-owned provider secret container IDs without versions or payloads."""
+
+    model: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    market: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    news: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+
+    @model_validator(mode="after")
+    def validate_distinct_ids(self) -> ProviderSecretMetadata:
+        """Require a separate durable container for every required provider role."""
+
+        if len({self.model, self.market, self.news}) != 3:
+            raise ValueError("provider secret metadata requires three distinct containers")
+        return self
+
+
+class RuntimeSecretBinding(_ClosedModel):
+    """One backend environment name bound to an exact numeric secret version."""
+
+    environment_variable: str = Field(pattern=r"^AIFA_[A-Z0-9_]+$")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class LiveProviderRuntimeProjection(_ClosedModel):
+    """Complete non-secret backend projection for one live Application Release."""
+
+    model_provider: Literal["openai"] = "openai"
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    market_provider: Literal["alpha_vantage", "massive"]
+    news_provider: Literal["tavily"] = "tavily"
+    model_request_budget: StrictInt = Field(ge=1, le=24)
+    market_request_budget: StrictInt = Field(ge=1, le=100)
+    market_requests_per_minute: StrictInt = Field(ge=1, le=600)
+    news_request_budget: StrictInt = Field(ge=1, le=100)
+    news_requests_per_minute: StrictInt = Field(ge=1, le=600)
+    run_deadline_seconds: StrictInt = Field(ge=5, le=300)
+    market_entitlement: str = Field(min_length=1, max_length=512)
+    news_entitlement: str = Field(min_length=1, max_length=512)
+    model_secret: RuntimeSecretBinding
+    market_secret: RuntimeSecretBinding
+    news_secret: RuntimeSecretBinding
+    durable_provider_cache_allowed: Literal[False] = False
+    automatic_fallback_allowed: Literal[False] = False
+    feature_entitlement_status: Literal["not_implemented_out_of_scope"] = (
+        "not_implemented_out_of_scope"
+    )
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_bindings(self) -> LiveProviderRuntimeProjection:
+        """Bind each selected provider to its only accepted runtime environment name."""
+
+        expected_market_environment = {
+            "alpha_vantage": "AIFA_ALPHA_VANTAGE_API_KEY",
+            "massive": "AIFA_MASSIVE_API_KEY",
+        }[self.market_provider]
+        expected_environments = (
+            "AIFA_OPENAI_API_KEY",
+            expected_market_environment,
+            "AIFA_TAVILY_API_KEY",
+        )
+        bindings = (self.model_secret, self.market_secret, self.news_secret)
+        if tuple(binding.environment_variable for binding in bindings) != expected_environments:
+            raise ValueError("live-provider runtime secret environment does not match selection")
+        if len({binding.id for binding in bindings}) != 3:
+            raise ValueError("live-provider runtime requires three distinct secret containers")
+        return self
+
+
 class AttachmentResolution(_ClosedModel):
-    """Immutable generated values required to compile one attachment plan."""
+    """Immutable generated values required to compile one attachment plan.
+
+    Historical checkpoint-4 credential-free records omit the provider fields and continue to load
+    with their explicit credential-free defaults. Every newly generated record includes foundation
+    secret metadata; a live record additionally binds one immutable capability activation and its
+    complete backend-only runtime projection. The record contains selectors only, never payloads.
+    """
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-attachment-resolution"] = "finance-attachment-resolution"
@@ -288,8 +364,44 @@ class AttachmentResolution(_ClosedModel):
     qdrant_url: str = Field(pattern=r"^https://[^\s]+$")
     qdrant_secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     qdrant_secret_version: str = Field(pattern=r"^[1-9][0-9]*$")
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    provider_secret_metadata: ProviderSecretMetadata | None = None
+    live_provider_capability_activation_digest: Digest | None = None
+    live_provider_runtime: LiveProviderRuntimeProjection | None = None
     resolved_at: AwareDatetime
     secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_provider_projection(self) -> AttachmentResolution:
+        """Require complete live projection or an explicitly binding-free credential-free one."""
+
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_capability_activation_digest,
+                    self.live_provider_runtime,
+                )
+            ):
+                raise ValueError("credential-free resolution contains live-provider projection")
+        elif (
+            self.model_mode != "openai_live"
+            or self.provider_secret_metadata is None
+            or self.live_provider_capability_activation_digest is None
+            or self.live_provider_runtime is None
+        ):
+            raise ValueError("live attachment resolution is incomplete")
+        if self.provider_secret_metadata is not None and self.live_provider_runtime is not None:
+            expected = self.provider_secret_metadata
+            runtime = self.live_provider_runtime
+            if (
+                runtime.model_secret.id != expected.model
+                or runtime.market_secret.id != expected.market
+                or runtime.news_secret.id != expected.news
+            ):
+                raise ValueError("live runtime secret bindings disagree with foundation metadata")
+        return self
 
 
 class ImagePublicationRecord(_ClosedModel):
@@ -2389,6 +2501,17 @@ class OperatorRecordStore:
             "migration readback": resolution.migration_readback_digest
             == document_digest(migration),
         }
+        if intent.provider_mode == "live":
+            activation = self.load_live_provider_capability_activation(directory)
+            bindings["live-provider capability activation"] = (
+                resolution.live_provider_capability_activation_digest == document_digest(activation)
+            )
+        else:
+            bindings["credential-free provider projection"] = (
+                resolution.provider_mode == "credential_free"
+                and resolution.live_provider_capability_activation_digest is None
+                and resolution.live_provider_runtime is None
+            )
         failures = sorted(name for name, valid in bindings.items() if not valid)
         if failures:
             raise OperatorRecordError(f"attachment resolution disagrees: {', '.join(failures)}")

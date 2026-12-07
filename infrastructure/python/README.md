@@ -61,12 +61,11 @@ checkpoints: profile resolution followed by profile-aware preflight; immutable l
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
 resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 4 are
-implemented and deterministically tested on the M12-W5 work branch. The complete Candidate wizard
-can create the exact live transaction but remains stopped there while checkpoints 5 and 6 are
-unimplemented. The granular operator flow may continue through bundle import, image preparation,
-foundation deployment, migration, and capability activation; it cannot yet attach or qualify the
-live profile.
+all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 5 are
+implemented and deterministically tested on the M12-W5 work branch. The granular operator flow may
+continue through bundle import, image preparation, foundation deployment, migration, capability
+activation, attachment resolution/apply, and complete readback; checkpoint 6 live qualification
+remains pending.
 
 Foundation now owns durable model, market, and news Secret Manager containers and their stable
 non-secret metadata. Layer input derives the three IDs from the version-controlled live-provider
@@ -79,9 +78,10 @@ when necessary, verifies exact positive enabled versions without reading payload
 reconfirms OpenAI, market, and Tavily rights and limits, displays its complete non-secret record,
 and writes it after approval before attachment resolution. Exact replay redescribes the three
 versions and returns unchanged; credential-free intent skips without provider access. Attachments
-will own only the selected release's runtime settings, exact secret-version references, and runtime
-access grants. A credential-free attachment may therefore remove runtime bindings without deleting
-the durable capability.
+own only the selected release's runtime settings, exact secret-version references, and runtime
+access grants. Fresh readback verifies both Cloud Run targets and every provider-secret IAM policy.
+A credential-free attachment may therefore remove runtime bindings without deleting the durable
+capability.
 
 Before starting Candidate or Release qualification, run the shared preflight. Make accepts no
 provider-mode or model-mode parameter. Deployment execution reads optional `AIFA_PROVIDER_MODE` and
@@ -571,15 +571,16 @@ Before attachment Terraform input is compiled, run
 persisted migration readback and binds the digest of that exact stored JSON mapping. It does not
 rehash Pydantic's normalized serialization, so equivalent timestamp rendering (for example
 `+00:00` versus `Z`) cannot produce a false immutable-record disagreement. The command then checks
-only the transaction-bound Qdrant runtime-secret version state and writes the resolution once. An
+the transaction-bound Qdrant runtime-secret version and, for live, all three activation-bound
+provider versions by metadata only, and writes the resolution once. An
 exact existing resolution is rederived with its original observation time and returns `unchanged`;
 a conflicting record is never overwritten. The migration producer and resolver share the same
 closed readback model. New readbacks omit the retired owner-bootstrap schema-read proof; a version-1
 readback that contains its historical value `true` remains replay-compatible and is normalized
 away, while `false` and every unrelated extra field remain invalid.
-Until checkpoint 5 adds live-aware projection, this credential-free resolver requires the live
-capability record and then refuses a live transaction rather than creating an incomplete
-credential-free attachment resolution.
+For live, the resolution binds the capability digest, provider container IDs, closed non-secret
+runtime projection, and exact numeric versions. Credential-free resolution contains no live runtime
+projection or activation digest.
 
 After M12-W4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
@@ -587,7 +588,8 @@ runtime profile, generated values, Platform input, and migration readback after 
 read-only `platform-connect-check` passes. Deterministic document validation itself makes no
 provider mutation.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
-IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
+IAM reads and, for new checkpoint-5 records, provider-secret IAM reads. It writes the canonical
+`attachments/readback.v1.json` only when both `api` and `web` plus the complete provider posture
 pass together. Service-level annotations are normalized from both the Cloud Run v2 `annotations`
 shape and the Knative `metadata.annotations` shape emitted by `gcloud run services describe`; a
 revision-template marker is rejected. Both targets must also retain internal-only ingress. On an
