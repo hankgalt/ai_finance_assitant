@@ -109,16 +109,18 @@ the missing mode selection interactively in this order:
 The resolver never takes these modes from Make or a general process-environment override. The
 live-model prompt displays the only currently supported value, `openai_live`; an empty answer
 accepts that displayed default, while a non-empty unsupported value fails closed. The
-executor displays the complete resolved profile, required provider inputs, bindings, IAM effects,
-and cloud-asset changes before approval and immutable Deployment Intent creation. Before asking
-whether to preserve a standalone preflight result, it also renders the exact bounded non-secret
-record that approval would write. An approved result is an append-only Stage 3.1 input rather than
-review-only history. Intent execution discovers the unique newest canonical record for its
-qualification kind by embedded `resolved_at`, validates it against current source/snapshot and
-Finance project readback, displays its relevant values, and requires approval to use that exact
-digest. It neither accepts a result path nor falls back to an older record. The complete Candidate
-wizard and independent intent command use this same discovery path; no temporary result transport
-or Make parameter exists.
+executor displays the complete resolved profile and terminal-safe provider, binding, IAM, and
+cloud-asset effects before approval and immutable Deployment Intent creation. Before asking
+whether to preserve a standalone preflight result, it renders a terminal-safe projection of the
+bounded private record that approval would write. That projection redacts provider account
+references, Secret Manager IDs, and exact numeric selectors while preserving their configured
+status; the mode-0600 record retains the complete protected metadata. An approved result is an
+append-only Stage 3.1 input rather than review-only history. Intent execution discovers the unique
+newest canonical record for its qualification kind by embedded `resolved_at`, validates it against
+current source/snapshot and Finance project readback, displays the same terminal-safe projection,
+and requires approval to use that exact digest. It neither accepts a result path nor falls back to
+an older record. The complete Candidate wizard and independent intent command use this same
+discovery path; no temporary result transport or Make parameter exists.
 
 Live resolution reads its configuration-only baseline from the version-controlled
 `contracts/deployment/live-provider-configuration.v1.json`. That contract binds the active

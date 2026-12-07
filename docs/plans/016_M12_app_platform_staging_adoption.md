@@ -726,8 +726,10 @@ The deployment executor—not Make—resolves provider and model modes from opti
 `.env/.finance.env` and then interactive prompts for missing selectors. Only a negative or
 empty-negative live-mode answer selects `credential_free`; after a live answer, an empty response
 to the displayed `openai_live` model-mode prompt accepts that current default, while any non-empty
-unsupported mode fails. Before approval, display the complete profile and
-its bindings, IAM, and cloud-asset effects. `AIFA_PROVIDER_MODE` accepts only
+unsupported mode fails. Before approval, display the complete profile and terminal-safe binding,
+IAM, and cloud-asset effects. Provider account references, Secret Manager IDs, and exact numeric
+selectors remain in the mode-0600 private record and are redacted from terminal output.
+`AIFA_PROVIDER_MODE` accepts only
 `credential_free|live`; `AIFA_MODEL_MODE=credential_free` is required only with the credential-free
 provider mode, while a live selection requires one explicit supported live model mode and every
 model, market, and news provider value.

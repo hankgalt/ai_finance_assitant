@@ -553,7 +553,10 @@ def test_preflight_accepts_dirty_staging_test_without_granting_qualification(
     assert result.repository.source_snapshot_digest is not None
 
 
-def test_live_preflight_validates_lineage_and_only_secret_metadata(tmp_path: Path) -> None:
+def test_live_preflight_validates_lineage_and_only_secret_metadata(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Bind complete live input and mark only absent containers as foundation prerequisites."""
 
     _profile, configuration, configuration_path = _live_profile_inputs(tmp_path)
@@ -615,6 +618,24 @@ def test_live_preflight_validates_lineage_and_only_secret_metadata(tmp_path: Pat
     rendered = json.dumps(result.profile.model_dump(mode="json"), sort_keys=True)
     assert "api_key" not in rendered
     assert "credential_value" not in rendered
+
+    candidate_preflight._display_profile(result.profile)
+    operator_output = capsys.readouterr().err
+    assert "Provider credential metadata: openai (enabled; selector configured)" in operator_output
+    assert "Provider credential metadata: massive (not_materialized; selector unavailable)" in (
+        operator_output
+    )
+    for protected_value in (
+        "owner-selected API project",
+        "massive:personal",
+        "tavily:Researcher",
+        configuration.secrets.model_secret_id,
+        configuration.secrets.market_secret_id,
+        configuration.secrets.news_secret_id,
+        '"version": "1"',
+        '"version": "3"',
+    ):
+        assert protected_value not in operator_output
 
 
 @pytest.mark.parametrize(

@@ -35,7 +35,7 @@ through qualification.
 - At the start of deployment execution, resolve the profile before running any profile-specific preflight check.
 - Expose no provider or model Make parameter; read optional `AIFA_PROVIDER_MODE`, `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, `AIFA_MODEL`, and `AIFA_PREDECESSOR_DEPLOYMENT_ID` selectors from `.env/.finance.env`, then interactively resolve missing mode selectors.
 - An empty response to `Select live model mode (openai_live)` selects that displayed default.
-- Display the complete result.
+- Display the complete resolved profile and a terminal-safe result projection.
 - Preflight then validates that resolved selection.
 - For `live`:
    - validate the complete model, selected market, and news configuration; current rights, terms,
@@ -51,7 +51,7 @@ through qualification.
 - This historical fallback reads no App Platform repository or cloud state. Accept neither a record path nor an implicit newest activation. Inspect only Secret Manager metadata.
 - Record an absent resource or resource without an enabled version as `not_materialized`, derive one unambiguous enabled numeric version, or require explicit selection among multiple enabled versions. Never invent a planned version.
 - For the first capability install, keep not-yet-materialized versions as a post-foundation prerequisite rather than inventing a second preflight workflow.
-- Preflight emits one bounded private resolution result for Stage 3.1. Render the exact bounded non-secret record before the preservation decision.
+- Preflight emits one bounded private resolution result for Stage 3.1. Before the preservation decision, render a terminal-safe projection that shows protected provider-account and secret metadata status while redacting provider account references, Secret Manager IDs, and exact numeric selectors. Preserve the complete values only in the mode-0600 private record.
 - After displaying that result, an explicit preflight command asks whether to preserve it as a new owner-private historical record under `.operator-records/staging/preflight/`;
 - The complete Candidate wizard preserves it without a second prompt. A negative answer on a standalone run creates no new record and therefore gives Stage 3.1 no new input.
 - A dirty result remains operational history, not qualification.
@@ -61,9 +61,9 @@ through qualification.
 - Consume the exact successful Stage 1 resolution result without applying defaults or resolving the profile again.
 - For the requested qualification kind, discover all canonical owner-private append-only preflight records, validate their closed contracts and deterministic paths, and select the unique newest record by embedded `resolved_at`, never filesystem modification time.
 - Do not fall back to an older record when the newest is stale or incompatible. Require its exact qualification kind, source revision and dirty snapshot when applicable, project ID, and project number to match current readback.
-- Display the selected relative path, canonical digest, source/project/profile, live providers, rights review, budgets/cost limits, predecessor, secret metadata status, and effects; require explicit approval to use that record, followed by the existing exact-intent approval.
+- Display the selected relative path, canonical digest, source/project/profile, live providers, rights review, budgets/cost limits, predecessor, protected-metadata status, and terminal-safe effects; keep provider account references, Secret Manager IDs, and exact numeric selectors out of terminal output. Require explicit approval to use that record, followed by the existing exact-intent approval.
 - Persist a canonical copy under the transaction's `inputs/preflight-result.json` and bind its digest in both the Deployment Intent and runtime profile.
-- Persist that fully resolved profile, configuration-contract and predecessor-activation digests, complete non-secret provider requirements, exact secret identifiers, verified existing numeric selectors or `not_materialized` states, and displayed foundation/runtime/IAM effects in the immutable transaction.
+- Persist that fully resolved profile, configuration-contract and predecessor-activation digests, complete private provider requirements, exact secret identifiers, verified existing numeric selectors or `not_materialized` states, and complete foundation/runtime/IAM effects in the immutable transaction.
 - The intent records what must be activated; it does not claim activation success.
 - An independently invoked `app-platform-deployment-intent` uses the same discovery and approval path.
 - Stage 2 Platform bundle acquisition remains unchanged.

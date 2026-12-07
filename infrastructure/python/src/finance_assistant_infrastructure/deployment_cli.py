@@ -12,6 +12,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from finance_assistant_infrastructure.deployment_profile import (
+    deployment_profile_effects_review,
+    provider_credential_metadata_review,
+)
 from finance_assistant_infrastructure.environment import (
     DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS,
     FinanceEnvironmentError,
@@ -146,10 +150,12 @@ def _confirm_preflight_result(
 ) -> bool:
     """Display the selected durable Stage 1 values and require explicit approval to use them.
 
-    The presentation contains only the bounded non-secret record fields already approved during
-    preflight. It identifies the canonical relative history path and digest, source/project/kind,
-    resolved profile, live provider selection and secret metadata status, predecessor proof, and
-    planned effects. It reads no files, prompts once, and performs no provider or mutation action.
+    The presentation identifies the canonical relative history path and digest,
+    source/project/kind, resolved profile, live provider selection, protected credential-metadata
+    status, predecessor proof, and planned effects. Provider account references, Secret Manager
+    identifiers, and exact numeric selectors remain in the private record and are never reflected
+    to terminal output. The function reads no files, prompts once, and performs no provider or
+    mutation action.
     """
 
     result = selection.result
@@ -179,13 +185,11 @@ def _confirm_preflight_result(
             file=sys.stderr,
         )
         print(
-            "Provider accounts: "
-            f"model={requirements.model.account_reference} "
-            f"(tier={requirements.model.usage_tier}); "
-            f"market={requirements.market.account_reference} "
-            f"(plan={requirements.market.plan}, entitlement={requirements.market.entitlement}); "
-            f"news={requirements.news.account_reference} "
-            f"(plan={requirements.news.plan}, entitlement={requirements.news.entitlement})",
+            "Provider accounts: model, market, and news configured; references redacted; "
+            f"model tier={requirements.model.usage_tier}; "
+            f"market plan={requirements.market.plan}, "
+            f"entitlement={requirements.market.entitlement}; "
+            f"news plan={requirements.news.plan}, entitlement={requirements.news.entitlement}",
             file=sys.stderr,
         )
         print(f"Rights reviewed at: {requirements.rights_reviewed_at.isoformat()}", file=sys.stderr)
@@ -225,19 +229,17 @@ def _confirm_preflight_result(
             file=sys.stderr,
         )
         for check in result.secret_version_checks:
-            version = check.version if check.version is not None else "not_materialized"
             print(
-                f"Provider secret: {check.provider} -> {check.secret_id} "
-                f"({check.status}, version={version})",
+                "Provider credential metadata: " + provider_credential_metadata_review(check),
                 file=sys.stderr,
             )
-    effects = result.effects
+    effects = deployment_profile_effects_review(result.provider_mode)
     print(
-        "Expected effects: "
-        f"foundation={effects.foundation_secret_metadata}; "
-        f"runtime={effects.runtime_secret_bindings}; "
-        f"IAM={effects.backend_secret_accessor_iam}; "
-        f"provider configuration={effects.provider_runtime_configuration}",
+        "Expected effects (protected values redacted): "
+        f"foundation={effects['foundation_provider_credential_metadata']}; "
+        f"runtime={effects['runtime_provider_credential_bindings']}; "
+        f"IAM={effects['backend_provider_credential_access']}; "
+        f"provider configuration={effects['provider_runtime_configuration']}",
         file=sys.stderr,
     )
     return _accept("Use this exact preflight result for deployment intent? [y/N] ")

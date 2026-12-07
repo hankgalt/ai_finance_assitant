@@ -93,8 +93,11 @@ make app-platform-candidate-preflight \
   QUALIFICATION_KIND=candidate
 ```
 
-After the direct command displays the complete resolved profile, effects, and exact bounded
-non-secret record, it asks whether to preserve that successful result as owner-private history.
+After the direct command displays the complete resolved profile and a terminal-safe review
+projection, it asks whether to preserve that successful result as owner-private history. The
+projection shows whether provider accounts and secret selectors are configured, but redacts
+provider account references, Secret Manager IDs, and exact numeric selectors. The complete private
+record retains those protected metadata values for deterministic Stage 3.1 consumption.
 Approval creates a new
 mode-0600
 `.operator-records/staging/preflight/<qualification-kind>/<run-id>/records/preflight-result.json`;
@@ -105,8 +108,8 @@ complete Candidate wizard inherits approval to preserve this record and therefor
 that prompt. No temporary result copy, `PREFLIGHT_RESULT_FILE`, or result-path operator input
 exists. `app-platform-deployment-intent` discovers the unique newest canonical durable record for
 the requested qualification kind by embedded `resolved_at`, validates the current source/snapshot,
-project, and kind without falling back to an older record, displays its relevant non-secret values,
-and asks whether to use that exact digest. It then stores a canonical copy at
+project, and kind without falling back to an older record, displays the same terminal-safe review
+projection, and asks whether to use that exact digest. It then stores a canonical copy at
 `inputs/preflight-result.json` in the immutable transaction.
 
 Only an empty/negative live-mode prompt answer selects `credential_free`. After a positive live

@@ -1,9 +1,11 @@
-"""Resolve and validate one non-secret Finance deployment environment profile.
+"""Resolve and validate one private, non-payload Finance deployment environment profile.
 
 The module owns the pure profile-selection and closed live-requirements contracts used by M12-W5
 Stage 1. It reads no files, environment, provider state, credentials, or secret payloads. Callers
 must supply the strict Finance environment values and a prompt adapter, then separately derive
 configured live requirements and predecessor activation through their external-boundary adapters.
+Private records may retain protected account and Secret Manager metadata; terminal review helpers
+expose only fixed-label summaries and never those protected identifiers or numeric selectors.
 """
 
 from __future__ import annotations
@@ -300,7 +302,7 @@ class NewsProviderRequirements(_ClosedModel):
 
 
 class LiveProviderRequirements(_ClosedModel):
-    """Owner-private, non-secret requirements for one complete live deployment profile."""
+    """Owner-private, non-payload requirements for one complete live deployment profile."""
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-live-provider-requirements"] = (
@@ -401,7 +403,7 @@ class ResolvedDeploymentProfile(_ClosedModel):
 
 
 class SecretVersionCheck(_ClosedModel):
-    """Read-only result for one provider secret's current metadata without payload access."""
+    """Read-only protected metadata for one provider credential without payload access."""
 
     provider: Literal["openai", "alpha_vantage", "massive", "tavily"]
     secret_id: SecretId
@@ -476,6 +478,40 @@ class DeploymentProfilePreflightResult(_ClosedModel):
             if self.live_provider_configuration_digest is None:
                 raise ValueError("live preflight must bind its provider configuration")
         return self
+
+
+def provider_credential_metadata_review(check: SecretVersionCheck) -> str:
+    """Return a terminal-safe provider credential-metadata summary.
+
+    The closed check supplies a public provider label and one validated materialization status. The
+    summary deliberately omits the protected Secret Manager identifier and exact numeric selector;
+    it performs no I/O, mutation, or provider access and cannot be used as deployment input.
+    """
+
+    selector_status = {
+        "enabled": "configured",
+        "not_materialized": "unavailable",
+    }[check.status]
+    return f"{check.provider} ({check.status}; selector {selector_status})"
+
+
+def deployment_profile_effects_review(provider_mode: ProviderMode) -> dict[str, str]:
+    """Return fixed terminal-safe effect labels for one validated deployment profile.
+
+    These labels describe the expected profile behavior without reflecting protected Secret
+    Manager identifiers, numeric selectors, provider payloads, or raw record fields. The function
+    performs no I/O or mutation and does not replace the immutable private effects contract.
+    """
+
+    live = provider_mode == "live"
+    return {
+        "foundation_provider_credential_metadata": "create_or_reuse_three_containers",
+        "runtime_provider_credential_bindings": (
+            "attach_three_exact_selectors" if live else "none"
+        ),
+        "backend_provider_credential_access": "grant_three_selected_containers" if live else "none",
+        "provider_runtime_configuration": "complete_live" if live else "credential_free",
+    }
 
 
 def _explicit_value(value: str | None) -> str | None:

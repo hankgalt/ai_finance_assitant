@@ -32,6 +32,8 @@ from finance_assistant_infrastructure.deployment_profile import (
     ResolvedDeploymentProfile,
     SecretVersionCheck,
     SecretVersionSelection,
+    deployment_profile_effects_review,
+    provider_credential_metadata_review,
     resolve_deployment_profile,
 )
 from finance_assistant_infrastructure.environment import (
@@ -761,21 +763,26 @@ def _approve_live_requirements(
     configuration: LiveProviderConfiguration,
     prompt: Callable[[str], str],
 ) -> None:
-    """Display derived non-secret configuration and require current-rights attestation."""
+    """Display a protected-value-free review and require current-rights attestation.
+
+    Provider selection, plan, policy, budgets, and cost limits remain visible for the operator's
+    decision. Account references are owner-private configuration and are represented only as
+    configured and redacted. The function reads no provider state and performs no mutation.
+    """
 
     print("LIVE PROVIDER CONFIGURATION REVIEW", file=sys.stderr)
     print(
         f"Model: {configuration.selection.model_provider} / {configuration.selection.model} / "
-        f"{configuration.model.account_reference} / tier {configuration.model.usage_tier}",
+        f"account [configured; redacted] / tier {configuration.model.usage_tier}",
         file=sys.stderr,
     )
     print(
-        f"Market: {configuration.market.provider} / {configuration.market.account_reference} / "
-        f"plan {configuration.market.plan}",
+        f"Market: {configuration.market.provider} / account [configured; redacted] / plan "
+        f"{configuration.market.plan}",
         file=sys.stderr,
     )
     print(
-        f"News: tavily / {configuration.news.account_reference} / plan {configuration.news.plan}",
+        f"News: tavily / account [configured; redacted] / plan {configuration.news.plan}",
         file=sys.stderr,
     )
     print(
@@ -1257,94 +1264,107 @@ def _write_result_file(
                 os.close(descriptor)
 
 
+def _operator_review_document(result: DeploymentProfilePreflightResult) -> dict[str, object]:
+    """Build a terminal-safe review projection of one complete private Stage 1 record.
+
+    The projection preserves source, project, profile, provider selection, current rights, policy,
+    budget, cost, predecessor, materialization status, and expected-effect facts needed for
+    approval. Provider account references, Secret Manager identifiers, and exact numeric selectors
+    remain only in the mode-0600 private record. This pure transformation performs no I/O,
+    mutation, provider access, or record creation and is not valid as a Stage 3.1 input.
+    """
+
+    document: dict[str, object] = {
+        "application_source_revision": result.application_source_revision,
+        "contract_version": result.contract_version,
+        "document_kind": result.document_kind,
+        "effects": deployment_profile_effects_review(result.provider_mode),
+        "live_provider_configuration_digest": result.live_provider_configuration_digest,
+        "model_mode": result.model_mode,
+        "predecessor_activation_digest": result.predecessor_activation_digest,
+        "predecessor_deployment_id": result.predecessor_deployment_id,
+        "predecessor_source_revision": result.predecessor_source_revision,
+        "project_id": result.project_id,
+        "project_number": result.project_number,
+        "provider_credential_metadata": [
+            provider_credential_metadata_review(check) for check in result.secret_version_checks
+        ],
+        "provider_mode": result.provider_mode,
+        "provider_policy_digest": result.provider_policy_digest,
+        "qualification_kind": result.qualification_kind,
+        "resolution_source": result.resolution_source,
+        "resolved_at": result.resolved_at.isoformat(),
+        "source_snapshot_digest": result.source_snapshot_digest,
+    }
+    if result.live_requirements is not None:
+        requirements = result.live_requirements
+        document["live_requirements"] = {
+            "account_references": "configured; terminal-redacted",
+            "automatic_fallback_allowed": requirements.automatic_fallback_allowed,
+            "feature_entitlement_status": requirements.feature_entitlement_status,
+            "market": {
+                "display_policy": requirements.market.display_policy,
+                "entitlement": requirements.market.entitlement,
+                "monthly_usd_hard_limit": requirements.market.monthly_usd_hard_limit,
+                "outbound_data_policy": requirements.market.outbound_data_policy,
+                "plan": requirements.market.plan,
+                "provider": requirements.market.provider,
+                "request_budget_per_operation": (requirements.market.request_budget_per_operation),
+                "requests_per_minute": requirements.market.requests_per_minute,
+                "retention_policy": requirements.market.retention_policy,
+                "terms_approved": requirements.market.terms_approved,
+            },
+            "model": {
+                "model": requirements.model.model,
+                "monthly_usd_hard_limit": requirements.model.monthly_usd_hard_limit,
+                "outbound_data_policy": requirements.model.outbound_data_policy,
+                "provider": requirements.model.provider,
+                "request_budget_per_run": requirements.model.request_budget_per_run,
+                "terms_approved": requirements.model.terms_approved,
+                "usage_tier": requirements.model.usage_tier,
+            },
+            "news": {
+                "display_policy": requirements.news.display_policy,
+                "entitlement": requirements.news.entitlement,
+                "monthly_credits": requirements.news.monthly_credits,
+                "monthly_usd_hard_limit": requirements.news.monthly_usd_hard_limit,
+                "outbound_data_policy": requirements.news.outbound_data_policy,
+                "plan": requirements.news.plan,
+                "provider": requirements.news.provider,
+                "request_budget_per_run": requirements.news.request_budget_per_run,
+                "requests_per_minute": requirements.news.requests_per_minute,
+                "retention_policy": requirements.news.retention_policy,
+                "terms_approved": requirements.news.terms_approved,
+            },
+            "provider_policy_version": requirements.provider_policy_version,
+            "rights_currently_confirmed": requirements.rights_currently_confirmed,
+            "rights_reviewed_at": requirements.rights_reviewed_at.isoformat(),
+            "run_deadline_seconds": requirements.run_deadline_seconds,
+        }
+    return document
+
+
 def _display_profile(result: DeploymentProfilePreflightResult) -> None:
-    """Display the resolved profile and exact bounded record before preservation approval."""
+    """Display a complete terminal-safe review before private-record preservation approval.
+
+    The private record remains unchanged and complete. Terminal output is limited to the redacted
+    projection returned by :func:`_operator_review_document`; no account reference, Secret Manager
+    identifier, exact numeric selector, credential, provider payload, or raw external output is
+    emitted. The function performs no mutation or external access.
+    """
 
     print("FINANCE DEPLOYMENT PROFILE PREFLIGHT", file=sys.stderr)
     print(f"Provider mode: {result.provider_mode}", file=sys.stderr)
     print(f"Model mode: {result.model_mode}", file=sys.stderr)
     print(f"Resolution source: {result.resolution_source}", file=sys.stderr)
-    if result.live_requirements is not None:
-        requirements = result.live_requirements
+    for check in result.secret_version_checks:
         print(
-            "Model provider: "
-            f"{requirements.model.provider} / {requirements.model.model} / "
-            f"{requirements.model.account_reference} / "
-            f"tier {requirements.model.usage_tier}",
+            "Provider credential metadata: " + provider_credential_metadata_review(check),
             file=sys.stderr,
         )
-        print(
-            "Market provider: "
-            f"{requirements.market.provider} / {requirements.market.account_reference} / "
-            f"plan {requirements.market.plan}",
-            file=sys.stderr,
-        )
-        print(
-            "News provider: "
-            f"tavily / {requirements.news.account_reference} / plan {requirements.news.plan}",
-            file=sys.stderr,
-        )
-        print(f"Rights reviewed at: {requirements.rights_reviewed_at.isoformat()}", file=sys.stderr)
-        print(
-            "Model policy: terms approved; owner-only; provider storage disabled; outbound="
-            f"{requirements.model.outbound_data_policy}",
-            file=sys.stderr,
-        )
-        print(
-            "Market policy: terms approved; "
-            f"display={requirements.market.display_policy}; "
-            f"retention={requirements.market.retention_policy}; "
-            f"outbound={requirements.market.outbound_data_policy}",
-            file=sys.stderr,
-        )
-        print(
-            "News policy: terms approved; "
-            f"display={requirements.news.display_policy}; "
-            f"retention={requirements.news.retention_policy}; "
-            f"outbound={requirements.news.outbound_data_policy}",
-            file=sys.stderr,
-        )
-        print(
-            "Budgets: "
-            f"model={requirements.model.request_budget_per_run}/run, "
-            f"market={requirements.market.request_budget_per_operation}/operation, "
-            f"news={requirements.news.request_budget_per_run}/run",
-            file=sys.stderr,
-        )
-        print(f"Run deadline: {requirements.run_deadline_seconds} seconds", file=sys.stderr)
-        print(
-            "Cost limits: "
-            f"model=${requirements.model.monthly_usd_hard_limit}/month, "
-            f"market=${requirements.market.monthly_usd_hard_limit}/month, "
-            f"news=${requirements.news.monthly_usd_hard_limit}/month",
-            file=sys.stderr,
-        )
-        print(
-            f"Credential-free predecessor: {result.predecessor_deployment_id} "
-            f"({result.predecessor_source_revision})",
-            file=sys.stderr,
-        )
-        for check in result.secret_version_checks:
-            version = check.version if check.version is not None else "none"
-            print(
-                f"Secret selector: {check.provider} -> {check.secret_id} version "
-                f"{version} ({check.status})",
-                file=sys.stderr,
-            )
+    print("PREFLIGHT OPERATOR REVIEW (PROTECTED VALUES REDACTED)", file=sys.stderr)
     print(
-        f"Foundation secret metadata: {result.effects.foundation_secret_metadata}",
-        file=sys.stderr,
-    )
-    print(f"Runtime secret bindings: {result.effects.runtime_secret_bindings}", file=sys.stderr)
-    print(
-        f"Backend secretAccessor IAM: {result.effects.backend_secret_accessor_iam}",
-        file=sys.stderr,
-    )
-    print("Automatic live-to-credential-free fallback: disabled", file=sys.stderr)
-    print("Feature Entitlement changes: none", file=sys.stderr)
-    print("PREFLIGHT OPERATOR RECORD", file=sys.stderr)
-    print(
-        json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True),
+        json.dumps(_operator_review_document(result), indent=2, sort_keys=True),
         file=sys.stderr,
     )
 

@@ -590,12 +590,12 @@ def test_intent_refuses_the_newest_preflight_when_current_source_changed(
         )
 
 
-def test_preflight_selection_prompt_displays_live_values_before_approval(
+def test_preflight_selection_prompt_displays_redacted_live_values_before_approval(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Let independent intent execution review the exact discovered live record."""
+    """Review the discovered live record without reflecting protected provider configuration."""
 
     store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
     preflight = _preflight_result(live=True)
@@ -619,7 +619,19 @@ def test_preflight_selection_prompt_displays_live_values_before_approval(
     assert "Provider mode: live" in output
     assert "model=openai/gpt-6.1-sol; market=massive; news=tavily" in output
     assert f"Credential-free predecessor: {PREDECESSOR_ID}" in output
-    assert "Provider secret: openai -> openai-key (enabled, version=1)" in output
+    assert "Provider credential metadata: openai (enabled; selector configured)" in output
+    for protected_value in (
+        "owner-openai-project",
+        "owner-massive-account",
+        "owner-tavily-account",
+        "openai-key",
+        "massive-key",
+        "tavily-key",
+        "version=1",
+        "version=2",
+        "version=3",
+    ):
+        assert protected_value not in output
     assert prompts == ["Use this exact preflight result for deployment intent? [y/N] "]
 
 
