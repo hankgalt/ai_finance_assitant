@@ -565,7 +565,6 @@ def _resolve_secret_version(
             "secrets",
             "versions",
             "list",
-            "--secret",
             secret_id,
             "--project",
             project_id,

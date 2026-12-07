@@ -256,7 +256,6 @@ def enabled_secret_versions(
             "secrets",
             "versions",
             "list",
-            "--secret",
             secret_id,
             "--project",
             project_id,

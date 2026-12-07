@@ -89,10 +89,10 @@ class MetadataRunner:
 
         command = tuple(arguments)
         self.calls.append(command)
-        secret_id = command[command.index("--secret") + 1]
         project_id = command[command.index("--project") + 1]
-        resource_project = self.resource_project or project_id
         if command[:3] == ("secrets", "versions", "list"):
+            secret_id = command[3]
+            resource_project = self.resource_project or project_id
             document = [
                 {
                     "name": f"projects/{resource_project}/secrets/{secret_id}/versions/{version}",
@@ -104,6 +104,8 @@ class MetadataRunner:
             return CommandResult(0, json.dumps(document), "")
         if command[:3] == ("secrets", "versions", "describe"):
             version = command[3]
+            secret_id = command[command.index("--secret") + 1]
+            resource_project = self.resource_project or project_id
             state = "ENABLED" if version in self.versions[secret_id] else "DISABLED"
             return CommandResult(
                 0,
@@ -331,6 +333,10 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
     assert "do not paste it into this process" in captured.err
     assert secret_id not in captured.err
     assert all("access" not in call and "add" not in call for call in runner.calls)
+    assert runner.calls[0][:4] == ("secrets", "versions", "list", secret_id)
+    assert "--secret" not in runner.calls[0]
+    assert runner.calls[-1][:4] == ("secrets", "versions", "describe", "7")
+    assert runner.calls[-1][4:6] == ("--secret", secret_id)
 
 
 def test_version_selection_requires_an_enabled_exact_choice() -> None:

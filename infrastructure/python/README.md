@@ -81,6 +81,8 @@ when necessary, verifies exact positive enabled versions without reading payload
 reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe projection of its
 complete private record, and writes it after approval before attachment resolution. Account
 references, Secret Manager IDs, and exact numeric selectors remain redacted in terminal output.
+Metadata discovery uses only `gcloud secrets versions list SECRET` and
+`gcloud secrets versions describe VERSION --secret=SECRET`; it never invokes version access.
 Exact replay redescribes the three
 versions and returns unchanged; credential-free intent skips without provider access. Attachments
 own only the selected release's runtime settings, exact secret-version references, and runtime

@@ -297,7 +297,7 @@ class FakeLiveGcloudRunner(FakeGcloudRunner):
             return CommandResult(0, name, "")
         if command[:3] == ("secrets", "versions", "list"):
             self.calls.append(command)
-            secret_id = command[command.index("--secret") + 1]
+            secret_id = command[3]
             versions = self.secret_states[secret_id]
             if versions is None:
                 raise AssertionError("an absent secret must not receive version-list readback")
@@ -631,6 +631,14 @@ def test_live_preflight_validates_lineage_and_only_secret_metadata(
     ]
     assert source.calls == [(REVISION, tmp_path)]
     assert all("access" not in command[:3] for command in gcloud.calls)
+    version_lists = [
+        command for command in gcloud.calls if command[:3] == ("secrets", "versions", "list")
+    ]
+    assert all(command[3] in states and "--secret" not in command for command in version_lists)
+    version_descriptions = [
+        command for command in gcloud.calls if command[:3] == ("secrets", "versions", "describe")
+    ]
+    assert all(command[4] == "--secret" for command in version_descriptions)
     rendered = json.dumps(result.profile.model_dump(mode="json"), sort_keys=True)
     assert "api_key" not in rendered
     assert "credential_value" not in rendered
