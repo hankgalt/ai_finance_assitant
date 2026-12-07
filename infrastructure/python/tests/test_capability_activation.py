@@ -67,8 +67,21 @@ def _write_private(path: Path, document: object) -> None:
 class MetadataRunner:
     """Return metadata-only version list/description results for three synthetic secrets."""
 
-    def __init__(self, versions: dict[str, list[str]]) -> None:
+    def __init__(
+        self,
+        versions: dict[str, list[str]],
+        *,
+        resource_project: str | None = None,
+    ) -> None:
+        """Configure enabled versions and the provider-returned project selector.
+
+        ``resource_project`` models GCP's accepted project-ID and canonical project-number resource
+        names. The runner retains only synthetic metadata and performs no provider access or
+        mutation.
+        """
+
         self.versions = versions
+        self.resource_project = resource_project
         self.calls: list[tuple[str, ...]] = []
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
@@ -78,10 +91,11 @@ class MetadataRunner:
         self.calls.append(command)
         secret_id = command[command.index("--secret") + 1]
         project_id = command[command.index("--project") + 1]
+        resource_project = self.resource_project or project_id
         if command[:3] == ("secrets", "versions", "list"):
             document = [
                 {
-                    "name": f"projects/{project_id}/secrets/{secret_id}/versions/{version}",
+                    "name": f"projects/{resource_project}/secrets/{secret_id}/versions/{version}",
                     "state": "ENABLED",
                     "provider_private_payload": "must-never-be-reflected",
                 }
@@ -95,7 +109,9 @@ class MetadataRunner:
                 0,
                 json.dumps(
                     {
-                        "name": f"projects/{project_id}/secrets/{secret_id}/versions/{version}",
+                        "name": (
+                            f"projects/{resource_project}/secrets/{secret_id}/versions/{version}"
+                        ),
                         "state": state,
                         "provider_private_payload": "must-never-be-reflected",
                     }
@@ -213,21 +229,21 @@ def _live_transaction(
     live_provider_secrets = {
         "model": {
             "resource_name": (
-                f"projects/{PROJECT_ID}/secrets/{requirements.model.secret.secret_id}"
+                f"projects/{PROJECT_NUMBER}/secrets/{requirements.model.secret.secret_id}"
             ),
             "secret_id": requirements.model.secret.secret_id,
             "replication_region": "us-west1",
         },
         "market": {
             "resource_name": (
-                f"projects/{PROJECT_ID}/secrets/{requirements.market.secret.secret_id}"
+                f"projects/{PROJECT_NUMBER}/secrets/{requirements.market.secret.secret_id}"
             ),
             "secret_id": requirements.market.secret.secret_id,
             "replication_region": "us-west1",
         },
         "news": {
             "resource_name": (
-                f"projects/{PROJECT_ID}/secrets/{requirements.news.secret.secret_id}"
+                f"projects/{PROJECT_NUMBER}/secrets/{requirements.news.secret.secret_id}"
             ),
             "secret_id": requirements.news.secret.secret_id,
             "replication_region": "us-west1",
@@ -302,6 +318,7 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
         secret_id=secret_id,
         preselected_version=None,
         project_id=PROJECT_ID,
+        project_number=PROJECT_NUMBER,
         runner=runner,
         prompt=_yes_prompts(prompts),
         diagnostics=OperatorDiagnostics("capability-activation"),
@@ -332,6 +349,7 @@ def test_version_selection_requires_an_enabled_exact_choice() -> None:
         secret_id=secret_id,
         preselected_version=None,
         project_id=PROJECT_ID,
+        project_number=PROJECT_NUMBER,
         runner=runner,
         prompt=select_latest,
         diagnostics=OperatorDiagnostics("capability-activation"),
@@ -345,6 +363,7 @@ def test_version_selection_requires_an_enabled_exact_choice() -> None:
             secret_id=secret_id,
             preselected_version="2",
             project_id=PROJECT_ID,
+            project_number=PROJECT_NUMBER,
             runner=runner,
             prompt=lambda _: pytest.fail("preselected version must not prompt"),
             diagnostics=OperatorDiagnostics("capability-activation"),
@@ -363,7 +382,7 @@ def test_activation_writes_one_private_payload_free_record_and_reuses_it(
         configuration.secrets.market_secret_id: ["2"],
         configuration.secrets.news_secret_id: ["3"],
     }
-    runner = MetadataRunner(versions)
+    runner = MetadataRunner(versions, resource_project=PROJECT_NUMBER)
     prompts: list[str] = []
 
     created = activate_live_provider_capability(

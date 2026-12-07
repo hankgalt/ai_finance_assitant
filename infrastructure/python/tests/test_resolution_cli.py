@@ -41,6 +41,7 @@ from finance_assistant_infrastructure.operator_records import (
 from finance_assistant_infrastructure.resolution_cli import (
     ResolutionError,
     _live_runtime_projection,
+    _provider_secret_metadata,
     _success_document,
     build_resolution,
 )
@@ -155,6 +156,56 @@ def test_live_runtime_projection_binds_complete_exact_activation() -> None:
     ] == ["11", "12", "13"]
 
 
+@pytest.mark.parametrize("project_selector", ["finance-app-staging", "123456789012"])
+def test_provider_secret_metadata_accepts_intent_project_aliases(
+    project_selector: str,
+) -> None:
+    """Accept only the intent-bound project ID or canonical project number from Terraform."""
+
+    foundation = {
+        "live_provider_secrets": {
+            role: {
+                "replication_region": "us-west1",
+                "resource_name": f"projects/{project_selector}/secrets/finance-{role}",
+                "secret_id": f"finance-{role}",
+            }
+            for role in ("model", "market", "news")
+        }
+    }
+
+    metadata = _provider_secret_metadata(
+        foundation,
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        region="us-west1",
+    )
+
+    assert metadata.model == "finance-model"
+
+
+def test_provider_secret_metadata_rejects_a_foreign_project() -> None:
+    """Reject a well-formed provider container name outside the intent-bound project."""
+
+    foundation = {
+        "live_provider_secrets": {
+            role: {
+                "replication_region": "us-west1",
+                "resource_name": f"projects/999999999999/secrets/finance-{role}",
+                "secret_id": f"finance-{role}",
+            }
+            for role in ("model", "market", "news")
+        }
+    }
+
+    with pytest.raises(ResolutionError, match="metadata disagrees"):
+        _provider_secret_metadata(
+            foundation,
+            project_id="finance-app-staging",
+            project_number="123456789012",
+            region="us-west1",
+        )
+
+
 def test_resolution_is_derived_only_from_qualified_transaction_records(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -260,9 +311,7 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
                     "live_provider_secrets": {
                         role: {
                             "replication_region": "us-west1",
-                            "resource_name": (
-                                f"projects/finance-app-staging/secrets/finance-{role}"
-                            ),
+                            "resource_name": (f"projects/123456789012/secrets/finance-{role}"),
                             "secret_id": f"finance-{role}",
                         }
                         for role in ("model", "market", "news")

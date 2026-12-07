@@ -49,6 +49,7 @@ from finance_assistant_infrastructure.gcp_project import (
     ProjectConfigurationError,
     ProjectOperationError,
     load_project_environment,
+    secret_manager_resource_names,
 )
 from finance_assistant_infrastructure.gcp_project import (
     CommandRunner as GcpCommandRunner,
@@ -503,6 +504,7 @@ def _resolve_secret_version(
     environment_key: str,
     environment: Mapping[str, str],
     project_id: str,
+    project_number: str,
     runner: GcpCommandRunner,
     prompt: Callable[[str], str],
 ) -> tuple[SecretVersionSelection, SecretVersionCheck]:
@@ -510,9 +512,10 @@ def _resolve_secret_version(
 
     A `.finance.env` selector wins when present. Otherwise one unambiguous enabled version is
     derived from existing metadata and multiple enabled versions require an explicit operator
-    choice. An absent container or a container without an enabled version is recorded as
-    ``not_materialized``; Stage 1 never invents a planned version. No payload-access command is
-    issued and no provider output is reflected.
+    choice. GCP may use the already validated project ID or project number in a resource name; no
+    other project selector is accepted. An absent container or a container without an enabled
+    version is recorded as ``not_materialized``; Stage 1 never invents a planned version. No
+    payload-access command is issued and no provider output is reflected.
     """
 
     list_result = runner.run(
@@ -529,7 +532,14 @@ def _resolve_secret_version(
     if list_result.returncode != 0:
         raise CandidatePreflightError("Secret Manager metadata readback failed")
     names = [line.strip() for line in list_result.stdout.splitlines() if line.strip()]
-    accepted_names = {secret_id, f"projects/{project_id}/secrets/{secret_id}"}
+    accepted_names = {
+        secret_id,
+        *secret_manager_resource_names(
+            project_id=project_id,
+            project_number=project_number,
+            secret_id=secret_id,
+        ),
+    }
     configured_version = environment.get(environment_key)
     if configured_version is not None:
         configured_version = _positive_secret_version(
@@ -563,13 +573,28 @@ def _resolve_secret_version(
             "--format=json",
         ]
     )
-    prefix = f"projects/{project_id}/secrets/{secret_id}/versions/"
+    prefixes = tuple(
+        f"{name}/versions/"
+        for name in secret_manager_resource_names(
+            project_id=project_id,
+            project_number=project_number,
+            secret_id=secret_id,
+        )
+    )
     enabled_versions: list[str] = []
     for item in _json_array(versions_result, "Secret Manager versions"):
         if not isinstance(item, dict) or item.get("state") != "ENABLED":
             continue
         name = item.get("name")
-        if not isinstance(name, str) or not name.startswith(prefix):
+        prefix = next(
+            (
+                candidate
+                for candidate in prefixes
+                if isinstance(name, str) and name.startswith(candidate)
+            ),
+            None,
+        )
+        if prefix is None or not isinstance(name, str):
             raise CandidatePreflightError("Secret Manager version readback is invalid")
         enabled_versions.append(
             _positive_secret_version(secret_id, name.removeprefix(prefix), provider)
@@ -610,8 +635,16 @@ def _resolve_secret_version(
         ]
     )
     version_document = _parse_json_object(version_result, "Secret Manager version")
-    expected_name = f"projects/{project_id}/secrets/{secret_id}/versions/{version}"
-    if version_document.get("name") != expected_name or version_document.get("state") != "ENABLED":
+    expected_names = secret_manager_resource_names(
+        project_id=project_id,
+        project_number=project_number,
+        secret_id=secret_id,
+        version=version,
+    )
+    if (
+        version_document.get("name") not in expected_names
+        or version_document.get("state") != "ENABLED"
+    ):
         raise CandidatePreflightError("selected Secret Manager version is not enabled")
     selection = SecretVersionSelection(secret_id=secret_id, version=version)
     return selection, SecretVersionCheck(
@@ -869,6 +902,7 @@ def _verify_live_profile(
         environment_key=LIVE_SECRET_VERSION_ENVIRONMENT_KEYS["openai"],
         environment=environment,
         project_id=project_id,
+        project_number=project_number,
         runner=gcloud_runner,
         prompt=prompt,
     )
@@ -878,6 +912,7 @@ def _verify_live_profile(
         environment_key=LIVE_SECRET_VERSION_ENVIRONMENT_KEYS["market"],
         environment=environment,
         project_id=project_id,
+        project_number=project_number,
         runner=gcloud_runner,
         prompt=prompt,
     )
@@ -887,6 +922,7 @@ def _verify_live_profile(
         environment_key=LIVE_SECRET_VERSION_ENVIRONMENT_KEYS["news"],
         environment=environment,
         project_id=project_id,
+        project_number=project_number,
         runner=gcloud_runner,
         prompt=prompt,
     )

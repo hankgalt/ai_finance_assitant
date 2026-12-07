@@ -18,6 +18,7 @@ from finance_assistant_infrastructure.errors import UnexpectedInfrastructureErro
 from finance_assistant_infrastructure.gcp_project import (
     GcloudCommandRunner,
     ProjectOperationError,
+    secret_manager_resource_names,
 )
 from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
@@ -79,15 +80,17 @@ def _provider_secret_metadata(
     foundation: Mapping[str, Any],
     *,
     project_id: str,
+    project_number: str,
     region: str,
 ) -> ProviderSecretMetadata:
     """Validate and return the three foundation-owned provider secret container IDs.
 
-    The non-sensitive foundation output, selected Finance project, and deployment region are the
-    only inputs. The function accepts exactly the model/market/news metadata set, requires canonical
-    resource names and the selected replication region, and returns IDs only. It performs no file,
-    provider, payload, Terraform, or mutation operation and raises ``ResolutionError`` before any
-    attachment record can be built when output is partial, extra, version-bearing, or inconsistent.
+    The non-sensitive foundation output, selected Finance project ID/number, and deployment region
+    are the only inputs. The function accepts exactly the model/market/news metadata set, allows
+    either intent-bound GCP project selector in otherwise exact resource names, requires the
+    selected replication region, and returns IDs only. It performs no file, provider, payload,
+    Terraform, or mutation operation and raises ``ResolutionError`` before any attachment record
+    can be built when output is partial, extra, version-bearing, foreign-project, or inconsistent.
     """
 
     raw = foundation.get("live_provider_secrets")
@@ -103,9 +106,18 @@ def _provider_secret_metadata(
         }:
             raise ResolutionError("foundation provider secret metadata is invalid")
         secret_id = metadata.get("secret_id")
+        expected_names = (
+            secret_manager_resource_names(
+                project_id=project_id,
+                project_number=project_number,
+                secret_id=secret_id,
+            )
+            if isinstance(secret_id, str)
+            else frozenset()
+        )
         if (
             not isinstance(secret_id, str)
-            or metadata.get("resource_name") != f"projects/{project_id}/secrets/{secret_id}"
+            or metadata.get("resource_name") not in expected_names
             or metadata.get("replication_region") != region
         ):
             raise ResolutionError("foundation provider secret metadata disagrees")
@@ -372,6 +384,7 @@ def build_resolution(
     provider_secret_metadata = _provider_secret_metadata(
         foundation,
         project_id=intent.project_id,
+        project_number=intent.project_number,
         region=migration.region,
     )
     live_runtime = None

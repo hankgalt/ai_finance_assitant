@@ -73,7 +73,9 @@ non-secret metadata. Layer input derives the three IDs from the version-controll
 configuration for every new profile, and a live transaction additionally must match its immutable
 preflight contract digest and IDs. The resources use the selected foundation region, durable
 labels, deletion protection, and `prevent_destroy`; exact-plan and output policy reject incomplete
-or payload/version-bearing metadata. This adds no provider-specific foundation prompt. The
+or payload/version-bearing metadata. Metadata validation treats GCP resource names containing the
+intent-bound textual project ID or canonical numeric project number as the same exact project and
+rejects every other project selector. This adds no provider-specific foundation prompt. The
 implemented capability-activation operation pauses for direct Secret Manager payload entry only
 when necessary, verifies exact positive enabled versions without reading payloads, separately
 reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe projection of its

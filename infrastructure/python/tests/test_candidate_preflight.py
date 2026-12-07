@@ -268,9 +268,17 @@ class FakeGcloudRunner:
 class FakeLiveGcloudRunner(FakeGcloudRunner):
     """Extend exact-project readback with metadata-only Secret Manager responses."""
 
-    def __init__(self, secret_states: dict[str, dict[str, str] | None]) -> None:
+    def __init__(
+        self,
+        secret_states: dict[str, dict[str, str] | None],
+        *,
+        resource_project: str = PROJECT_ID,
+    ) -> None:
+        """Configure synthetic secret states and the provider resource-name project selector."""
+
         super().__init__()
         self.secret_states = secret_states
+        self.resource_project = resource_project
 
     def run(self, arguments: Sequence[str]) -> CommandResult:
         """Return selected secret metadata without exposing or accepting any payload access."""
@@ -281,7 +289,11 @@ class FakeLiveGcloudRunner(FakeGcloudRunner):
             filter_value = command[command.index("--filter") + 1]
             secret_id = filter_value.removeprefix("name=")
             versions = self.secret_states[secret_id]
-            name = f"projects/{PROJECT_ID}/secrets/{secret_id}\n" if versions is not None else ""
+            name = (
+                f"projects/{self.resource_project}/secrets/{secret_id}\n"
+                if versions is not None
+                else ""
+            )
             return CommandResult(0, name, "")
         if command[:3] == ("secrets", "versions", "list"):
             self.calls.append(command)
@@ -295,7 +307,8 @@ class FakeLiveGcloudRunner(FakeGcloudRunner):
                     [
                         {
                             "name": (
-                                f"projects/{PROJECT_ID}/secrets/{secret_id}/versions/{version}"
+                                f"projects/{self.resource_project}/secrets/{secret_id}/versions/"
+                                f"{version}"
                             ),
                             "state": state,
                         }
@@ -317,7 +330,10 @@ class FakeLiveGcloudRunner(FakeGcloudRunner):
                 0,
                 json.dumps(
                     {
-                        "name": (f"projects/{PROJECT_ID}/secrets/{secret_id}/versions/{version}"),
+                        "name": (
+                            f"projects/{self.resource_project}/secrets/{secret_id}/versions/"
+                            f"{version}"
+                        ),
                         "state": state,
                     }
                 ),
@@ -572,7 +588,7 @@ def test_live_preflight_validates_lineage_and_only_secret_metadata(
         configuration.secrets.market_secret_id: None,
         configuration.secrets.news_secret_id: {"3": "ENABLED"},
     }
-    gcloud = FakeLiveGcloudRunner(states)
+    gcloud = FakeLiveGcloudRunner(states, resource_project=PROJECT_NUMBER)
     source = FakeSourceRevisionVerifier()
     prompts: list[str] = []
 

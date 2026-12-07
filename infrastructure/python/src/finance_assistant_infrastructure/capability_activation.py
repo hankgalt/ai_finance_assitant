@@ -34,6 +34,7 @@ from finance_assistant_infrastructure.gcp_project import (
     CommandResult,
     GcloudCommandRunner,
     ProjectOperationError,
+    secret_manager_resource_names,
 )
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import (
@@ -236,16 +237,18 @@ def enabled_secret_versions(
     provider: ProviderName,
     secret_id: str,
     project_id: str,
+    project_number: str,
     runner: MetadataRunner,
     diagnostics: OperatorDiagnostics,
 ) -> tuple[str, ...]:
     """Return exact positive enabled versions for one secret without reading any payload.
 
-    Provider, stable secret ID, project, metadata runner, and bounded diagnostics are inputs. The
-    function issues only ``gcloud secrets versions list`` with an enabled-state filter and returns
-    a numerically ordered tuple. It performs no mutation and never invokes version access. A
-    failed, malformed, duplicated, incorrectly named, non-enabled, or non-numeric provider result
-    raises ``CapabilityActivationError`` without reflecting provider output.
+    Provider, stable secret ID, intent-bound project ID/number, metadata runner, and bounded
+    diagnostics are inputs. The function issues only ``gcloud secrets versions list`` with an
+    enabled-state filter and returns a numerically ordered tuple. GCP may identify the project by
+    either bound selector. It performs no mutation and never invokes version access. A failed,
+    malformed, duplicated, foreign-project, non-enabled, or non-numeric provider result raises
+    ``CapabilityActivationError`` without reflecting provider output.
     """
 
     result = runner.run(
@@ -261,7 +264,14 @@ def enabled_secret_versions(
             "--format=json",
         ]
     )
-    prefix = f"projects/{project_id}/secrets/{secret_id}/versions/"
+    prefixes = tuple(
+        f"{name}/versions/"
+        for name in secret_manager_resource_names(
+            project_id=project_id,
+            project_number=project_number,
+            secret_id=secret_id,
+        )
+    )
     versions: list[str] = []
     for item in _provider_json_array(
         result,
@@ -272,7 +282,15 @@ def enabled_secret_versions(
         if not isinstance(item, Mapping) or item.get("state") != "ENABLED":
             raise CapabilityActivationError("Secret Manager version readback is invalid")
         name = item.get("name")
-        if not isinstance(name, str) or not name.startswith(prefix):
+        prefix = next(
+            (
+                candidate
+                for candidate in prefixes
+                if isinstance(name, str) and name.startswith(candidate)
+            ),
+            None,
+        )
+        if prefix is None or not isinstance(name, str):
             raise CapabilityActivationError("Secret Manager version readback is invalid")
         versions.append(_positive_version(secret_id, name.removeprefix(prefix), f"{provider}"))
     if len(versions) != len(set(versions)):
@@ -286,6 +304,7 @@ def verify_enabled_secret_version(
     secret_id: str,
     version: str,
     project_id: str,
+    project_number: str,
     runner: MetadataRunner,
     diagnostics: OperatorDiagnostics,
 ) -> None:
@@ -311,8 +330,13 @@ def verify_enabled_secret_version(
         operation=f"describe-{provider}-version",
         diagnostics=diagnostics,
     )
-    expected_name = f"projects/{project_id}/secrets/{secret_id}/versions/{selected}"
-    if document.get("name") != expected_name or document.get("state") != "ENABLED":
+    expected_names = secret_manager_resource_names(
+        project_id=project_id,
+        project_number=project_number,
+        secret_id=secret_id,
+        version=selected,
+    )
+    if document.get("name") not in expected_names or document.get("state") != "ENABLED":
         raise CapabilityActivationError("selected Secret Manager version is not enabled")
 
 
@@ -322,25 +346,27 @@ def resolve_enabled_secret_version(
     secret_id: str,
     preselected_version: str | None,
     project_id: str,
+    project_number: str,
     runner: MetadataRunner,
     prompt: Callable[[str], str],
     diagnostics: OperatorDiagnostics,
 ) -> str:
     """Select and verify one enabled version, pausing once for direct payload entry if absent.
 
-    The immutable provider/secret selection, optional Stage 1 version, project, metadata runner,
-    prompt adapter, and diagnostics are inputs. A Stage 1 version must remain enabled; one newly
-    materialized version is derived; multiple versions require an exact positive operator choice.
-    When none exist, the operator is instructed to enter the payload directly through Secret
-    Manager and may approve one metadata recheck. The prompt never accepts a payload. The function
-    returns the exact verified numeric selector, performs no mutation, and raises on refusal,
-    ambiguity, absence, drift, or malformed provider metadata.
+    The immutable provider/secret selection, optional Stage 1 version, intent-bound project pair,
+    metadata runner, prompt adapter, and diagnostics are inputs. A Stage 1 version must remain
+    enabled; one newly materialized version is derived; multiple versions require an exact positive
+    operator choice. When none exist, the operator is instructed to enter the payload directly
+    through Secret Manager and may approve one metadata recheck. The prompt never accepts a
+    payload. The function returns the exact verified numeric selector, performs no mutation, and
+    raises on refusal, ambiguity, absence, drift, foreign-project, or malformed provider metadata.
     """
 
     versions = enabled_secret_versions(
         provider=provider,
         secret_id=secret_id,
         project_id=project_id,
+        project_number=project_number,
         runner=runner,
         diagnostics=diagnostics,
     )
@@ -363,6 +389,7 @@ def resolve_enabled_secret_version(
             provider=provider,
             secret_id=secret_id,
             project_id=project_id,
+            project_number=project_number,
             runner=runner,
             diagnostics=diagnostics,
         )
@@ -387,6 +414,7 @@ def resolve_enabled_secret_version(
         secret_id=secret_id,
         version=selected,
         project_id=project_id,
+        project_number=project_number,
         runner=runner,
         diagnostics=diagnostics,
     )
@@ -420,11 +448,15 @@ def _foundation_metadata(
     }
     for role, secret_id in expected_ids.items():
         metadata = secrets.get(role)
-        expected_name = f"projects/{intent.project_id}/secrets/{secret_id}"
+        expected_names = secret_manager_resource_names(
+            project_id=intent.project_id,
+            project_number=intent.project_number,
+            secret_id=secret_id,
+        )
         if (
             not isinstance(metadata, Mapping)
             or metadata.get("secret_id") != secret_id
-            or metadata.get("resource_name") != expected_name
+            or metadata.get("resource_name") not in expected_names
             or metadata.get("replication_region") != migration.region
         ):
             raise CapabilityActivationError(
@@ -769,6 +801,7 @@ def activate_live_provider_capability(
                 secret_id=binding.id,
                 version=binding.version,
                 project_id=intent.project_id,
+                project_number=intent.project_number,
                 runner=runner,
                 diagnostics=diagnostics,
             )
@@ -784,6 +817,7 @@ def activate_live_provider_capability(
         secret_id=requirements.model.secret.secret_id,
         preselected_version=requirements.model.secret.version,
         project_id=intent.project_id,
+        project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
         diagnostics=diagnostics,
@@ -793,6 +827,7 @@ def activate_live_provider_capability(
         secret_id=requirements.market.secret.secret_id,
         preselected_version=requirements.market.secret.version,
         project_id=intent.project_id,
+        project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
         diagnostics=diagnostics,
@@ -802,6 +837,7 @@ def activate_live_provider_capability(
         secret_id=requirements.news.secret.secret_id,
         preselected_version=requirements.news.secret.version,
         project_id=intent.project_id,
+        project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
         diagnostics=diagnostics,

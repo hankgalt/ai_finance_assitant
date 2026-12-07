@@ -74,6 +74,31 @@ class ProjectExistenceUnconfirmedError(ProjectOperationError):
     """Raised when Google intentionally conflates inaccessible and absent projects."""
 
 
+def secret_manager_resource_names(
+    *,
+    project_id: str,
+    project_number: str,
+    secret_id: str,
+    version: str | None = None,
+) -> frozenset[str]:
+    """Return the two exact GCP names for one intent-bound Secret Manager resource.
+
+    Google provider surfaces may identify the same project by its stable textual ID or canonical
+    numeric project number. The already validated project pair, secret ID, and optional positive
+    version selector are the complete inputs. The function returns only those two equivalent full
+    names, performs no environment, filesystem, provider, payload, logging, or mutation operation,
+    and grants no authority to any other project selector. Callers retain their existing field-shape
+    validation and bounded domain error for an observed name outside the returned set.
+    """
+
+    suffix = f"secrets/{secret_id}"
+    if version is not None:
+        suffix = f"{suffix}/versions/{version}"
+    return frozenset(
+        f"projects/{project_selector}/{suffix}" for project_selector in (project_id, project_number)
+    )
+
+
 def load_project_environment(
     environment: Mapping[str, str],
     environment_file: Path,
