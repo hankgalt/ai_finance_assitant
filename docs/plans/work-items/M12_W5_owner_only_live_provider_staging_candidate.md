@@ -77,12 +77,12 @@ through qualification.
 - The layer adds no provider-specific prompt.
 
 ### 4. **Phase 4 — One capability-activation step before attachment resolution.**
-- After schema migration and before resolution, allow a first install to pause for owner entry of provider payloads through the approved Secret Manager path.
+- After schema migration and before resolution, allow a first install to pause for owner entry of provider payloads through the approved Secret Manager path. For each absent version, name the provider and require approval before opening its exact GCP Secret Manager versions page; after the owner creates an enabled version, require separate approval before metadata recheck.
 - Then verify each selected positive numeric version is enabled without reading its payload, revalidate current rights/budgets/policy, bind the exact intent and foundation readback, and write one immutable `records/live-provider-capability-activation.v1.json` record.
 - This record is distinct from the attachment resolution because it proves durable environment capability rather than one Application Release's runtime projection.
 - `app-platform-live-provider-capability-activate` is a resumable shared-sequence and standalone operator entry point. Credential-free intent skips without provider access.
 - Live intent requires exact current policy/configuration digests, complete foundation metadata/output evidence, and a successful schema-v6 migration.
-- For a first install it pauses once per missing provider and instructs the owner to enter the payload directly in Google Secret Manager, then rechecks only metadata.
+- For a first install it opens only the separately approved provider-specific console page and never prints its protected URL or accepts the payload. A declined or failed browser opening stops before metadata recheck.
 - A preselected version must remain enabled; one enabled version is derived; multiple enabled versions require an exact operator selection.
 - OpenAI, selected-market, and Tavily rights and limits receive separate confirmations. A terminal-safe projection is shown before approval; provider account references, Secret Manager IDs, and exact numeric selectors remain redacted. The complete private activation record is created mode `0600` without overwrite.
 - Exact replay redescribes all three versions and returns unchanged.

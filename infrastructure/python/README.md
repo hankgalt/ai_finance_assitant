@@ -77,10 +77,13 @@ or payload/version-bearing metadata. Metadata validation treats GCP resource nam
 intent-bound textual project ID or canonical numeric project number as the same exact project and
 rejects every other project selector. This adds no provider-specific foundation prompt. The
 implemented capability-activation operation pauses for direct Secret Manager payload entry only
-when necessary, verifies exact positive enabled versions without reading payloads, separately
-reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe projection of its
-complete private record, and writes it after approval before attachment resolution. Account
-references, Secret Manager IDs, and exact numeric selectors remain redacted in terminal output.
+when necessary. It first names the provider and requires approval to open that provider's exact GCP
+Secret Manager versions page, then separately asks the operator to continue after creating an
+enabled version. It verifies the resulting exact positive version without reading its payload,
+separately reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe
+projection of its complete private record, and writes it after approval before attachment
+resolution. Account references, Secret Manager IDs, exact console URLs, and exact numeric selectors
+remain redacted in terminal output.
 Metadata discovery uses only `gcloud secrets versions list SECRET` and
 `gcloud secrets versions describe VERSION --secret=SECRET`; it never invokes version access.
 Exact replay redescribes the three

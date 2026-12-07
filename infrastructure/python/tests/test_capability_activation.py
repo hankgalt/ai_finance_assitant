@@ -25,6 +25,7 @@ from finance_assistant_infrastructure.deployment_profile import (
     SecretVersionCheck,
     SecretVersionSelection,
 )
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.gcp_project import CommandResult
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
@@ -314,6 +315,11 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
     secret_id = "aifa-staging-openai-api-key"
     runner = MaterializingRunner(secret_id)
     prompts: list[str] = []
+    opened_urls: list[str] = []
+
+    def open_browser(url: str) -> bool:
+        opened_urls.append(url)
+        return True
 
     version = resolve_enabled_secret_version(
         provider="openai",
@@ -323,13 +329,21 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
         project_number=PROJECT_NUMBER,
         runner=runner,
         prompt=_yes_prompts(prompts),
+        open_browser=open_browser,
         diagnostics=OperatorDiagnostics("capability-activation"),
     )
 
     captured = capsys.readouterr()
     assert version == "7"
     assert runner.list_count == 2
-    assert len(prompts) == 1
+    assert prompts == [
+        "Open the exact openai GCP Secret Manager versions page in your browser? [y/N] ",
+        "Continue after creating an enabled openai Secret Manager version? [y/N] ",
+    ]
+    assert opened_urls == [
+        "https://console.cloud.google.com/security/secret-manager/secret/"
+        f"{secret_id}/versions?project={PROJECT_ID}"
+    ]
     assert "do not paste it into this process" in captured.err
     assert secret_id not in captured.err
     assert all("access" not in call and "add" not in call for call in runner.calls)
@@ -337,6 +351,125 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
     assert "--secret" not in runner.calls[0]
     assert runner.calls[-1][:4] == ("secrets", "versions", "describe", "7")
     assert runner.calls[-1][4:6] == ("--secret", secret_id)
+
+
+def test_first_install_requires_console_approval_and_a_successful_browser_open() -> None:
+    """Refuse before metadata recheck when the exact console handoff is not completed."""
+
+    secret_id = "aifa-staging-openai-api-key"
+    declined_runner = MaterializingRunner(secret_id)
+    with pytest.raises(CapabilityActivationError, match="opening was not approved"):
+        resolve_enabled_secret_version(
+            provider="openai",
+            secret_id=secret_id,
+            preselected_version=None,
+            project_id=PROJECT_ID,
+            project_number=PROJECT_NUMBER,
+            runner=declined_runner,
+            prompt=lambda _: "no",
+            open_browser=lambda _: pytest.fail("declined approval must not open a browser"),
+            diagnostics=OperatorDiagnostics("capability-activation"),
+        )
+    assert declined_runner.list_count == 1
+
+    failed_runner = MaterializingRunner(secret_id)
+    prompts: list[str] = []
+    with pytest.raises(CapabilityActivationError, match="could not be opened"):
+        resolve_enabled_secret_version(
+            provider="openai",
+            secret_id=secret_id,
+            preselected_version=None,
+            project_id=PROJECT_ID,
+            project_number=PROJECT_NUMBER,
+            runner=failed_runner,
+            prompt=_yes_prompts(prompts),
+            open_browser=lambda _: False,
+            diagnostics=OperatorDiagnostics("capability-activation"),
+        )
+    assert len(prompts) == 1
+    assert failed_runner.list_count == 1
+
+
+def test_browser_adapter_records_an_unexpected_error_at_its_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Record a browser dependency exception once without reflecting its private detail."""
+
+    def fail(_url: str) -> bool:
+        raise RuntimeError("private browser failure")
+
+    monkeypatch.setattr("webbrowser.open", fail)
+    diagnostics = OperatorDiagnostics(
+        "capability-activation",
+        diagnostic_id_factory=lambda: "7" * 32,
+    )
+
+    with pytest.raises(UnexpectedInfrastructureError) as raised:
+        capability_activation._open_browser("https://console.cloud.google.com", diagnostics)
+
+    assert isinstance(raised.value.__cause__, RuntimeError)
+    output = capsys.readouterr().err
+    assert output.count("event=unexpected-error") == 1
+    assert "private browser failure" not in output
+
+
+def test_activation_records_a_newly_materialized_exact_version(
+    tmp_path: Path,
+) -> None:
+    """Bind the post-console numeric version only in the final immutable activation record."""
+
+    store, deployment_id, directory, configuration = _live_transaction(tmp_path)
+    model_secret_id = configuration.secrets.model_secret_id
+
+    class FirstInstallRunner(MetadataRunner):
+        """Materialize the model version only after the approved console pause."""
+
+        def __init__(self) -> None:
+            super().__init__(
+                {
+                    model_secret_id: [],
+                    configuration.secrets.market_secret_id: ["2"],
+                    configuration.secrets.news_secret_id: ["3"],
+                }
+            )
+            self.model_list_count = 0
+
+        def run(self, arguments: Sequence[str]) -> CommandResult:
+            """Expose model version 7 on the second metadata list and delegate all readback."""
+
+            command = tuple(arguments)
+            if command[:4] == ("secrets", "versions", "list", model_secret_id):
+                self.model_list_count += 1
+                if self.model_list_count == 2:
+                    self.versions[model_secret_id] = ["7"]
+            return super().run(arguments)
+
+    runner = FirstInstallRunner()
+    prompts: list[str] = []
+    opened_urls: list[str] = []
+
+    def open_browser(url: str) -> bool:
+        opened_urls.append(url)
+        return True
+
+    result = activate_live_provider_capability(
+        store=store,
+        deployment_id=deployment_id,
+        runner=runner,
+        prompt=_yes_prompts(prompts),
+        open_browser=open_browser,
+        diagnostics=OperatorDiagnostics("capability-activation"),
+        clock=lambda: ACTIVATED_AT,
+    )
+
+    assert result.outcome == "created"
+    assert result.record is not None
+    assert result.record.model_secret.version == "7"
+    assert runner.model_list_count == 2
+    assert len(opened_urls) == 1
+    assert prompts[-1] == "Create this live-provider capability activation record? [y/N] "
+    assert store.load_live_provider_capability_activation(directory) == result.record
 
 
 def test_version_selection_requires_an_enabled_exact_choice() -> None:
@@ -358,6 +491,7 @@ def test_version_selection_requires_an_enabled_exact_choice() -> None:
         project_number=PROJECT_NUMBER,
         runner=runner,
         prompt=select_latest,
+        open_browser=lambda _: pytest.fail("existing versions must not open a browser"),
         diagnostics=OperatorDiagnostics("capability-activation"),
     )
 
@@ -372,6 +506,7 @@ def test_version_selection_requires_an_enabled_exact_choice() -> None:
             project_number=PROJECT_NUMBER,
             runner=runner,
             prompt=lambda _: pytest.fail("preselected version must not prompt"),
+            open_browser=lambda _: pytest.fail("preselected version must not open a browser"),
             diagnostics=OperatorDiagnostics("capability-activation"),
         )
 

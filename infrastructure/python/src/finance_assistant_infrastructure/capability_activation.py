@@ -3,9 +3,10 @@
 This post-migration, pre-attachment operator boundary verifies the exact live transaction,
 repository policy and configuration, foundation credential-container readback, successful
 migration, and positive enabled Secret Manager versions. A first install may pause while the owner
-enters a payload directly through Google Secret Manager; this process never accepts, reads, logs,
-or stores that payload. It writes one immutable private non-payload capability record and creates
-no runtime binding, runtime IAM grant, attachment, registration, or qualification result.
+approves opening the exact provider-specific Google Secret Manager page and enters a payload there;
+this process never accepts, reads, logs, or stores that payload. It writes one immutable private
+non-payload capability record and creates no runtime binding, runtime IAM grant, attachment,
+registration, or qualification result.
 """
 
 from __future__ import annotations
@@ -15,11 +16,13 @@ import hashlib
 import json
 import os
 import sys
+import webbrowser
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, cast
+from urllib.parse import quote, urlencode
 
 from pydantic import ValidationError
 
@@ -103,6 +106,37 @@ class CapabilityActivationResult:
     deployment_id: str
     outcome: ActivationOutcome
     record: LiveProviderCapabilityActivationRecord | None = None
+
+
+def _secret_manager_console_url(*, secret_id: str, project_id: str) -> str:
+    """Return the exact browser URL for one intent-bound Secret Manager versions page.
+
+    The validated stable secret ID and GCP project ID are encoded into a local operator-console
+    URL. The function has no external interaction or mutation and never emits either protected
+    selector. Validation remains owned by the immutable deployment inputs and foundation readback.
+    """
+
+    encoded_secret_id = quote(secret_id, safe="")
+    query = urlencode({"project": project_id})
+    return (
+        "https://console.cloud.google.com/security/secret-manager/secret/"
+        f"{encoded_secret_id}/versions?{query}"
+    )
+
+
+def _open_browser(url: str, diagnostics: OperatorDiagnostics) -> bool:
+    """Open one approved operator-console URL through the local default browser.
+
+    The already constructed URL and bounded diagnostics are inputs. The function performs only the
+    local browser-launch side effect and returns the browser adapter's success flag. An unforeseen
+    browser dependency exception is recorded once and raised as the canonical unexpected error;
+    the URL is never reflected in diagnostics.
+    """
+
+    try:
+        return webbrowser.open(url)
+    except Exception as error:
+        raise diagnostics.unexpected("open-secret-manager-console", error) from error
 
 
 def _public_file_digest(
@@ -348,17 +382,19 @@ def resolve_enabled_secret_version(
     project_number: str,
     runner: MetadataRunner,
     prompt: Callable[[str], str],
+    open_browser: Callable[[str], bool],
     diagnostics: OperatorDiagnostics,
 ) -> str:
     """Select and verify one enabled version, pausing once for direct payload entry if absent.
 
     The immutable provider/secret selection, optional Stage 1 version, intent-bound project pair,
-    metadata runner, prompt adapter, and diagnostics are inputs. A Stage 1 version must remain
-    enabled; one newly materialized version is derived; multiple versions require an exact positive
-    operator choice. When none exist, the operator is instructed to enter the payload directly
-    through Secret Manager and may approve one metadata recheck. The prompt never accepts a
-    payload. The function returns the exact verified numeric selector, performs no mutation, and
-    raises on refusal, ambiguity, absence, drift, foreign-project, or malformed provider metadata.
+    metadata runner, prompt and browser adapters, and diagnostics are inputs. A Stage 1 version
+    must remain enabled; one newly materialized version is derived; multiple versions require an
+    exact positive operator choice. When none exist, the operator must approve opening the exact
+    Secret Manager versions page, enter the payload there, and separately approve one metadata
+    recheck. The prompts never accept a payload. The function returns the exact verified numeric
+    selector, performs no cloud mutation, and raises on refusal, browser-open failure, ambiguity,
+    absence, drift, foreign-project, or malformed provider metadata.
     """
 
     versions = enabled_secret_versions(
@@ -375,8 +411,24 @@ def resolve_enabled_secret_version(
             file=sys.stderr,
         )
         print(
-            "Enter the provider payload directly in Google Secret Manager; do not paste it into "
-            "this process or store it in the repository, Terraform, or GitHub.",
+            "The provider payload must be entered directly in Google Secret Manager; do not paste "
+            "it into this process or store it in the repository, Terraform, or GitHub.",
+            file=sys.stderr,
+        )
+        browser_approval = prompt(
+            f"Open the exact {provider} GCP Secret Manager versions page in your browser? [y/N] "
+        )
+        if browser_approval.strip().lower() not in {"y", "yes"}:
+            raise CapabilityActivationError(
+                f"{provider} Secret Manager console opening was not approved"
+            )
+        console_url = _secret_manager_console_url(secret_id=secret_id, project_id=project_id)
+        if not open_browser(console_url):
+            raise CapabilityActivationError(
+                f"{provider} Secret Manager console could not be opened"
+            )
+        print(
+            f"Create one enabled {provider} provider-credential version in the opened page.",
             file=sys.stderr,
         )
         answer = prompt(
@@ -751,22 +803,25 @@ def activate_live_provider_capability(
     runner: MetadataRunner,
     prompt: Callable[[str], str],
     diagnostics: OperatorDiagnostics,
+    open_browser: Callable[[str], bool] | None = None,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     provider_policy_file: Path = DEFAULT_PROVIDER_POLICY_FILE,
     configuration_file: Path = DEFAULT_LIVE_PROVIDER_CONFIGURATION_FILE,
 ) -> CapabilityActivationResult:
     """Create, verify, or skip one transaction's live-provider capability activation.
 
-    The exact record store/deployment ID, metadata-only runner, prompt adapter, diagnostics, clock,
-    and fixed repository contracts are inputs. Credential-free transactions return a no-record
-    ``skipped`` result. Live transactions require every local checkpoint-1-through-3 and migration
-    binding, resolve and describe three enabled numeric versions without payload access, collect
-    provider-specific current-rights attestations, display a terminal-safe projection of the
-    complete private record, and require final approval before an immutable mode-0600 write. An
-    existing exact record is revalidated against local dependencies and current enabled-version
-    metadata and returned ``unchanged``. No cloud mutation, runtime binding, IAM grant, attachment,
-    registration, or qualification is performed. Expected refusal raises
-    ``CapabilityActivationError`` or ``OperatorRecordError``.
+    The exact record store/deployment ID, metadata-only runner, prompt adapter, diagnostics,
+    optional browser adapter, clock, and fixed repository contracts are inputs. Credential-free
+    transactions return a no-record ``skipped`` result. Live transactions require every local
+    checkpoint-1-through-3 and migration binding, resolve and describe three enabled numeric
+    versions without payload access, collect provider-specific current-rights attestations,
+    display a terminal-safe projection of the complete private record, and require final approval
+    before an immutable mode-0600 write. A missing version requires separate approval before the
+    exact GCP console page is opened and before metadata is rechecked. An existing exact record is
+    revalidated against local dependencies and current enabled-version metadata and returned
+    ``unchanged``. No cloud mutation, runtime binding, IAM grant, attachment, registration, or
+    qualification is performed. Expected refusal raises ``CapabilityActivationError`` or
+    ``OperatorRecordError``.
     """
 
     diagnostics.phase("load-transaction", "reading immutable deployment inputs")
@@ -810,6 +865,9 @@ def activate_live_provider_capability(
             record=existing,
         )
     requirements = context.requirements
+    browser_opener = (
+        open_browser if open_browser is not None else lambda url: _open_browser(url, diagnostics)
+    )
     diagnostics.phase("resolve-versions", "checking enabled provider secret metadata")
     model_version = resolve_enabled_secret_version(
         provider="openai",
@@ -819,6 +877,7 @@ def activate_live_provider_capability(
         project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
+        open_browser=browser_opener,
         diagnostics=diagnostics,
     )
     market_version = resolve_enabled_secret_version(
@@ -829,6 +888,7 @@ def activate_live_provider_capability(
         project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
+        open_browser=browser_opener,
         diagnostics=diagnostics,
     )
     news_version = resolve_enabled_secret_version(
@@ -839,6 +899,7 @@ def activate_live_provider_capability(
         project_number=intent.project_number,
         runner=runner,
         prompt=prompt,
+        open_browser=browser_opener,
         diagnostics=diagnostics,
     )
     diagnostics.phase("confirm-rights", "collecting current provider-specific attestations")
