@@ -59,14 +59,20 @@ checkpoints: profile resolution followed by profile-aware preflight; immutable l
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
 resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. Checkpoints 1 and 2 are implemented
-and deterministically tested on the M12-W5 work branch. Checkpoints 3 through 6 remain
-unimplemented; the complete Candidate wizard can create the exact live transaction but then stops
-before Platform bundle import or cloud mutation because foundation secret metadata is the next
-checkpoint. The current package cannot yet deploy or qualify the live profile.
+all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 3 are
+implemented and deterministically tested on the M12-W5 work branch. The complete Candidate wizard
+can create the exact live transaction but remains stopped there while checkpoints 4 through 6 are
+unimplemented. The granular operator flow may continue through bundle import, image preparation,
+and foundation deployment; it cannot yet activate provider versions, attach the live profile, or
+qualify it.
 
-Foundation will own durable model, market, and news Secret Manager containers and their stable
-non-secret metadata. The capability-activation operation will verify exact positive enabled
+Foundation now owns durable model, market, and news Secret Manager containers and their stable
+non-secret metadata. Layer input derives the three IDs from the version-controlled live-provider
+configuration for every new profile, and a live transaction additionally must match its immutable
+preflight contract digest and IDs. The resources use the selected foundation region, durable
+labels, deletion protection, and `prevent_destroy`; exact-plan and output policy reject incomplete
+or payload/version-bearing metadata. This adds no provider-specific prompt. The
+capability-activation operation will verify exact positive enabled
 versions without reading payloads and will write an immutable activation record before attachment
 resolution. Attachments will own only the selected release's runtime settings, exact secret-version
 references, and runtime access grants. A credential-free attachment may therefore remove runtime

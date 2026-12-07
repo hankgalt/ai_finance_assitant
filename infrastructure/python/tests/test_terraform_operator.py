@@ -239,12 +239,26 @@ class FakeTerraformRunner:
             )
         if command[:3] == ("terraform", "output", "-json"):
             if self.output_layer != "bootstrap":
+                value: dict[str, object] = {}
+                if self.output_layer == "foundation":
+                    value["live_provider_secrets"] = {
+                        provider: {
+                            "resource_name": (f"projects/finance-app-staging/secrets/{secret_id}"),
+                            "secret_id": secret_id,
+                            "replication_region": "us-west1",
+                        }
+                        for provider, secret_id in {
+                            "market": "aifa-staging-massive-api-key",
+                            "model": "aifa-staging-openai-api-key",
+                            "news": "aifa-staging-tavily-api-key",
+                        }.items()
+                    }
                 return json.dumps(
                     {
                         self.output_layer: {
                             "sensitive": False,
                             "type": ["object", {}],
-                            "value": {},
+                            "value": value,
                         }
                     }
                 )
@@ -340,7 +354,7 @@ def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery
     ) == {
         "create": 0,
         "delete": 8,
-        "no-op": 33,
+        "no-op": 36,
         "update": 0,
     }
 
@@ -353,7 +367,7 @@ def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery
     ) == {
         "create": 0,
         "delete": 7,
-        "no-op": 33,
+        "no-op": 36,
         "update": 0,
     }
 
@@ -602,6 +616,53 @@ def test_output_policy_requires_one_non_sensitive_layer_interface() -> None:
         validate_output_document({**valid, "extra": valid["delivery"]}, "delivery")
     with pytest.raises(TerraformOperatorError, match="sensitive"):
         validate_output_document({"delivery": {**valid["delivery"], "sensitive": True}}, "delivery")
+
+
+def test_foundation_output_requires_complete_non_secret_provider_metadata() -> None:
+    """Bind stable provider container readback without accepting versions or payload fields."""
+
+    provider_secrets = {
+        provider: {
+            "resource_name": f"projects/finance-app-staging/secrets/{secret_id}",
+            "secret_id": secret_id,
+            "replication_region": "us-west1",
+        }
+        for provider, secret_id in {
+            "market": "aifa-staging-massive-api-key",
+            "model": "aifa-staging-openai-api-key",
+            "news": "aifa-staging-tavily-api-key",
+        }.items()
+    }
+    valid = {
+        "foundation": {
+            "sensitive": False,
+            "type": ["object", {}],
+            "value": {
+                "integration_bundle_digest": "sha256:" + "a" * 64,
+                "live_provider_secrets": provider_secrets,
+                "managed_state": {},
+                "service_account_emails": {},
+            },
+        }
+    }
+
+    validate_output_document(valid, "foundation", require_live_provider_metadata=True)
+    partial = json.loads(json.dumps(valid))
+    del partial["foundation"]["value"]["live_provider_secrets"]["news"]
+    with pytest.raises(TerraformOperatorError, match="complete"):
+        validate_output_document(
+            partial,
+            "foundation",
+            require_live_provider_metadata=True,
+        )
+    payload_bearing = json.loads(json.dumps(valid))
+    payload_bearing["foundation"]["value"]["live_provider_secrets"]["model"]["version"] = "1"
+    with pytest.raises(TerraformOperatorError, match="malformed"):
+        validate_output_document(
+            payload_bearing,
+            "foundation",
+            require_live_provider_metadata=True,
+        )
 
 
 def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) -> None:

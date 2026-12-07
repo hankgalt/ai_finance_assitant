@@ -107,6 +107,26 @@ variable "cloud_sql_proxy_image" {
   }
 }
 
+variable "live_provider_secret_ids" {
+  description = "Stable non-secret model, market, and news Secret Manager container IDs."
+  type = object({
+    model  = string
+    market = string
+    news   = string
+  })
+
+  validation {
+    condition = (
+      length(toset(values(var.live_provider_secret_ids))) == 3 &&
+      alltrue([
+        for secret_id in values(var.live_provider_secret_ids) :
+        can(regex("^[A-Za-z0-9_-]{1,255}$", secret_id))
+      ])
+    )
+    error_message = "live_provider_secret_ids must contain three distinct valid Secret Manager IDs."
+  }
+}
+
 variable "database_tier" {
   type    = string
   default = "db-g1-small"

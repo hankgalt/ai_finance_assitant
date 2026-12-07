@@ -89,7 +89,7 @@ EXPECTED_RESOURCE_TYPE_COUNTS: dict[TerraformLayer, dict[str, int]] = {
         "google_dns_managed_zone": 1,
         "google_dns_record_set": 1,
         "google_project_iam_member": 6,
-        "google_secret_manager_secret": 2,
+        "google_secret_manager_secret": 5,
         "google_secret_manager_secret_iam_member": 2,
         "google_service_account": 5,
         "google_service_account_iam_member": 5,
@@ -578,8 +578,22 @@ def review_layer_plan(
     return dict(sorted(action_counts.items()))
 
 
-def validate_output_document(document: Mapping[str, Any], layer: TerraformLayer) -> None:
-    """Accept only the explicit non-sensitive output interface for one layer."""
+def validate_output_document(
+    document: Mapping[str, Any],
+    layer: TerraformLayer,
+    *,
+    require_live_provider_metadata: bool = False,
+) -> None:
+    """Accept only the explicit non-sensitive output interface for one layer.
+
+    The decoded Terraform output, selected layer, and new-transaction metadata requirement are
+    inputs. Success returns ``None`` after requiring one non-sensitive top-level interface and,
+    when requested for foundation, the complete non-secret model/market/news container readback.
+    The opt-in preserves loadability of historical credential-free transactions created before
+    checkpoint 3. The pure validator performs no external access or mutation and raises
+    ``TerraformOperatorError`` for sensitive, partial, malformed, or payload/version-bearing
+    output.
+    """
 
     if set(document) != EXPECTED_OUTPUT_KEYS[layer]:
         raise TerraformOperatorError("Terraform output keys do not match the selected layer")
@@ -588,6 +602,44 @@ def validate_output_document(document: Mapping[str, Any], layer: TerraformLayer)
             raise TerraformOperatorError("Terraform output is malformed or sensitive")
         if "value" not in value:
             raise TerraformOperatorError("Terraform output has no value")
+    if layer != "foundation" or not require_live_provider_metadata:
+        return
+    foundation_entry = document["foundation"]
+    foundation = cast(Mapping[str, Any], foundation_entry).get("value")
+    if not isinstance(foundation, Mapping):
+        raise TerraformOperatorError("foundation Terraform output is malformed")
+    provider_secrets = foundation.get("live_provider_secrets")
+    if not isinstance(provider_secrets, Mapping) or set(provider_secrets) != {
+        "market",
+        "model",
+        "news",
+    }:
+        raise TerraformOperatorError(
+            "foundation Terraform output lacks complete live-provider secret metadata"
+        )
+    for metadata in provider_secrets.values():
+        if not isinstance(metadata, Mapping) or set(metadata) != {
+            "replication_region",
+            "resource_name",
+            "secret_id",
+        }:
+            raise TerraformOperatorError(
+                "foundation Terraform output contains malformed live-provider secret metadata"
+            )
+        resource_name = metadata.get("resource_name")
+        secret_id = metadata.get("secret_id")
+        region = metadata.get("replication_region")
+        if (
+            not isinstance(secret_id, str)
+            or re.fullmatch(r"[A-Za-z0-9_-]{1,255}", secret_id) is None
+            or not isinstance(resource_name, str)
+            or not resource_name.endswith(f"/secrets/{secret_id}")
+            or not isinstance(region, str)
+            or re.fullmatch(r"[a-z][a-z0-9-]{1,61}[a-z0-9]", region) is None
+        ):
+            raise TerraformOperatorError(
+                "foundation Terraform output contains invalid live-provider secret metadata"
+            )
 
 
 def _private_write(path: Path, contents: str) -> None:
@@ -990,15 +1042,19 @@ def load_output_record_if_present(
     )
     if apply_record is None:
         raise TerraformOperatorError("Terraform output exists without an exact apply record")
+    intent = store.load_intent(deployment_directory)
     output = read_private_json(output_path, "Terraform output")
-    validate_output_document(output, layer)
+    validate_output_document(
+        output,
+        layer,
+        require_live_provider_metadata=intent.preflight_result_digest is not None,
+    )
     try:
         record = TerraformOutputRecord.model_validate(
             read_private_json(record_path, "Terraform output record")
         )
     except ValueError as error:
         raise TerraformOperatorError("Terraform output record is invalid") from error
-    intent = store.load_intent(deployment_directory)
     bindings = {
         "deployment": record.deployment_id == intent.deployment_id,
         "layer": record.plan_kind == layer,
@@ -1339,7 +1395,11 @@ def record_layer_output(
         document = cast(dict[str, Any], json.loads(rendered))
     except (json.JSONDecodeError, TypeError) as error:
         raise TerraformOperatorError("Terraform output JSON is invalid") from error
-    validate_output_document(document, layer)
+    validate_output_document(
+        document,
+        layer,
+        require_live_provider_metadata=intent.preflight_result_digest is not None,
+    )
     output_path = layer_directory / "output.json"
     _private_write(output_path, json.dumps(document, indent=2, sort_keys=True))
     apply_record = TerraformApplyRecord.model_validate(

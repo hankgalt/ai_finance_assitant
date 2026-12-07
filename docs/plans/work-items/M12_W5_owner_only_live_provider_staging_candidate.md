@@ -4,7 +4,7 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — checkpoints 1 and 2 implemented and deterministically tested; checkpoints 3 through 6 pending**.
+Status: **current — checkpoints 1 through 3 implemented and deterministically tested; checkpoints 4 through 6 pending**.
 
 This file owns the detailed implementation order, checkpoint status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -16,7 +16,7 @@ M12-W5 extends the successful credential-free execution in place. It does not ad
 live-provider deployment workflow or a top-level stage between preflight and Platform bundle
 acquisition. The implementation checkpoints are ordered as follows:
 
-Implementation status on 2026-12-06: checkpoints 1 and 2 are implemented and deterministically
+Implementation status on 2026-12-06: checkpoints 1 through 3 are implemented and deterministically
 tested on the M12-W5 work branch. Stage 1 resolves the profile before profile-specific checks, reads the closed
 version-controlled configuration-only contract from `contracts/deployment/`, resolves the exact
 eligible credential-free predecessor through a file selector or prompt, performs only
@@ -26,9 +26,14 @@ exactly reuses the prerequisite after registration and complete target readback 
 qualification. Stage 3.1 discovers the newest approved durable preflight record for the requested
 qualification kind, validates it against the current source and Finance project, displays its
 relevant non-secret values for approval, and binds an exact canonical copy and digest into the
-immutable live intent/profile transaction. No live deployment is yet claimed: checkpoints 3
-through 6 remain pending, and the complete wizard stops a live run after intent creation and before
-Platform bundle import or cloud mutation.
+immutable live intent/profile transaction. Foundation now derives the stable provider IDs from the
+version-controlled configuration, cross-checks a live transaction's copied preflight binding, and
+declares three regional, deletion-protected Secret Manager containers with durable labels and
+non-secret output readback. It declares no provider payload, version, runtime binding, or runtime
+IAM grant. No live deployment is yet claimed: checkpoints 4 through 6 remain pending. The complete
+wizard remains stopped after live intent creation while the capability-activation and attachment
+checkpoints are unavailable; a stepwise operator may continue through Platform bundle import,
+images, and the foundation layer.
 
 1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
    resolve the profile before running any profile-specific preflight check. Expose no provider or
@@ -88,7 +93,11 @@ Platform bundle import or cloud mutation.
    owns stable containers, labels, replication, lifecycle, and capability-management policy, but
    no secret payload, Secret Manager version, release-specific reference, or profile-specific
    runtime access. These resources persist across later live releases and an explicit
-   credential-free attachment.
+   credential-free attachment. **Implemented:** every new bound profile declares the same three
+   contract-derived containers, while a live transaction additionally must match its immutable
+   preflight configuration digest and IDs. Terraform uses the selected foundation region,
+   deletion protection, and `prevent_destroy`; plan and output policy require the exact metadata
+   and retain only non-secret resource identifiers. The layer adds no provider-specific prompt.
 4. **One capability-activation step before attachment resolution.** After schema migration and
    before resolution, allow a first install to pause for owner entry of provider payloads through
    the approved Secret Manager path. Then verify each selected positive numeric version is enabled

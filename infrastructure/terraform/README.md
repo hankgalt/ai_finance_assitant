@@ -121,7 +121,7 @@ operation into four independently reviewed state layers:
    Run service family.
 
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
-a backend so CI can plan and review their complete 56-resource posture without credentials or
+a backend so CI can plan and review their complete 59-resource posture without credentials or
 cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
 attachment family.
 
@@ -135,12 +135,17 @@ Attachments own exactly the separate private frontend/backend Cloud Run services
 their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
 State, public DNS/OAuth, or former-project cleanup.
 
-M12-W5 will extend that existing ownership rather than add another Terraform state layer.
-Foundation will add the durable Secret Manager resource metadata for the required model, market,
-and news providers; it will not create provider payloads or Secret Manager versions. Attachments
-will add only the live release's exact Cloud Run secret-version references and profile-specific
-runtime `secretAccessor` grants. This split allows an explicit credential-free attachment to remove
-live runtime bindings and access without deleting the foundation-owned provider capability.
+M12-W5 extends that existing ownership rather than adding another Terraform state layer.
+Foundation now owns three durable Secret Manager metadata resources for the required model,
+market, and news providers. Their stable IDs come from
+`contracts/deployment/live-provider-configuration.v1.json`; replication uses the selected
+foundation region, labels identify the provider capability, and deletion protection plus
+`prevent_destroy` preserve them across releases and attachment-profile changes. Foundation creates
+no provider payload or Secret Manager version and grants no provider runtime access. The later
+attachments checkpoint will add only the live release's exact Cloud Run secret-version references
+and profile-specific runtime `secretAccessor` grants. This split allows an explicit
+credential-free attachment to remove live runtime bindings and access without deleting the
+foundation-owned provider capability.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -306,10 +311,10 @@ M12-W5 may deploy a clean successor source after validating an eligible credenti
 Application Activation Record; it does not require the r35 SHA and does not restore
 credential-free after successful live qualification.
 
-M12-W5 Stage 1 profile resolution and profile-specific preflight are implemented and tested. The
-remaining execution changes are the immutable live intent, foundation secret metadata, one
-capability-activation operation after migration and before attachment resolution, live-aware
-resolution/apply/readback, and live Candidate qualification.
+M12-W5 Stage 1 profile resolution, Stage 3.1 immutable live intent, and foundation secret metadata
+are implemented and tested. The remaining execution changes are one capability-activation
+operation after migration and before attachment resolution, live-aware resolution/apply/readback,
+and live Candidate qualification.
 The capability operation verifies exact positive enabled provider versions without reading their
 payloads and writes its own immutable record. Attachment resolution references that record by
 digest; it does not duplicate capability policy or rewrite a predecessor resolution. Platform

@@ -16,3 +16,13 @@ output "managed_state" {
 output "integration_bundle_digest" {
   value = var.integration_bundle_digest
 }
+
+output "live_provider_secret_metadata" {
+  value = {
+    for provider, secret in google_secret_manager_secret.live_provider : provider => {
+      resource_name      = secret.name
+      secret_id          = secret.secret_id
+      replication_region = var.region
+    }
+  }
+}

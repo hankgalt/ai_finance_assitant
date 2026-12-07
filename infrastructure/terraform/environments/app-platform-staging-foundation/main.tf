@@ -12,4 +12,5 @@ module "foundation" {
   backend_image                  = var.backend_image
   cloud_sql_proxy_image          = var.cloud_sql_proxy_image
   database_tier                  = var.database_tier
+  live_provider_secret_ids       = var.live_provider_secret_ids
 }

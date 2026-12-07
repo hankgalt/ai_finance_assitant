@@ -1070,11 +1070,7 @@ def run_candidate_preflight(
         ):
             raise CandidatePreflightError("preflight clock must return an aware datetime")
     effects = DeploymentProfileEffects(
-        foundation_secret_metadata=(
-            "create_or_reuse_three_provider_secrets"
-            if resolved_profile.provider_mode == "live"
-            else "none"
-        ),
+        foundation_secret_metadata="create_or_reuse_three_provider_secrets",
         runtime_secret_bindings=(
             "attach_three_exact_numeric_versions"
             if resolved_profile.provider_mode == "live"

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
+import finance_assistant_infrastructure.layer_inputs as layer_inputs_module
+from finance_assistant_infrastructure.deployment_profile import LiveProviderConfiguration
 from finance_assistant_infrastructure.layer_inputs import (
     build_layer_variables,
     ensure_layer_variables,
@@ -181,6 +185,11 @@ def test_foundation_inputs_bind_delivery_images_budget_and_platform_network(tmp_
     assert variables["backend_image"] == images.backend_image
     assert variables["cloud_sql_proxy_image"] == images.cloud_sql_proxy_image
     assert cast(dict[str, object], variables["platform_network"])["egress_mode"] == "all-traffic"
+    assert variables["live_provider_secret_ids"] == {
+        "market": "aifa-staging-massive-api-key",
+        "model": "aifa-staging-openai-api-key",
+        "news": "aifa-staging-tavily-api-key",
+    }
 
     created = ensure_layer_variables(
         store=store,
@@ -240,4 +249,62 @@ def test_foundation_refuses_missing_or_out_of_range_budget(tmp_path: Path) -> No
             deployment_directory=directory,
             layer="foundation",
             project_environment=environment,
+        )
+
+
+def test_live_foundation_secret_ids_must_match_the_bound_preflight_contract() -> None:
+    """Refuse live foundation input when stable provider metadata drifts after intent creation."""
+
+    contents = layer_inputs_module.LIVE_PROVIDER_CONFIGURATION_PATH.read_bytes()
+    configuration = LiveProviderConfiguration.model_validate_json(contents)
+    digest = f"sha256:{hashlib.sha256(contents).hexdigest()}"
+    requirements = SimpleNamespace(
+        market=SimpleNamespace(
+            secret=SimpleNamespace(secret_id=configuration.secrets.market_secret_id)
+        ),
+        model=SimpleNamespace(
+            secret=SimpleNamespace(secret_id=configuration.secrets.model_secret_id)
+        ),
+        news=SimpleNamespace(
+            secret=SimpleNamespace(secret_id=configuration.secrets.news_secret_id)
+        ),
+    )
+    intent = SimpleNamespace(
+        provider_mode="live",
+        live_provider_configuration_digest=digest,
+    )
+    preflight = SimpleNamespace(
+        live_requirements=requirements,
+        live_provider_configuration_digest=digest,
+    )
+    store = SimpleNamespace(
+        load_intent=lambda _directory: intent,
+        load_preflight_result=lambda _directory: preflight,
+    )
+
+    assert layer_inputs_module._live_provider_secret_ids(
+        store=cast(Any, store),
+        deployment_directory=Path("unused"),
+    ) == {
+        "market": configuration.secrets.market_secret_id,
+        "model": configuration.secrets.model_secret_id,
+        "news": configuration.secrets.news_secret_id,
+    }
+
+    drifted = SimpleNamespace(
+        live_requirements=SimpleNamespace(
+            market=SimpleNamespace(secret=SimpleNamespace(secret_id="wrong-market-secret")),
+            model=requirements.model,
+            news=requirements.news,
+        ),
+        live_provider_configuration_digest=digest,
+    )
+    drifted_store = SimpleNamespace(
+        load_intent=lambda _directory: intent,
+        load_preflight_result=lambda _directory: drifted,
+    )
+    with pytest.raises(OperatorRecordError, match="disagrees"):
+        layer_inputs_module._live_provider_secret_ids(
+            store=cast(Any, drifted_store),
+            deployment_directory=Path("unused"),
         )

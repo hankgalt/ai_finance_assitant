@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "status": "slice_3_credential_free_foundation_plan",
+  "status": "durable_live_provider_secret_metadata_foundation_plan",
   "application_id": "finance-assistant",
   "environment": "staging",
   "topology": {
@@ -79,7 +79,7 @@
     "google_iam_workload_identity_pool_provider": 1,
     "google_project_iam_member": 8,
     "google_project_service": 13,
-    "google_secret_manager_secret": 2,
+    "google_secret_manager_secret": 5,
     "google_secret_manager_secret_iam_member": 2,
     "google_service_account": 6,
     "google_service_account_iam_member": 6,
@@ -109,6 +109,15 @@
     "google_storage_bucket_iam_member": {
       "roles/storage.objectAdmin": 1
     }
+  },
+  "live_provider_secret_metadata": {
+    "configuration_contract": "contracts/deployment/live-provider-configuration.v1.json",
+    "resource_count": 3,
+    "replication": "selected_foundation_region",
+    "deletion_protection": true,
+    "prevent_destroy": true,
+    "secret_versions_managed": false,
+    "runtime_iam_managed": false
   },
   "prohibited_resource_types": [
     "google_cloud_run_v2_service",

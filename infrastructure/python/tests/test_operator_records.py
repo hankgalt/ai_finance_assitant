@@ -85,7 +85,7 @@ def _preflight_result(
             provider_mode="credential_free",
             model_mode="credential_free",
             effects=DeploymentProfileEffects(
-                foundation_secret_metadata="none",
+                foundation_secret_metadata="create_or_reuse_three_provider_secrets",
                 runtime_secret_bindings="none",
                 backend_secret_accessor_iam="none",
                 provider_runtime_configuration="credential_free",

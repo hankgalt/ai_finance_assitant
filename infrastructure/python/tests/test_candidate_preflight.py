@@ -114,7 +114,7 @@ def _credential_free_profile_result() -> DeploymentProfilePreflightResult:
         model_mode="credential_free",
         resolution_source="environment",
         effects=DeploymentProfileEffects(
-            foundation_secret_metadata="none",
+            foundation_secret_metadata="create_or_reuse_three_provider_secrets",
             runtime_secret_bindings="none",
             backend_secret_accessor_iam="none",
             provider_runtime_configuration="credential_free",

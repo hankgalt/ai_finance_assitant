@@ -197,8 +197,8 @@ def test_candidate_wizard_orders_only_finance_owned_handoff_preparation() -> Non
     assert "operator_cli compile-handoff" not in wizard
 
 
-def test_candidate_wizard_stops_live_after_stage_3_1_until_foundation_exists() -> None:
-    """Permit live intent creation but prevent later unimplemented cloud preparation."""
+def test_candidate_wizard_stops_live_after_stage_3_1_until_remaining_checkpoints_exist() -> None:
+    """Keep the full wizard closed while permitting granular operation through foundation."""
 
     wizard = WIZARD.read_text(encoding="utf-8")
     intent = wizard.index('stage "Create the immutable Finance deployment intent"')
@@ -206,8 +206,9 @@ def test_candidate_wizard_stops_live_after_stage_3_1_until_foundation_exists() -
     bundle = wizard.index('stage "Import the prerequisite Platform Integration Bundle"')
 
     assert intent < stop < bundle
-    assert "M12-W5 Stage 3.1 passed" in wizard
-    assert "Stopping before Platform bundle import and cloud mutation" in wizard
+    assert "M12-W5 checkpoints 1-3 passed" in wizard
+    assert "capability activation and live attachments are not implemented yet" in wizard
+    assert "Stopping the complete Candidate wizard before Platform bundle import" in wizard
 
 
 def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:

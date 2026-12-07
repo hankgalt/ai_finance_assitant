@@ -466,7 +466,7 @@ grants.
 | `app-platform-bootstrap/` | Protected staging Terraform-state bucket only. |
 | `environments/app-platform-staging-foundation/` | Finance APIs, immutable registry, staging WIF, service identities/IAM, budget, secret metadata, Cloud SQL, PSC/private DNS, and migration/qualification/retention jobs in isolated foundation state. |
 | `qualification/app-platform-foundation-plan/` | Backend-free, refresh-disabled credential-free state-plus-foundation plan qualification. |
-| `contracts/deployment/app-platform-foundation.v1.json` | Pinned 56-resource M12-W3 baseline; now tracks the M12-W4 foundation without a durable owner-bootstrap job, identity, or secret while preserving topology and negative claims. |
+| `contracts/deployment/app-platform-foundation.v1.json` | Pinned foundation policy; the historical M12-W3 plan contained 56 resources, while the current M12-W5 policy contains 59 after adding three durable live-provider secret-metadata containers without a payload, version, runtime binding, or runtime IAM grant. |
 | Bundle adapter and `app-platform-foundation-check` | Validate bundle-to-Terraform expansion using temporary provider data and retain only a secret-free review summary. |
 | Infrastructure gates | `app-platform-infrastructure-check` owns current M12 roots/contracts; `historical-infrastructure-check` preserves M11 regression coverage; `infrastructure-check` aggregates them without making M11 part of M12. CI keeps current and historical Terraform validation separate. |
 
@@ -579,10 +579,14 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
-During ordered M12-W5 implementation, a resolved live run currently stops immediately after the
-correct Stage 3.1 transaction is created and before Platform bundle import or cloud mutation.
-Checkpoint 3 must add foundation-owned provider secret metadata before the remaining live wizard
-path is enabled; credential-free execution retains the established complete preparation flow.
+During ordered M12-W5 implementation, the complete wizard still stops immediately after the
+correct Stage 3.1 live transaction because the post-migration capability-activation and live
+attachment checkpoints remain pending. Checkpoint 3 is implemented for the granular operator
+flow: Stage 2 bundle import, image preparation/publication, and
+`app-platform-layer-deploy ... foundation` may now reconcile the three durable provider metadata
+containers without handling payloads, versions, runtime bindings, or runtime IAM. Credential-free
+execution retains the established complete preparation flow and declares the same durable
+containers so a later credential-free attachment cannot plan their deletion.
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying
