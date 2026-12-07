@@ -210,20 +210,48 @@ Project creation and deployment share `.env/.gcp.env` for project/bootstrap sele
 global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
 preference into supported operator recipes—not verification or application test processes—with an
 explicit process value taking precedence. Copy
-`.env/.finance.env.example` to `.env/.finance.env` only for optional non-secret runtime diagnostic
-and observability overrides. It cannot select a stage, source/attachment revision, image,
-provider/model mode, database/Qdrant output, Platform or migration document, path, digest, project,
+`.env/.finance.env.example` to `.env/.finance.env` for optional non-secret provider/model mode,
+model-provider/model overrides, existing numeric provider-secret version selectors, and runtime
+diagnostic/observability overrides. It cannot select a stage, source/attachment
+revision, image, database/Qdrant output, Platform or migration document, path, digest, project,
 billing account, organization, or folder. Those values are derived from the exact repository,
 validated Platform input, generated foundation/build/migration records, and target environment.
 
 ```bash
 cp .env/.finance.env.example .env/.finance.env
-make app-platform-candidate-preflight QUALIFICATION_KIND=candidate
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
 make app-platform-deployment-intent QUALIFICATION_KIND=candidate
 make app-platform-attachments-check
 ```
 
-The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, an active gcloud
+The preflight is read-only and resolves deployment profile before profile-specific checks. Make
+accepts no provider-mode or model-mode parameter. Deployment execution reads those optional
+selectors from `.env/.finance.env`, then prompts for unresolved selectors. After displaying the
+complete successful result, an explicit `app-platform-candidate-preflight` or
+`app-platform-candidate-runs-preflight` run asks whether to preserve it under
+`.operator-records/staging/preflight/<qualification-kind>/<run-id>/records/preflight-result.json`.
+For `live`, resolution reads the version-controlled
+`contracts/deployment/live-provider-configuration.v1.json`, verifies its active policy
+digest, overlays optional `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` selectors from
+`.env/.finance.env`, and uses `AIFA_PREDECESSOR_DEPLOYMENT_ID` only when the corresponding
+deterministic operator-record path contains a successful credential-free Application Activation
+Record. An absent, malformed, record-missing, or wrong-project selector causes one exact
+deployment-ID prompt; no record path or implicit newest activation is accepted. Preflight then
+inspects only Secret Manager metadata and requires a current operator rights/terms confirmation.
+The configuration baseline owns neither the deployment target nor secret replication placement and
+reads no historical qualification or historical cloud state. A missing enabled provider-secret
+version is a valid `not_materialized` Stage 1 result and must be resolved by capability activation
+before live attachments.
+Approval writes one new owner-private mode-0600 historical record; a negative answer writes none.
+The complete Candidate wizard preserves that record without a second prompt. No temporary
+preflight-result copy or `PREFLIGHT_RESULT_FILE` Make parameter exists. Stage 3.1 discovers the
+unique newest canonical durable record for the requested qualification kind by embedded
+`resolved_at`, validates it against the current source/snapshot and Finance project, displays its
+relevant non-secret values, and asks whether to bind that exact digest. Independent intent
+execution uses the same path, and no incompatible newest result falls back to an older record.
+Preflight requires working
+GitHub CLI, active gcloud CLI, an active gcloud
 project equal to `FA_GCP_PROJECT_ID`, and application-default authentication; exact GCP project
 identity, billing, parent, lifecycle, and bootstrap-service readback against `.env/.gcp.env`; a
 clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` branch for
@@ -278,8 +306,8 @@ M12-W5 may deploy a clean successor source after validating an eligible credenti
 Application Activation Record; it does not require the r35 SHA and does not restore
 credential-free after successful live qualification.
 
-The planned M12-W5 execution changes are limited to profile resolution followed by
-profile-specific preflight, immutable intent, foundation secret metadata, one
+M12-W5 Stage 1 profile resolution and profile-specific preflight are implemented and tested. The
+remaining execution changes are the immutable live intent, foundation secret metadata, one
 capability-activation operation after migration and before attachment resolution, live-aware
 resolution/apply/readback, and live Candidate qualification.
 The capability operation verifies exact positive enabled provider versions without reading their

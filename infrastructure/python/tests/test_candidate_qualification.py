@@ -13,6 +13,10 @@ from typing import Any, cast
 import pytest
 
 from finance_assistant_infrastructure import candidate_qualification as qualification
+from finance_assistant_infrastructure.application_activation import (
+    APPLICATION_ACTIVATION_RELATIVE_PATH,
+    normalize_application_activation_from_candidate_qualification,
+)
 from finance_assistant_infrastructure.attachments import FinanceAttachmentReadback
 from finance_assistant_infrastructure.cloud_run_readback import (
     CompleteAttachmentPosture,
@@ -766,8 +770,31 @@ def test_candidate_result_is_mode_0600_immutable_and_rebinds_every_local_digest(
 
     path = store.write_candidate_qualification(directory, result)
 
+    activation = normalize_application_activation_from_candidate_qualification(
+        store=store,
+        deployment_id=intent.deployment_id,
+        expected_project_id=intent.project_id,
+        expected_project_number=intent.project_number,
+        diagnostics=OperatorDiagnostics("application-activation"),
+    )
+    activation_replay = normalize_application_activation_from_candidate_qualification(
+        store=store,
+        deployment_id=intent.deployment_id,
+        expected_project_id=intent.project_id,
+        expected_project_number=intent.project_number,
+        diagnostics=OperatorDiagnostics("application-activation"),
+    )
+
     assert path.stat().st_mode & 0o777 == 0o600
     assert store.load_candidate_qualification(directory) == result
+    assert activation.status == "created"
+    assert activation_replay.status == "unchanged"
+    assert activation_replay.record == activation.record
+    assert activation.record.activated_at == result.qualified_at
+    assert activation.record.handoff_digest == result.handoff_digest
+    assert activation.record.registration_generation == result.registration_generation
+    assert activation.record.registration_generation_digest == result.registration_generation_digest
+    assert (directory / APPLICATION_ACTIVATION_RELATIVE_PATH).stat().st_mode & 0o777 == 0o600
     _private_json(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, {"status": "drifted"})
     with pytest.raises(ValueError, match="knowledge evidence"):
         store.load_candidate_qualification(directory)

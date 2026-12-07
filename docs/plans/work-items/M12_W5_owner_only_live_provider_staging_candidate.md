@@ -1,0 +1,123 @@
+# M12-W5 — Owner-only live-provider staging Candidate
+
+Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platform_staging_adoption.md#m12-w5--owner-only-live-provider-staging-candidate)
+
+Branch: `feat/platform-adoption-qualification`
+
+Status: **current — checkpoints 1 and 2 implemented and deterministically tested; checkpoints 3 through 6 pending**.
+
+This file owns the detailed implementation order, checkpoint status, operational dependencies, and
+exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
+qualification semantics, and relationship to M12-W4 and M12-W6.
+
+## Ordered implementation plan
+
+M12-W5 extends the successful credential-free execution in place. It does not add a parallel
+live-provider deployment workflow or a top-level stage between preflight and Platform bundle
+acquisition. The implementation checkpoints are ordered as follows:
+
+Implementation status on 2026-12-06: checkpoints 1 and 2 are implemented and deterministically
+tested on the M12-W5 work branch. Stage 1 resolves the profile before profile-specific checks, reads the closed
+version-controlled configuration-only contract from `contracts/deployment/`, resolves the exact
+eligible credential-free predecessor through a file selector or prompt, performs only
+metadata-level Secret Manager inspection, requires current operator rights confirmation, and emits
+a no-overwrite mode-0600 result. The single `app-platform-registration-verify` command creates or
+exactly reuses the prerequisite after registration and complete target readback without requiring
+qualification. Stage 3.1 discovers the newest approved durable preflight record for the requested
+qualification kind, validates it against the current source and Finance project, displays its
+relevant non-secret values for approval, and binds an exact canonical copy and digest into the
+immutable live intent/profile transaction. No live deployment is yet claimed: checkpoints 3
+through 6 remain pending, and the complete wizard stops a live run after intent creation and before
+Platform bundle import or cloud mutation.
+
+1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
+   resolve the profile before running any profile-specific preflight check. Expose no provider or
+   model Make parameter; read optional `AIFA_PROVIDER_MODE`, `AIFA_MODEL_PROVIDER`,
+   `AIFA_MODEL_MODE`, `AIFA_MODEL`, and `AIFA_PREDECESSOR_DEPLOYMENT_ID` selectors from
+   `.env/.finance.env`, then interactively resolve missing mode selectors. An empty response to
+   `Select live model mode (openai_live)` selects that displayed default. Display the complete
+   result. Preflight then validates that resolved selection. For `live`, validate the complete
+   model, selected market, and news configuration; current rights, terms, display/retention and
+   outbound-data policy; request budgets and cost limits; and an eligible credential-free
+   Application Activation Record whose recorded source exists and whose registration and target
+   validation passed. Read provider selection baseline, fixed policies, workload limits, cost
+   ceilings, and stable secret IDs from version-controlled
+   `contracts/deployment/live-provider-configuration.v1.json`; overlay supplied model-provider,
+   model-mode, and model selectors before validation and review. The contract owns neither target
+   environment nor secret replication placement. Validate its active policy digest and inherit
+   neither historical qualification nor historical cloud state. Use the predecessor selector only
+   when its deterministic Candidate or Release path contains a successful credential-free
+   Application Activation Record. Prompt once for an exact deployment ID when the selector is
+   absent, malformed, record-missing, or belongs to another project. Use an existing record
+   unchanged; when the prompted transaction lacks one, verify its successful credential-free
+   Candidate qualification and every bound local Finance artifact, create the same closed
+   `application-activation.v1.json` schema used by registration verification, and continue. This
+   historical fallback reads no App Platform repository or cloud state. Accept neither a record
+   path nor an implicit newest activation. Inspect only Secret Manager metadata. Record an absent
+   resource or resource without an enabled version as `not_materialized`, derive one unambiguous
+   enabled numeric version, or require explicit selection among multiple enabled versions. Never
+   invent a planned version. For the first capability install, keep not-yet-materialized versions
+   as a post-foundation prerequisite rather than inventing a second preflight workflow. Preflight
+   emits one bounded private resolution result for Stage 3.1. Render the exact bounded non-secret
+   record before the preservation decision. After displaying that result, an explicit preflight
+   command asks whether to preserve it as a new owner-private historical record under
+   `.operator-records/staging/preflight/`; the complete Candidate wizard preserves it without a
+   second prompt. A negative answer on a standalone run creates no new record and therefore gives
+   Stage 3.1 no new input. A dirty result remains operational history, not qualification. No
+   temporary preflight-result path or Make parameter exists.
+2. **Stage 3.1 live intent/profile additions.** Consume the exact successful Stage 1 resolution
+   result without applying defaults or resolving the profile again. For the requested qualification
+   kind, discover all canonical owner-private append-only preflight records, validate their closed
+   contracts and deterministic paths, and select the unique newest record by embedded
+   `resolved_at`, never filesystem modification time. Do not fall back to an older record when the
+   newest is stale or incompatible. Require its exact qualification kind, source revision and dirty
+   snapshot when applicable, project ID, and project number to match current readback. Display the
+   selected relative path, canonical digest, source/project/profile, live providers, rights review,
+   budgets/cost limits, predecessor, secret metadata status, and effects; require explicit approval
+   to use that record, followed by the existing exact-intent approval. Persist a canonical copy
+   under the transaction's `inputs/preflight-result.json` and bind its digest in both the
+   Deployment Intent and runtime profile. Persist that fully resolved profile,
+   configuration-contract and predecessor-activation digests, complete
+   non-secret provider requirements, exact secret identifiers, verified existing numeric selectors
+   or `not_materialized` states, and displayed foundation/runtime/IAM effects in the immutable
+   transaction. The intent records what must be activated; it does not claim activation success.
+   An independently invoked `app-platform-deployment-intent` uses the same discovery and approval
+   path. Stage 2 Platform bundle acquisition remains unchanged.
+3. **Foundation secret-metadata additions.** Extend the existing foundation state with durable
+   Secret Manager resource metadata for the required model, market, and news providers. Foundation
+   owns stable containers, labels, replication, lifecycle, and capability-management policy, but
+   no secret payload, Secret Manager version, release-specific reference, or profile-specific
+   runtime access. These resources persist across later live releases and an explicit
+   credential-free attachment.
+4. **One capability-activation step before attachment resolution.** After schema migration and
+   before resolution, allow a first install to pause for owner entry of provider payloads through
+   the approved Secret Manager path. Then verify each selected positive numeric version is enabled
+   without reading its payload, revalidate current rights/budgets/policy, bind the exact intent and
+   foundation readback, and write one immutable
+   `records/live-provider-capability-activation.v1.json` record. This record is distinct from the
+   attachment resolution because it proves durable environment capability rather than one
+   Application Release's runtime projection.
+5. **Live-aware resolution, attachment apply, and readback.** Create a versioned successor
+   resolution for the new deployment ID and bind the capability-activation digest; never modify the
+   predecessor's immutable resolution. The attachments layer owns the backend's live environment,
+   exact numeric secret references, and runtime `secretAccessor` grants. Complete-set readback
+   proves both targets, exact live selectors/bindings/IAM, and no missing, partial, unexpected, or
+   payload-bearing configuration. A later explicit credential-free attachment removes those
+   bindings and runtime grants without deleting foundation-owned metadata.
+6. **Stage 7 live qualification.** Extend the existing qualification interface with live-specific
+   model, market, news, rights, budget, provenance, attribution, usage, redaction, readiness, and
+   cleanup outcomes. Require the live successor's own successful registration and target
+   validation. Candidate success writes one immutable least-data result; dirty execution may run
+   the same journey diagnostically but writes no qualification record and satisfies no baseline.
+
+Each checkpoint is independently implementable, deterministically testable, and reviewable in
+sequence, but it is not independently deployable. Checkpoints 2 through 6 consume the contracts or
+records produced by their predecessors. Stage 2, image creation/publication, knowledge release,
+database privilege setup, migration, handoff compilation, App Platform registration, and owner
+bootstrap otherwise retain their existing sequence and ownership.
+
+## Exit gate
+
+M12-W5 exits only after the complete owner-only staging live-provider Candidate has been prepared,
+registered, target-validated, and successfully qualified through this chain, with the durable
+capability retained and `live` left as the desired staging profile.

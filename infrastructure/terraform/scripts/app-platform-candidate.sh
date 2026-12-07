@@ -243,7 +243,11 @@ for tool in git gh gcloud jq terraform docker; do
   command -v "$tool" >/dev/null 2>&1 || { warn "$tool is required"; exit 1; }
 done
 cd "$REPO_ROOT"
-make app-platform-candidate-runs-preflight QUALIFICATION_KIND="$QUALIFICATION_KIND"
+PREFLIGHT_ARGUMENTS=(
+  "QUALIFICATION_KIND=$QUALIFICATION_KIND"
+  "PREFLIGHT_RECORD_APPROVED=true"
+)
+make app-platform-candidate-runs-preflight "${PREFLIGHT_ARGUMENTS[@]}"
 say "Finance preflight passed for $QUALIFICATION_KIND preparation."
 
 stage "Create the immutable Finance deployment intent"
@@ -254,9 +258,17 @@ make -C "$REPO_ROOT" app-platform-deployment-intent \
   DEPLOYMENT_INTENT_RESULT_FILE="$INTENT_RESULT"
 DEPLOYMENT_ID=$(jq -er '.deployment_id' "$INTENT_RESULT")
 RECORD_DIRECTORY=$(jq -er '.record_directory' "$INTENT_RESULT")
+RESOLVED_PROVIDER_MODE=$(jq -er '.provider_mode' "$INTENT_RESULT")
+RESOLVED_MODEL_MODE=$(jq -er '.model_mode' "$INTENT_RESULT")
 TRANSACTION="$REPO_ROOT/.operator-records/$RECORD_DIRECTORY"
 [[ -d "$TRANSACTION" ]] || { warn "immutable transaction is unavailable"; exit 1; }
 say "Created private Finance transaction $DEPLOYMENT_ID."
+say "Bound deployment profile: $RESOLVED_PROVIDER_MODE / $RESOLVED_MODEL_MODE."
+if [[ "$RESOLVED_PROVIDER_MODE" == "live" ]]; then
+  warn "M12-W5 Stage 3.1 passed, but foundation live-secret metadata is not implemented yet."
+  warn "Stopping before Platform bundle import and cloud mutation."
+  exit 2
+fi
 
 stage "Import the prerequisite Platform Integration Bundle"
 make -C "$REPO_ROOT" app-platform-bundle-import \

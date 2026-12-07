@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.29 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
+Version 3.30 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -71,10 +71,12 @@ Directory conventions and complete local indexes are maintained by the
 [evidence](evidence/README.md) guides.
 
 Milestone specifications and their actual delivery records are consolidated in the sequenced files
-under [docs/plans/](plans/). Use the [milestone dashboard](plans/README.md) to identify current and
-next repository work, then use the [implementation plan index](04_implementation_plan.md) for
-dependency and release sequencing. Each completed or qualified milestone retains its detailed
-delivery record in its own plan.
+under [docs/plans/](plans/). A parent milestone may delegate one active Work-Item's detailed
+checkpoint plan to a linked file under `docs/plans/work-items/`; the milestone retains scope,
+acceptance, and delivery-history ownership. Use the [milestone dashboard](plans/README.md) to
+identify current and next repository work, then use the
+[implementation plan index](04_implementation_plan.md) for dependency and release sequencing. Each
+completed or qualified milestone retains its detailed delivery record in its own plan.
 Independent policies, research, reusable runbooks, machine contracts, and evidence artifacts remain
 in their capability-owned documents and are linked from the relevant plan instead of being copied.
 

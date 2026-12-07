@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import cast
 
 from finance_assistant_infrastructure.environment import (
+    DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS,
     FinanceEnvironmentError,
     load_finance_environment,
 )
@@ -36,7 +37,9 @@ from finance_assistant_infrastructure.operator_records import (
     DeploymentIntent,
     OperatorRecordError,
     OperatorRecordStore,
+    PreflightResultSelection,
     QualificationKind,
+    RepositoryState,
     build_deployment_intent,
     build_runtime_profile,
     inspect_repository_state,
@@ -46,12 +49,29 @@ DEFAULT_PROJECT_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".gcp.env"
 DEFAULT_FINANCE_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".finance.env"
 
 
+def _runtime_overrides_from_finance_environment(values: Mapping[str, str]) -> dict[str, str]:
+    """Return only safe runtime overrides, excluding every Stage 1 selector.
+
+    The selected durable preflight result is the sole deployment-profile authority for intent
+    creation. Values in ``.finance.env`` may have changed since that result was produced, so this
+    function neither validates nor reapplies provider, model, predecessor, or secret-version
+    selectors. It performs no file, prompt, record, provider, or mutation operation and does not
+    change the caller's mapping.
+    """
+
+    return {
+        key: value
+        for key, value in values.items()
+        if key not in DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS
+    }
+
+
 def _accept(prompt: str) -> bool:
-    """Accept only an explicit y/yes terminal response."""
+    """Accept only explicit y/yes, treat EOF as refusal, and preserve interrupts."""
 
     try:
         answer = input(prompt)
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}
 
@@ -98,8 +118,10 @@ def _confirm_intent(intent: DeploymentIntent) -> bool:
         print(f"Local source snapshot: {intent.source_snapshot_digest}", file=sys.stderr)
     print(f"Attachment revision: {intent.attachment_revision}", file=sys.stderr)
     print(f"Previous attachment revision: {predecessor}", file=sys.stderr)
-    print("Provider mode: credential_free", file=sys.stderr)
-    print("Model mode: credential_free", file=sys.stderr)
+    print(f"Provider mode: {intent.provider_mode or 'credential_free (legacy)'}", file=sys.stderr)
+    print(f"Model mode: {intent.model_mode or 'credential_free (legacy)'}", file=sys.stderr)
+    if intent.preflight_result_digest is not None:
+        print(f"Preflight result digest: {intent.preflight_result_digest}", file=sys.stderr)
     print("Attachments: api -> finance-backend /api; web -> finance-frontend /", file=sys.stderr)
     if intent.qualification_kind == "dirty":
         print(
@@ -109,12 +131,146 @@ def _confirm_intent(intent: DeploymentIntent) -> bool:
             file=sys.stderr,
         )
     print(
-        "This creates one private immutable local transaction and runtime-profile record. It "
-        "does not create a Terraform plan, apply Terraform, publish an image, execute a migration, "
-        "register Finance, change DNS/OAuth, or bootstrap an owner.",
+        "This creates one private immutable local transaction, runtime-profile record, and bound "
+        "preflight input. It does not create a Terraform plan, apply Terraform, publish an image, "
+        "execute a migration, register Finance, change DNS/OAuth, or bootstrap an owner.",
         file=sys.stderr,
     )
     return _accept("Create this exact deployment intent? [y/N] ")
+
+
+def _confirm_preflight_result(
+    selection: PreflightResultSelection,
+    *,
+    records_root: Path,
+) -> bool:
+    """Display the selected durable Stage 1 values and require explicit approval to use them.
+
+    The presentation contains only the bounded non-secret record fields already approved during
+    preflight. It identifies the canonical relative history path and digest, source/project/kind,
+    resolved profile, live provider selection and secret metadata status, predecessor proof, and
+    planned effects. It reads no files, prompts once, and performs no provider or mutation action.
+    """
+
+    result = selection.result
+    print("FINANCE PREFLIGHT RESULT", file=sys.stderr)
+    print(f"Record: {selection.path.relative_to(records_root)}", file=sys.stderr)
+    print(f"Record digest: {selection.digest}", file=sys.stderr)
+    print(f"Resolved at: {result.resolved_at.isoformat()}", file=sys.stderr)
+    print(f"Qualification kind: {result.qualification_kind.title()}", file=sys.stderr)
+    print(f"Source revision: {result.application_source_revision}", file=sys.stderr)
+    if result.source_snapshot_digest is not None:
+        print(f"Local source snapshot: {result.source_snapshot_digest}", file=sys.stderr)
+    print(f"Finance project: {result.project_id} ({result.project_number})", file=sys.stderr)
+    print(f"Provider mode: {result.provider_mode}", file=sys.stderr)
+    print(f"Model mode: {result.model_mode}", file=sys.stderr)
+    print(f"Provider policy digest: {result.provider_policy_digest}", file=sys.stderr)
+    if result.live_provider_configuration_digest is not None:
+        print(
+            f"Live-provider configuration digest: {result.live_provider_configuration_digest}",
+            file=sys.stderr,
+        )
+    if result.live_requirements is not None:
+        requirements = result.live_requirements
+        print(
+            "Live providers: "
+            f"model={requirements.model.provider}/{requirements.model.model}; "
+            f"market={requirements.market.provider}; news={requirements.news.provider}",
+            file=sys.stderr,
+        )
+        print(
+            "Provider accounts: "
+            f"model={requirements.model.account_reference} "
+            f"(tier={requirements.model.usage_tier}); "
+            f"market={requirements.market.account_reference} "
+            f"(plan={requirements.market.plan}, entitlement={requirements.market.entitlement}); "
+            f"news={requirements.news.account_reference} "
+            f"(plan={requirements.news.plan}, entitlement={requirements.news.entitlement})",
+            file=sys.stderr,
+        )
+        print(f"Rights reviewed at: {requirements.rights_reviewed_at.isoformat()}", file=sys.stderr)
+        print(
+            "Provider policies: "
+            f"model outbound={requirements.model.outbound_data_policy}; "
+            f"market display={requirements.market.display_policy}, "
+            f"retention={requirements.market.retention_policy}, "
+            f"outbound={requirements.market.outbound_data_policy}; "
+            f"news display={requirements.news.display_policy}, "
+            f"retention={requirements.news.retention_policy}, "
+            f"outbound={requirements.news.outbound_data_policy}; "
+            "automatic fallback=disabled; feature entitlement=not implemented",
+            file=sys.stderr,
+        )
+        print(
+            "Request limits: "
+            f"model/run={requirements.model.request_budget_per_run}; "
+            f"market/operation={requirements.market.request_budget_per_operation}; "
+            f"market/minute={requirements.market.requests_per_minute}; "
+            f"news/run={requirements.news.request_budget_per_run}; "
+            f"news/minute={requirements.news.requests_per_minute}; "
+            f"run deadline={requirements.run_deadline_seconds}s",
+            file=sys.stderr,
+        )
+        print(
+            "Cost limits: "
+            f"model=${requirements.model.monthly_usd_hard_limit}/month; "
+            f"market=${requirements.market.monthly_usd_hard_limit}/month; "
+            f"news={requirements.news.monthly_credits} credits and "
+            f"${requirements.news.monthly_usd_hard_limit}/month",
+            file=sys.stderr,
+        )
+        print(
+            f"Credential-free predecessor: {result.predecessor_deployment_id} "
+            f"({result.predecessor_activation_digest})",
+            file=sys.stderr,
+        )
+        for check in result.secret_version_checks:
+            version = check.version if check.version is not None else "not_materialized"
+            print(
+                f"Provider secret: {check.provider} -> {check.secret_id} "
+                f"({check.status}, version={version})",
+                file=sys.stderr,
+            )
+    effects = result.effects
+    print(
+        "Expected effects: "
+        f"foundation={effects.foundation_secret_metadata}; "
+        f"runtime={effects.runtime_secret_bindings}; "
+        f"IAM={effects.backend_secret_accessor_iam}; "
+        f"provider configuration={effects.provider_runtime_configuration}",
+        file=sys.stderr,
+    )
+    return _accept("Use this exact preflight result for deployment intent? [y/N] ")
+
+
+def _validate_preflight_result(
+    selection: PreflightResultSelection,
+    *,
+    qualification_kind: QualificationKind,
+    repository: RepositoryState,
+    project_id: str,
+    project_number: str,
+) -> None:
+    """Require the newest Stage 1 result to match current source, project, and intent kind.
+
+    The caller supplies already validated repository and project readback. This function performs
+    no file, environment, prompt, provider, or mutation operation and never falls back to an older
+    result when the newest record is stale or incompatible.
+    """
+
+    result = selection.result
+    bindings = {
+        "qualification kind": result.qualification_kind == qualification_kind,
+        "source revision": result.application_source_revision == repository.revision,
+        "source snapshot": result.source_snapshot_digest == repository.source_snapshot_digest,
+        "project ID": result.project_id == project_id,
+        "project number": result.project_number == project_number,
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise OperatorRecordError(
+            "newest preflight result is stale or incompatible: " + ", ".join(failures)
+        )
 
 
 def _active_gcloud_account(runner: GcloudCommandRunner) -> str:
@@ -152,6 +308,9 @@ def _success_document(
         "deployment_id": intent.deployment_id,
         "deployment_stage": intent.deployment_stage,
         "operation": "deployment-intent-create",
+        "provider_mode": intent.provider_mode,
+        "model_mode": intent.model_mode,
+        "preflight_result_digest": intent.preflight_result_digest,
         "qualification_kind": intent.qualification_kind,
         "record_directory": str(deployment_directory.relative_to(records_root)),
         "source_revision": intent.application_source_revision,
@@ -256,15 +415,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
         )
         if project.project_number is None:
             raise OperatorRecordError("provider-assigned project number is required")
-        runtime_environment = load_finance_environment(
-            os.environ,
-            selected.finance_environment_file,
+        runtime_environment = _runtime_overrides_from_finance_environment(
+            load_finance_environment(
+                os.environ,
+                selected.finance_environment_file,
+            )
         )
         qualification_kind = cast(QualificationKind, selected.qualification_kind)
-        runtime_profile = build_runtime_profile(
-            qualification_kind=qualification_kind,
-            runtime_overrides=runtime_environment,
-        )
         if not _confirm_readiness_access(
             project_id=project.project_id,
             qualification_kind=qualification_kind,
@@ -279,6 +436,25 @@ def main(arguments: Sequence[str] | None = None) -> int:
             allow_dirty=qualification_kind == "dirty",
         )
         store = OperatorRecordStore(selected.records_root)
+        preflight = store.latest_preflight_result(
+            qualification_kind,
+            diagnostics=active_diagnostics,
+        )
+        _validate_preflight_result(
+            preflight,
+            qualification_kind=qualification_kind,
+            repository=repository,
+            project_id=project_result.readback.project_id,
+            project_number=project_result.readback.project_number,
+        )
+        if not _confirm_preflight_result(preflight, records_root=selected.records_root):
+            raise OperatorRecordError("selected preflight result was not approved")
+        runtime_profile = build_runtime_profile(
+            qualification_kind=qualification_kind,
+            runtime_overrides=runtime_environment,
+            preflight_result=preflight.result,
+            preflight_result_digest=preflight.digest,
+        )
         previous = store.latest_attachment_revision()
         if qualification_kind == "release" and not store.has_candidate_transaction():
             raise OperatorRecordError(
@@ -293,10 +469,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
             previous_attachment_revision=previous,
             runtime_profile=runtime_profile,
             approved_at=datetime.now(UTC),
+            preflight_result=preflight.result,
         )
         if not _confirm_intent(intent):
             raise OperatorRecordError("deployment intent was not approved")
-        directory = store.write_intent(intent, runtime_profile)
+        directory = store.write_intent(intent, runtime_profile, preflight.result)
         result = _success_document(intent, directory, selected.records_root)
         if selected.result_file is not None:
             _write_result_file(selected.result_file, result, active_diagnostics)

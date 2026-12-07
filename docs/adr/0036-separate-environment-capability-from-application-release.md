@@ -95,20 +95,53 @@ activation predecessor, or authorize production.
 
 ### Profile resolution
 
-Make passes an optional profile parameter through unchanged. An omitted command parameter remains
-absent; Make and the application settings loader do not choose the deployment profile. The
-deployment executor resolves intent in this order:
+Make accepts no provider or model parameter. The strict `.env/.finance.env` data file may carry
+`AIFA_PROVIDER_MODE`, `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, `AIFA_MODEL`, optional exact
+`AIFA_PREDECESSOR_DEPLOYMENT_ID`, and optional positive numeric selectors for existing enabled
+provider-secret versions; when the modes are absent or incomplete, the deployment executor resolves
+the missing mode selection interactively in this order:
 
-1. an explicit command parameter, when present;
-2. explicitly supplied deployment environment selectors;
-3. an interactive prompt for unresolved intent; and
-4. `credential_free` only when the prompt asks whether to configure live mode and the operator
+1. provider/model selectors present in `.env/.finance.env`;
+2. interactive deployment-profile prompts for unresolved selectors; and
+3. `credential_free` only when the prompt asks whether to configure live mode and the operator
    declines or accepts the empty negative default.
 
-Lower-precedence input may fill a missing value but may not contradict an explicit higher-
-precedence selection. The executor displays the complete resolved profile, required provider
-inputs, bindings, IAM effects, and cloud-asset changes before approval and immutable Deployment
-Intent creation.
+The resolver never takes these modes from Make or a general process-environment override. The
+live-model prompt displays the only currently supported value, `openai_live`; an empty answer
+accepts that displayed default, while a non-empty unsupported value fails closed. The
+executor displays the complete resolved profile, required provider inputs, bindings, IAM effects,
+and cloud-asset changes before approval and immutable Deployment Intent creation. Before asking
+whether to preserve a standalone preflight result, it also renders the exact bounded non-secret
+record that approval would write. An approved result is an append-only Stage 3.1 input rather than
+review-only history. Intent execution discovers the unique newest canonical record for its
+qualification kind by embedded `resolved_at`, validates it against current source/snapshot and
+Finance project readback, displays its relevant values, and requires approval to use that exact
+digest. It neither accepts a result path nor falls back to an older record. The complete Candidate
+wizard and independent intent command use this same discovery path; no temporary result transport
+or Make parameter exists.
+
+Live resolution reads its configuration-only baseline from the version-controlled
+`contracts/deployment/live-provider-configuration.v1.json`. That contract binds the active
+provider policy, current workload selection baseline/limits, fixed owner-only constraints, cost
+ceilings, and stable secret IDs while explicitly inheriting neither a historical qualification nor
+historical cloud state. It owns neither target environment nor secret replication placement.
+Optional `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` values override its model
+selection before validation and review. The executor resolves an eligible predecessor activation
+from the exact `AIFA_PREDECESSOR_DEPLOYMENT_ID` only when its deterministic operator-record path
+contains a successful credential-free Application Activation Record. An absent, malformed,
+record-missing, or wrong-project selector causes one exact deployment-ID prompt; the prompted
+transaction uses an existing record unchanged or, when the record is absent, locally normalizes it
+from that transaction's successful credential-free Candidate qualification and exact bound
+Finance artifacts. That historical normalization reads no App Platform repository or cloud state,
+uses the same closed Application Activation Record contract as registration verification, and
+fails when successful local proof is unavailable. The executor accepts neither an operator-
+selected record path nor an implicit newest activation and requires a fresh rights/terms
+confirmation. The single `app-platform-registration-verify` operator command remains the normal
+producer: it validates durable Platform state and idempotently writes the same Finance-owned
+activation record; no separate activation-record Make task exists.
+Absence of an enabled provider-secret version is a valid `not_materialized` first-install state,
+not a different configuration; exact enabled versions become mandatory at capability activation
+before attachment resolution.
 
 `AIFA_PROVIDER_MODE` currently accepts only `credential_free` or `live`.
 `AIFA_MODEL_MODE=credential_free` is valid and required only when

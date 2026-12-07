@@ -227,8 +227,10 @@ def load_attachment_configuration(
 
     ``.gcp.env`` supplies only the project identity and must agree with the approved intent. Every
     workload value, path, and digest comes from canonical records beneath ``deployment_directory``;
-    `.finance.env` is consumed only while creating and freezing the intent's non-secret runtime
-    profile. No provider, Terraform, network, credential, or mutation operation occurs.
+    `.finance.env` diagnostic overrides are consumed only while creating and freezing the intent's
+    non-secret runtime profile; its provider/model selectors are resolved by preflight and the
+    later live-aware intent consumer. No provider, Terraform, network, credential, or mutation
+    operation occurs.
     """
 
     selected = os.environ if environment is None else environment

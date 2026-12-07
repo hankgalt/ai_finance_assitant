@@ -62,10 +62,20 @@ def test_candidate_wizard_reads_intent_result_from_dedicated_machine_channel(
     make_adapter = """#!/usr/bin/env bash
 set -euo pipefail
 case " $* " in
+  *" app-platform-candidate-runs-preflight "*)
+    for argument in "$@"; do
+      case "$argument" in
+        PREFLIGHT_RESULT_FILE=*)
+          exit 91
+          ;;
+      esac
+    done
+    ;;
   *" app-platform-deployment-intent "*)
     emit_result() {
-      printf '{"deployment_id":"%s","record_directory":"%s"}\\n' \
+      printf '{"deployment_id":"%s","record_directory":"%s",' \
         "$FAKE_DEPLOYMENT_ID" "$FAKE_RECORD_DIRECTORY"
+      printf '"provider_mode":"credential_free","model_mode":"credential_free"}\\n'
     }
     result_file=""
     for argument in "$@"; do
@@ -187,6 +197,19 @@ def test_candidate_wizard_orders_only_finance_owned_handoff_preparation() -> Non
     assert "operator_cli compile-handoff" not in wizard
 
 
+def test_candidate_wizard_stops_live_after_stage_3_1_until_foundation_exists() -> None:
+    """Permit live intent creation but prevent later unimplemented cloud preparation."""
+
+    wizard = WIZARD.read_text(encoding="utf-8")
+    intent = wizard.index('stage "Create the immutable Finance deployment intent"')
+    stop = wizard.index('if [[ "$RESOLVED_PROVIDER_MODE" == "live" ]]')
+    bundle = wizard.index('stage "Import the prerequisite Platform Integration Bundle"')
+
+    assert intent < stop < bundle
+    assert "M12-W5 Stage 3.1 passed" in wizard
+    assert "Stopping before Platform bundle import and cloud mutation" in wizard
+
+
 def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
     """Expose one ordered resumable Finance preparation surface used by the Candidate wizard."""
 
@@ -240,12 +263,20 @@ def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:
         "\n\n", maxsplit=1
     )[0]
 
-    assert (
-        'make app-platform-candidate-runs-preflight QUALIFICATION_KIND="$QUALIFICATION_KIND"'
-        in wizard
-    )
+    assert 'make app-platform-candidate-runs-preflight "${PREFLIGHT_ARGUMENTS[@]}"' in wizard
+    assert "PREFLIGHT_RESULT_FILE" not in wizard
+    assert '"PREFLIGHT_RECORD_APPROVED=true"' in wizard
+    assert "RESOLVED_PROVIDER_MODE=$(jq -er '.provider_mode' \"$INTENT_RESULT\")" in wizard
     assert "finance_assistant_infrastructure.candidate_preflight" in target
     assert '--qualification-kind "$(QUALIFICATION_KIND)"' in target
+    assert "--result-file" not in target
+    assert "--result-write-approved" in target
+    assert "--provider-mode" not in target
+    assert "--model-mode" not in target
+    assert "${PROVIDER_MODE:-}" not in wizard
+    assert "${MODEL_MODE:-}" not in wizard
+    assert "--live-provider-requirements-file" not in target
+    assert "--predecessor-activation-record-file" not in target
     assert "$(MAKE) app-platform-infrastructure-check" in target
 
 
@@ -465,3 +496,110 @@ def test_deployment_intent_make_target_forwards_optional_private_result_file() -
     assert completed.returncode == 0, completed.stderr
     assert "--result-file" in completed.stdout
     assert "/tmp/finance-intent-result.json" in completed.stdout
+
+
+def test_preflight_make_target_leaves_profile_and_records_to_execution() -> None:
+    """Keep modes, configuration, and predecessor discovery inside deployment execution."""
+
+    base = [
+        "make",
+        "-n",
+        "--no-print-directory",
+        "app-platform-candidate-preflight",
+        "QUALIFICATION_KIND=candidate",
+    ]
+    completed = subprocess.run(
+        base,
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "--provider-mode" not in completed.stdout
+    assert "--model-mode" not in completed.stdout
+    assert "--live-provider-requirements-file" not in completed.stdout
+    assert "--predecessor-activation-record-file" not in completed.stdout
+    assert "--result-file" not in completed.stdout
+    assert "PREFLIGHT_RESULT_FILE" not in completed.stdout
+
+
+def test_preflight_make_target_does_not_require_a_result_consumer() -> None:
+    """Keep the established direct preflight command free of transport-only parameters."""
+
+    completed = subprocess.run(
+        [
+            "make",
+            "-n",
+            "--no-print-directory",
+            "app-platform-candidate-preflight",
+            "QUALIFICATION_KIND=dirty",
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "PREFLIGHT_RESULT_FILE is required" not in completed.stdout
+    assert (
+        "--result-file"
+        not in completed.stdout.split("make app-platform-infrastructure-check", maxsplit=1)[0]
+    )
+    assert (
+        "--result-write-approved"
+        not in completed.stdout.split("make app-platform-infrastructure-check", maxsplit=1)[0]
+    )
+
+
+def test_full_candidate_wizard_alone_inherits_preflight_record_approval() -> None:
+    """Skip the second approval only when the enclosing wizard owns the complete run."""
+
+    completed = subprocess.run(
+        [
+            "make",
+            "-n",
+            "--no-print-directory",
+            "app-platform-candidate-runs-preflight",
+            "QUALIFICATION_KIND=dirty",
+            "PREFLIGHT_RECORD_APPROVED=true",
+        ],
+        cwd=REPO_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    preflight = completed.stdout.split("make app-platform-infrastructure-check", maxsplit=1)[0]
+    assert "--result-write-approved" in preflight
+
+
+def test_preflight_make_target_hides_internal_cli_plumbing() -> None:
+    """Start the operator experience at profile resolution rather than the Python invocation."""
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-candidate-preflight:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    first_recipe_line = next(line for line in target.splitlines() if line.startswith("\t"))
+
+    assert first_recipe_line.startswith("\t@")
+
+
+def test_preflight_wrapper_hides_recursive_make_and_omits_empty_result_transport() -> None:
+    """Show bounded stage messages without exposing submake plumbing or empty arguments."""
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-candidate-runs-preflight:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    recursive_make = next(
+        line for line in target.splitlines() if "$(MAKE) app-platform-candidate-preflight" in line
+    )
+
+    assert recursive_make.startswith("\t@")
+    assert '\n\t\tPREFLIGHT_RESULT_FILE="$(PREFLIGHT_RESULT_FILE)"' not in target
+    assert "$(if $(strip $(PREFLIGHT_RESULT_FILE))" not in target
+    assert "\\n Resolving and validating the deployment profile...\\n" not in target

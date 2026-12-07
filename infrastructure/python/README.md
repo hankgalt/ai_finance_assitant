@@ -4,7 +4,9 @@ This independently installable package currently owns Finance GCP project operat
 credential-free Terraform plan qualification, GCP project and Cloud Run target readback, and
 fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment configuration,
 all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
-operator checks. It depends only on
+operator checks. M12-W5 Stage 1 adds deployment-profile resolution, complete private live-provider
+requirements validation, credential-free predecessor activation recording/validation, metadata-
+only Secret Manager version checks, and one bounded private preflight result. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
 enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
@@ -33,27 +35,35 @@ host/subnet grants; this package never performs those platform mutations.
 scope, billing account, bounded monthly-budget selection, and the global non-secret `FA_DEBUG`
 operator preference. The top-level Makefile safely injects only that diagnostic preference into
 infrastructure operator targets; it is not exported into verification or application test
-processes, and an explicit process value overrides the file. `.env/.finance.env` now accepts only
-allow-listed non-secret diagnostic/observability
-overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
+processes, and an explicit process value overrides the file. `.env/.finance.env` accepts the
+non-secret `AIFA_PROVIDER_MODE`/`AIFA_MODEL_MODE` selector pair, optional
+`AIFA_MODEL_PROVIDER`/`AIFA_MODEL` overrides, an optional exact
+`AIFA_PREDECESSOR_DEPLOYMENT_ID`, optional positive numeric existing provider-secret version
+selectors, and allow-listed diagnostic/observability overrides. Process values may
+override only the diagnostic settings; deployment selectors come from this file or the interactive
+deployment-profile resolver. Deployment stage,
+source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
-generated into immutable operator records. Provider and model mode are fixed to `credential_free`
-for the implemented M12-W4 transaction. M12-W5 is planned to resolve an explicit deployment
-profile, persist the complete non-secret live requirements, and create a separate immutable Live
-Provider Capability activation record. Successful live qualification leaves `live` as the desired
-staging profile; credential-free restoration is not an M12-W5 condition. Provider credentials and
-every other secret payload remain outside both files and enter Secret Manager only through the
-separately approved path.
+generated into immutable operator records. M12-W5 Stage 1 now resolves provider and model mode
+before profile-specific preflight, and Stage 3.1 consumes the newest approved compatible durable
+result to create either a credential-free or live immutable intent/profile. Successful future live
+qualification leaves `live` as the desired staging profile; credential-free restoration is not an
+M12-W5 condition. Provider
+credentials and every other secret payload remain outside both files and enter Secret Manager only
+through the separately approved path.
 
-### Planned M12-W5 extension
+### M12-W5 staged extension
 
-M12-W5 will extend the existing transaction in six dependent, independently reviewable
+M12-W5 extends the existing transaction in six dependent, independently reviewable
 checkpoints: profile resolution followed by profile-aware preflight; immutable live intent/profile;
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
 resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. This section is an implementation
-plan, not a claim that the current package can deploy or qualify the live profile.
+all unrelated execution stages remain structurally unchanged. Checkpoints 1 and 2 are implemented
+and deterministically tested on the M12-W5 work branch. Checkpoints 3 through 6 remain
+unimplemented; the complete Candidate wizard can create the exact live transaction but then stops
+before Platform bundle import or cloud mutation because foundation secret metadata is the next
+checkpoint. The current package cannot yet deploy or qualify the live profile.
 
 Foundation will own durable model, market, and news Secret Manager containers and their stable
 non-secret metadata. The capability-activation operation will verify exact positive enabled
@@ -62,16 +72,100 @@ resolution. Attachments will own only the selected release's runtime settings, e
 references, and runtime access grants. A credential-free attachment may therefore remove runtime
 bindings without deleting the durable capability.
 
-Before starting Candidate or Release qualification, run
-`make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
-Candidate revision or use `QUALIFICATION_KIND=release` for an exact pushed `main` revision. The
-read-only gate requires a clean worktree, exact `HEAD` at its configured upstream, working GitHub
+Before starting Candidate or Release qualification, run the shared preflight. Make accepts no
+provider-mode or model-mode parameter. Deployment execution reads optional `AIFA_PROVIDER_MODE` and
+`AIFA_MODEL_MODE` selectors from `.env/.finance.env`, then interactively resolves missing selectors:
+
+```bash
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
+```
+
+After the direct command displays the complete resolved profile, effects, and exact bounded
+non-secret record, it asks whether to preserve that successful result as owner-private history.
+Approval creates a new
+mode-0600
+`.operator-records/staging/preflight/<qualification-kind>/<run-id>/records/preflight-result.json`;
+declining leaves no preflight-history record and does not turn successful preflight checks into a
+failure. Historical activation normalization, when needed, remains an independent immutable
+transaction record. The
+complete Candidate wizard inherits approval to preserve this record and therefore does not repeat
+that prompt. No temporary result copy, `PREFLIGHT_RESULT_FILE`, or result-path operator input
+exists. `app-platform-deployment-intent` discovers the unique newest canonical durable record for
+the requested qualification kind by embedded `resolved_at`, validates the current source/snapshot,
+project, and kind without falling back to an older record, displays its relevant non-secret values,
+and asks whether to use that exact digest. It then stores a canonical copy at
+`inputs/preflight-result.json` in the immutable transaction.
+
+Only an empty/negative live-mode prompt answer selects `credential_free`. After a positive live
+answer, an empty response to `Select live model mode (openai_live)` accepts that displayed default;
+a non-empty unsupported mode or other missing live input is an error. Use
+`QUALIFICATION_KIND=release` only for an exact pushed `main`
+revision. The externally read-only gate requires a clean worktree, exact `HEAD` at its configured upstream,
+working GitHub
 CLI authentication, one active gcloud account, an active gcloud project equal to
 `FA_GCP_PROJECT_ID`, working application-default credentials, and an exact project-number,
 parent, billing, lifecycle, and service readback matching `.env/.gcp.env`, plus the exact Cloud Run
 service-agent project-policy binding. It then runs the current M12 Terraform and two-attachment
 contract gate. In normal mode, authenticated identities, billing details, tokens, and raw provider
 output are not printed.
+
+For `live`, Stage 1 reads the version-controlled
+`contracts/deployment/live-provider-configuration.v1.json` baseline. That configuration-only
+contract contains the selected OpenAI/Massive/Tavily profile, active provider-policy binding,
+owner-only constraints, workload budgets/rates/deadline, cost ceilings, and stable secret IDs. Its
+extraction provenance explicitly inherits neither historical qualification nor historical cloud
+state. It owns neither target environment nor secret replication placement. Optional
+`AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` values from `.env/.finance.env` override
+the baseline selection before validation and review. The operator must confirm current accounts,
+terms, rights, policies, budgets, and cost limits during every live preflight. Select the modes in
+`.env/.finance.env` and add model overrides only when needed:
+
+```dotenv
+AIFA_PROVIDER_MODE=live
+AIFA_MODEL_MODE=openai_live
+# AIFA_MODEL_PROVIDER=openai
+# AIFA_MODEL=gpt-6.1-sol
+# AIFA_PREDECESSOR_DEPLOYMENT_ID=20261205T070416Z-ab52a1bfca82-r35
+```
+
+Then run preflight without a requirements-file or predecessor-file argument:
+
+```bash
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
+```
+
+Live preflight uses a valid `AIFA_PREDECESSOR_DEPLOYMENT_ID` only when its deterministic Candidate
+or Release path contains a successful credential-free Application Activation Record for the
+selected project. An omitted, malformed, record-missing, or wrong-project value causes one exact
+deployment-ID prompt. The prompted transaction uses an existing record unchanged; if it is absent,
+preflight verifies a successful credential-free Candidate qualification and every bound local
+Finance artifact, writes the same closed activation schema used by registration verification, and
+continues without reading the App Platform repository or cloud state. Preflight verifies the
+recorded source exists and never accepts an operator-supplied record path.
+For each model, selected market, and news secret, it lists only Secret Manager metadata. An absent
+container or a container with no enabled version is recorded as `not_materialized`; one enabled
+version is derived, while multiple enabled versions require `.finance.env` or interactive
+selection. No planned version is invented and no `secrets versions access` operation is permitted.
+Capability activation must later prove exact enabled positive numeric versions before attachment
+resolution.
+
+After a credential-free Application Release has complete target readback, verify durable App
+Platform registration and create or exactly reuse its predecessor activation record with the one
+operator command:
+
+```bash
+make app-platform-registration-verify \
+  DEPLOYMENT_ID=<credential-free-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=/absolute/path/to/apps-platform
+```
+
+This command validates the stored canonical `api`/`web` readback and durable Platform registration,
+then writes only
+`records/application-activation.v1.json` inside the ignored private transaction. It does not call
+Terraform, mutate cloud or Platform state, require qualification, or permit a dirty transaction to
+become a predecessor.
 
 Candidate preflight is the first complete adopter of the repository error-handling and diagnostic
 logging standard. Its project-file, Git, GitHub CLI, and gcloud adapters classify process/filesystem
@@ -119,13 +213,14 @@ dedicated machine document. Interactive prompts, Make recipe output, and the hum
 copy remain presentation output and are never parsed. Standalone intent creation does not require
 the result-file variable.
 
-M12-W5 will replace the fixed credential-free presentation at this interface with the resolved
-profile and its complete non-secret provider, foundation, runtime-binding, and IAM effects. Make
-will not synthesize a default for an omitted profile parameter. The deployment executor will use
-explicit command input, then explicit deployment-environment selectors, then the interactive
-live-mode prompt; only a negative or empty-negative response will select `credential_free`.
-Profile-specific preflight begins only after that resolution and emits a bounded private result.
-Intent creation consumes that exact result and does not apply another default or prompt.
+M12-W5 Stage 1 replaces the fixed credential-free preflight presentation with the resolved profile
+and its complete non-secret provider, foundation, runtime-binding, and IAM effects. Make does not
+synthesize a default for an omitted profile parameter. The bounded no-overwrite mode-0600 result
+contains the exact source/project, resolved profile, complete live requirements when applicable,
+predecessor activation digest, secret metadata outcomes, current provider-policy digest, and
+effects; it contains no secret/provider payload, authenticated identity, prompt, or raw command
+output. Stage 3.1 consumes that exact result without another profile default or resolution prompt;
+its separate approval prompt confirms which discovered record will be bound into the intent.
 
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
@@ -275,8 +370,8 @@ Handoff Request. It invokes no App Platform repository task and stops with the d
 bundle, and handoff-request paths. The operator must then switch manually to the App Platform
 operator identity and repository for Platform-owned handoff compilation and registration.
 
-Verify the complete Candidate registration in place, without copying Platform-owned artifacts or
-writing a Finance record:
+Verify the complete Candidate registration in place, without copying Platform-owned artifacts, and
+create or exactly reuse its bounded Finance activation record:
 
 ```bash
 make app-platform-registration-verify \
@@ -284,9 +379,10 @@ make app-platform-registration-verify \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
 ```
 
-This read-only qualification check binds the Finance request to the durable current handoff family,
-registration record, compiled generation, provider readback, and stable active-generation pointer.
-It is independent of owner bootstrap.
+This Platform-read-only check binds the Finance request to the durable current handoff family,
+registration record, compiled generation, provider readback, and stable active-generation pointer,
+then writes `records/application-activation.v1.json` through the shared closed contract. It is
+independent of owner bootstrap.
 
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 

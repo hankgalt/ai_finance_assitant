@@ -5,8 +5,11 @@ the current milestone selection, the next milestone, the next work item, and the
 every adopted milestone. The [implementation-plan index](../04_implementation_plan.md) separately
 owns shared delivery rules, milestone ordering, dependencies, release sequencing, and stop
 conditions. Each sequenced file in this directory owns the complete specification and delivery
-history for its listed milestone or consolidated parent/extension milestone group. Consolidation
-does not merge milestone identities, status, dependencies, acceptance gates, or delivery records.
+history for its listed milestone or consolidated parent/extension milestone group. A milestone may
+delegate one active Work-Item's detailed implementation order and checkpoint status to a single
+file under `work-items/` when the milestone links that file as the sole implementation-plan
+authority. Consolidation or delegation does not merge milestone identities, status, dependencies,
+acceptance gates, or delivery records.
 
 ## Current repository work status
 
@@ -22,15 +25,16 @@ Status snapshot: 2026-12-06
   passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
   reread the original active owner and consumed bootstrap singleton unchanged, removed the
   temporary IAM database user, and left the Cloud SQL Data API disabled.
-- **Current Work-Item:** Complete M12-W5 from the successful credential-free predecessor
+- **Current Work-Item:** Complete [M12-W5](work-items/M12_W5_owner_only_live_provider_staging_candidate.md)
+  from the successful credential-free predecessor
   baseline. Select and validate a clean successor when needed, install the durable Live Provider
   Capability, activate and qualify the complete owner-only `live` staging profile, and retain
   least-data provider evidence. Dirty executions may diagnose the journey but persist no
   qualification.
-- **Immediate next step:** On `feat/platform-adoption-qualification`, implement M12-W5 as six
-  ordered checkpoints: Stage 1 profile resolution followed by profile-specific preflight; Stage
-  3.1 immutable live intent/profile;
-  foundation-owned durable provider secret metadata; one post-migration, pre-resolution capability
+- **Immediate next step:** On `feat/platform-adoption-qualification`, continue M12-W5 at checkpoint
+  3, foundation-owned durable provider secret metadata. Checkpoints 1 and 2 now implement Stage 1
+  profile resolution/profile-specific preflight and Stage 3.1 immutable live intent/profile with
+  durable preflight discovery and digest binding. The remaining checkpoints add one post-migration, pre-resolution capability
   activation record; live-aware resolution/attachment apply/readback; and Stage 7 live
   qualification. These are independently reviewable but operationally dependent: only the complete
   chain can pass the owner-only live-provider Candidate exit gate. Stage 2 bundle acquisition and
@@ -71,6 +75,12 @@ Every milestone plan records:
 - a consolidated delivery record after completion, including actual commands, results, failures,
   skips, security/privacy impact, limitations, and the next permitted work.
 
+An active Work-Item file under `work-items/` may own only the detailed checkpoint order, checkpoint
+status, operational dependencies, and Work-Item exit gate delegated by its parent milestone. The
+parent milestone continues to own scope, exclusions, milestone dependencies, qualification
+semantics, acceptance, and consolidated delivery history. The parent and Work-Item file must link
+each other and must not duplicate the delegated plan.
+
 A planned milestone must not contain invented completion evidence. A completed milestone keeps its
 delivery record in the same file rather than creating a separate milestone report. Current product
 policies, research, machine contracts, and evidence artifacts remain in their capability-owned
@@ -80,6 +90,9 @@ locations and are linked rather than copied.
 
 - Three-digit prefixes provide a stable presentation order. The dependency graph in the
   implementation-plan index remains authoritative when execution order differs.
+- Active delegated Work-Item files use `<milestone>_W<number>_<short_scope>.md` under
+  `docs/plans/work-items/` and are linked from their parent milestone and this dashboard while
+  current. They are not separate milestones or delivery records.
 - A completed `.1` extension may share its parent's sequenced file when the dashboard links directly
   to a stable section anchor and both milestone records remain complete. Keep the historical
   sequence rows and identifiers; do not renumber later files to close filename gaps.

@@ -87,7 +87,8 @@ span never overrides the recorded event timeline.
 
 This is an M12 Candidate gate, not the historical M11 private-demo Release Qualification above.
 After Finance prepares the exact non-`main` Candidate, App Platform registers its complete `web`
-and `api` handoff, `make app-platform-registration-verify` passes, and the durable owner exists,
+and `api` handoff, `make app-platform-registration-verify` passes and creates or reuses the local
+Application Activation Record, and the durable owner exists,
 run:
 
 ```bash

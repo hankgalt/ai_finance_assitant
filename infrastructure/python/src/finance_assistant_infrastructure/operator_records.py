@@ -10,9 +10,10 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -27,6 +28,11 @@ from pydantic import (
 
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
+
+if TYPE_CHECKING:
+    from finance_assistant_infrastructure.deployment_profile import (
+        DeploymentProfilePreflightResult,
+    )
 
 Digest = Annotated[
     str,
@@ -55,6 +61,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_OPERATOR_RECORDS_ROOT = REPO_ROOT / ".operator-records"
 INTENT_RELATIVE_PATH = Path("records/deployment-intent.v1.json")
 RUNTIME_PROFILE_RELATIVE_PATH = Path("records/runtime-profile.v1.json")
+PREFLIGHT_RESULT_RELATIVE_PATH = Path("records/preflight-result.json")
+PREFLIGHT_INPUT_RELATIVE_PATH = Path("inputs/preflight-result.json")
 RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
 INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
 PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
@@ -111,6 +119,21 @@ class _ClosedModel(BaseModel):
 RecordModel = TypeVar("RecordModel", bound=BaseModel)
 
 
+@dataclass(frozen=True)
+class PreflightResultSelection:
+    """Newest validated durable Stage 1 result selected for one intent execution.
+
+    ``path`` is the canonical append-only history location, ``result`` is the closed validated
+    non-secret profile record, and ``digest`` binds its canonical content. Constructing this value
+    performs no mutation; ``OperatorRecordStore.latest_preflight_result`` owns filesystem access,
+    path validation, deterministic ordering, and expected refusal behavior.
+    """
+
+    path: Path
+    result: DeploymentProfilePreflightResult
+    digest: Digest
+
+
 class RuntimeProfile(_ClosedModel):
     """Immutable non-secret runtime profile frozen with one deployment intent."""
 
@@ -120,8 +143,9 @@ class RuntimeProfile(_ClosedModel):
     target_environment: Literal["staging"] = "staging"
     qualification_kind: QualificationKind
     deployment_stage: DeploymentStage
-    provider_mode: Literal["credential_free"] = "credential_free"
-    model_mode: Literal["credential_free"] = "credential_free"
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    preflight_result_digest: Digest | None = None
     backend_overrides: dict[str, str] = Field(default_factory=dict)
     secret_payloads_recorded: Literal[False] = False
 
@@ -131,6 +155,11 @@ class RuntimeProfile(_ClosedModel):
 
         if self.deployment_stage != _deployment_stage(self.qualification_kind):
             raise ValueError("runtime stage does not match qualification kind")
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free":
+                raise ValueError("credential-free runtime requires credential-free model mode")
+        elif self.model_mode != "openai_live" or self.preflight_result_digest is None:
+            raise ValueError("live runtime requires a bound live preflight result")
         unsupported = sorted(set(self.backend_overrides) - SAFE_RUNTIME_OVERRIDE_KEYS)
         if unsupported:
             raise ValueError(f"runtime profile contains unsupported keys: {', '.join(unsupported)}")
@@ -162,6 +191,13 @@ class DeploymentIntent(_ClosedModel):
         le=2_147_483_647,
     )
     runtime_profile_digest: Digest
+    provider_mode: Literal["credential_free", "live"] | None = None
+    model_mode: Literal["credential_free", "openai_live"] | None = None
+    preflight_result_digest: Digest | None = None
+    provider_policy_digest: Digest | None = None
+    live_provider_configuration_digest: Digest | None = None
+    predecessor_activation_digest: Digest | None = None
+    predecessor_deployment_id: DeploymentId | None = None
     authenticated_gcloud_account: str = Field(min_length=3, max_length=320)
     approved_at: AwareDatetime
     approved: Literal[True] = True
@@ -191,6 +227,40 @@ class DeploymentIntent(_ClosedModel):
                 raise ValueError("first attachment revision must be one")
         elif self.attachment_revision != self.previous_attachment_revision + 1:
             raise ValueError("attachment revision must immediately follow its predecessor")
+        preflight_binding = (
+            self.provider_mode,
+            self.model_mode,
+            self.provider_policy_digest,
+        )
+        if self.preflight_result_digest is None:
+            if any(value is not None for value in preflight_binding) or any(
+                value is not None
+                for value in (
+                    self.live_provider_configuration_digest,
+                    self.predecessor_activation_digest,
+                    self.predecessor_deployment_id,
+                )
+            ):
+                raise ValueError("unbound intent cannot contain preflight-derived values")
+        elif any(value is None for value in preflight_binding):
+            raise ValueError("bound intent requires complete preflight identity")
+        elif self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_configuration_digest,
+                    self.predecessor_activation_digest,
+                    self.predecessor_deployment_id,
+                )
+            ):
+                raise ValueError("credential-free intent contains live preflight evidence")
+        elif (
+            self.model_mode != "openai_live"
+            or self.live_provider_configuration_digest is None
+            or self.predecessor_activation_digest is None
+            or self.predecessor_deployment_id is None
+        ):
+            raise ValueError("live intent preflight evidence is incomplete")
         return self
 
 
@@ -896,13 +966,35 @@ def build_runtime_profile(
     *,
     qualification_kind: QualificationKind,
     runtime_overrides: Mapping[str, str],
+    preflight_result: DeploymentProfilePreflightResult | None = None,
+    preflight_result_digest: str | None = None,
 ) -> RuntimeProfile:
-    """Derive the fixed M12 credential-free runtime profile from bounded overrides."""
+    """Derive one runtime profile from bounded overrides and an optional Stage 1 result.
+
+    Existing credential-free transactions that predate M12-W5 remain representable when both
+    preflight arguments are absent. New intent execution supplies the validated durable Stage 1
+    result and its canonical digest; live mode is never constructible without that binding. The
+    function performs no file, provider, prompt, environment, or mutation operation.
+    """
 
     deployment_stage = _deployment_stage(qualification_kind)
+    if (preflight_result is None) != (preflight_result_digest is None):
+        raise OperatorRecordError("runtime profile preflight binding is incomplete")
+    if preflight_result is not None:
+        if preflight_result.qualification_kind != qualification_kind:
+            raise OperatorRecordError("runtime profile preflight qualification kind disagrees")
+        if document_digest(preflight_result) != preflight_result_digest:
+            raise OperatorRecordError("runtime profile preflight digest disagrees")
     return RuntimeProfile(
         qualification_kind=qualification_kind,
         deployment_stage=deployment_stage,
+        provider_mode=(
+            preflight_result.provider_mode if preflight_result is not None else "credential_free"
+        ),
+        model_mode=(
+            preflight_result.model_mode if preflight_result is not None else "credential_free"
+        ),
+        preflight_result_digest=preflight_result_digest,
         backend_overrides=dict(sorted(runtime_overrides.items())),
     )
 
@@ -917,11 +1009,42 @@ def build_deployment_intent(
     previous_attachment_revision: int | None,
     runtime_profile: RuntimeProfile,
     approved_at: datetime,
+    preflight_result: DeploymentProfilePreflightResult | None = None,
 ) -> DeploymentIntent:
-    """Build one immutable intent after all displayed values receive approval."""
+    """Build one immutable intent after all displayed values receive approval.
+
+    New M12-W5 executions pass the exact selected Stage 1 model already bound by the runtime
+    profile. Legacy credential-free test and historical construction may omit it only when the
+    runtime profile has no preflight digest. The function validates all source, project, profile,
+    and digest relationships in memory and performs no external access or mutation.
+    """
 
     if approved_at.tzinfo is None or approved_at.utcoffset() is None:
         raise OperatorRecordError("approval time must be timezone-aware")
+    if (preflight_result is None) != (runtime_profile.preflight_result_digest is None):
+        raise OperatorRecordError("deployment intent preflight binding is incomplete")
+    if preflight_result is not None:
+        bindings = {
+            "qualification kind": preflight_result.qualification_kind == qualification_kind,
+            "source revision": (
+                preflight_result.application_source_revision == repository_state.revision
+            ),
+            "source snapshot": (
+                preflight_result.source_snapshot_digest == repository_state.source_snapshot_digest
+            ),
+            "project ID": preflight_result.project_id == project_id,
+            "project number": preflight_result.project_number == project_number,
+            "provider mode": preflight_result.provider_mode == runtime_profile.provider_mode,
+            "model mode": preflight_result.model_mode == runtime_profile.model_mode,
+            "digest": (
+                document_digest(preflight_result) == runtime_profile.preflight_result_digest
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "deployment intent preflight disagrees: " + ", ".join(failures)
+            )
     attachment_revision = (previous_attachment_revision or 0) + 1
     timestamp = approved_at.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     deployment_id = f"{timestamp}-{repository_state.revision[:12]}-r{attachment_revision}"
@@ -940,6 +1063,27 @@ def build_deployment_intent(
             attachment_revision=attachment_revision,
             previous_attachment_revision=previous_attachment_revision,
             runtime_profile_digest=document_digest(runtime_profile),
+            provider_mode=(
+                preflight_result.provider_mode if preflight_result is not None else None
+            ),
+            model_mode=(preflight_result.model_mode if preflight_result is not None else None),
+            preflight_result_digest=runtime_profile.preflight_result_digest,
+            provider_policy_digest=(
+                preflight_result.provider_policy_digest if preflight_result is not None else None
+            ),
+            live_provider_configuration_digest=(
+                preflight_result.live_provider_configuration_digest
+                if preflight_result is not None
+                else None
+            ),
+            predecessor_activation_digest=(
+                preflight_result.predecessor_activation_digest
+                if preflight_result is not None
+                else None
+            ),
+            predecessor_deployment_id=(
+                preflight_result.predecessor_deployment_id if preflight_result is not None else None
+            ),
             authenticated_gcloud_account=authenticated_gcloud_account,
             approved_at=approved_at,
         )
@@ -963,6 +1107,118 @@ class OperatorRecordStore:
         return (
             self.root / intent.target_environment / intent.qualification_kind / intent.deployment_id
         )
+
+    def preflight_record_path(
+        self,
+        result: DeploymentProfilePreflightResult,
+    ) -> Path:
+        """Return the canonical append-only history path for one validated Stage 1 result.
+
+        The embedded aware timestamp and source revision derive the run identifier. This method
+        performs no filesystem access or mutation and never treats a mutable pointer or file
+        modification time as ordering authority.
+        """
+
+        timestamp = result.resolved_at.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        record_id = f"{timestamp}-{result.application_source_revision[:12]}"
+        return (
+            self.root
+            / "staging"
+            / "preflight"
+            / result.qualification_kind
+            / record_id
+            / PREFLIGHT_RESULT_RELATIVE_PATH
+        )
+
+    def latest_preflight_result(
+        self,
+        qualification_kind: QualificationKind,
+        *,
+        diagnostics: OperatorDiagnostics | None = None,
+    ) -> PreflightResultSelection:
+        """Load the newest canonical durable preflight result for one qualification kind.
+
+        Every discovered append-only record is required to be an owner-private regular file whose
+        closed content agrees with its deterministic path and requested qualification kind. The
+        newest result is selected by its embedded aware ``resolved_at`` value, never filesystem
+        modification time. A missing set, malformed or misplaced record, or tied newest timestamp
+        is an expected ``OperatorRecordError``. Unexpected filesystem/parser failures are recorded
+        once when diagnostics are supplied. No file, provider, environment, or cloud state is
+        changed.
+        """
+
+        from finance_assistant_infrastructure.deployment_profile import (
+            DeploymentProfilePreflightResult,
+        )
+
+        qualification_root = self.root / "staging" / "preflight" / qualification_kind
+        try:
+            if not qualification_root.exists():
+                raise OperatorRecordError(
+                    "no approved preflight result exists for the requested qualification kind"
+                )
+            history_directories = (
+                self.root,
+                self.root / "staging",
+                self.root / "staging" / "preflight",
+                qualification_root,
+            )
+            for directory in history_directories:
+                if (
+                    directory.is_symlink()
+                    or not directory.is_dir()
+                    or directory.stat().st_mode & 0o077
+                ):
+                    raise OperatorRecordError("preflight result root is not owner-private")
+            paths = sorted(
+                qualification_root.glob(f"*/{PREFLIGHT_RESULT_RELATIVE_PATH.as_posix()}")
+            )
+            if not paths:
+                raise OperatorRecordError(
+                    "no approved preflight result exists for the requested qualification kind"
+                )
+            selections: list[PreflightResultSelection] = []
+            for path in paths:
+                for directory in (path.parent.parent, path.parent):
+                    if (
+                        directory.is_symlink()
+                        or not directory.is_dir()
+                        or directory.stat().st_mode & 0o077
+                    ):
+                        raise OperatorRecordError("preflight result path is not owner-private")
+                result = _read_model(
+                    path,
+                    DeploymentProfilePreflightResult,
+                    "preflight result",
+                )
+                if result.qualification_kind != qualification_kind:
+                    raise OperatorRecordError(
+                        "preflight result disagrees with its qualification namespace"
+                    )
+                if path != self.preflight_record_path(result):
+                    raise OperatorRecordError("preflight result disagrees with its canonical path")
+                selections.append(
+                    PreflightResultSelection(
+                        path=path,
+                        result=result,
+                        digest=document_digest(result),
+                    )
+                )
+            newest_at = max(selection.result.resolved_at for selection in selections)
+            newest = [
+                selection for selection in selections if selection.result.resolved_at == newest_at
+            ]
+            if len(newest) != 1:
+                raise OperatorRecordError("newest preflight result is ambiguous")
+            return newest[0]
+        except OperatorRecordError:
+            raise
+        except OSError as error:
+            raise OperatorRecordError("preflight result history could not be inspected") from error
+        except Exception as error:
+            if diagnostics is None:
+                raise
+            raise diagnostics.unexpected("select-preflight-result", error) from error
 
     def latest_attachment_revision(
         self, target_environment: Literal["staging"] = "staging"
@@ -1007,11 +1263,49 @@ class OperatorRecordStore:
         self,
         intent: DeploymentIntent,
         runtime_profile: RuntimeProfile,
+        preflight_result: DeploymentProfilePreflightResult | None = None,
     ) -> Path:
-        """Atomically create one private immutable transaction directory."""
+        """Atomically create one private immutable transaction directory.
+
+        A preflight-bound intent requires the exact validated Stage 1 model and stores a canonical
+        copy under ``inputs/``. Legacy credential-free records without a preflight digest remain
+        writable for deterministic compatibility tests and readable historical transactions. The
+        operation creates only the new owner-private transaction and never modifies its selected
+        durable preflight-history source.
+        """
 
         if document_digest(runtime_profile) != intent.runtime_profile_digest:
             raise OperatorRecordError("runtime profile digest does not match deployment intent")
+        if (preflight_result is None) != (intent.preflight_result_digest is None):
+            raise OperatorRecordError("deployment transaction preflight binding is incomplete")
+        if preflight_result is not None:
+            bindings = {
+                "intent digest": (
+                    document_digest(preflight_result) == intent.preflight_result_digest
+                ),
+                "runtime digest": (
+                    document_digest(preflight_result) == runtime_profile.preflight_result_digest
+                ),
+                "qualification kind": (
+                    preflight_result.qualification_kind == intent.qualification_kind
+                ),
+                "source revision": (
+                    preflight_result.application_source_revision
+                    == intent.application_source_revision
+                ),
+                "source snapshot": (
+                    preflight_result.source_snapshot_digest == intent.source_snapshot_digest
+                ),
+                "project ID": preflight_result.project_id == intent.project_id,
+                "project number": preflight_result.project_number == intent.project_number,
+                "provider mode": preflight_result.provider_mode == intent.provider_mode,
+                "model mode": preflight_result.model_mode == intent.model_mode,
+            }
+            failures = sorted(name for name, valid in bindings.items() if not valid)
+            if failures:
+                raise OperatorRecordError(
+                    "deployment transaction preflight disagrees: " + ", ".join(failures)
+                )
         destination = self.deployment_directory(intent)
         if destination.exists():
             raise OperatorRecordError("deployment transaction already exists")
@@ -1027,6 +1321,11 @@ class OperatorRecordStore:
                 temporary / RUNTIME_PROFILE_RELATIVE_PATH,
                 runtime_profile.model_dump(mode="json"),
             )
+            if preflight_result is not None:
+                _write_private_json(
+                    temporary / PREFLIGHT_INPUT_RELATIVE_PATH,
+                    preflight_result.model_dump(mode="json"),
+                )
             for relative in (
                 Path("inputs"),
                 Path("terraform/bootstrap"),
@@ -1041,9 +1340,15 @@ class OperatorRecordStore:
             ):
                 (temporary / relative).mkdir(mode=0o700, parents=True, exist_ok=True)
             os.replace(temporary, destination)
+        except OperatorRecordError:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
         except OSError as error:
             shutil.rmtree(temporary, ignore_errors=True)
             raise OperatorRecordError("deployment transaction could not be created") from error
+        except Exception:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
         return destination
 
     def load_intent(self, deployment_directory: Path) -> DeploymentIntent:
@@ -1075,6 +1380,54 @@ class OperatorRecordStore:
         ):
             raise OperatorRecordError("runtime profile disagrees with deployment intent")
         return profile
+
+    def load_preflight_result(
+        self,
+        deployment_directory: Path,
+    ) -> DeploymentProfilePreflightResult:
+        """Load and cross-check the exact Stage 1 result bound into one new transaction.
+
+        Historical credential-free transactions without this M12-W5 binding are refused by this
+        accessor but remain loadable through their intent and runtime-profile accessors. The method
+        reads only the canonical owner-private transaction input and performs no mutation or
+        provider access.
+        """
+
+        from finance_assistant_infrastructure.deployment_profile import (
+            DeploymentProfilePreflightResult,
+        )
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        if intent.preflight_result_digest is None or profile.preflight_result_digest is None:
+            raise OperatorRecordError("deployment transaction has no bound preflight result")
+        result = _read_model(
+            directory / PREFLIGHT_INPUT_RELATIVE_PATH,
+            DeploymentProfilePreflightResult,
+            "deployment preflight input",
+        )
+        bindings = {
+            "intent digest": document_digest(result) == intent.preflight_result_digest,
+            "runtime digest": document_digest(result) == profile.preflight_result_digest,
+            "qualification kind": result.qualification_kind == intent.qualification_kind,
+            "source revision": (
+                result.application_source_revision == intent.application_source_revision
+            ),
+            "source snapshot": result.source_snapshot_digest == intent.source_snapshot_digest,
+            "project ID": result.project_id == intent.project_id,
+            "project number": result.project_number == intent.project_number,
+            "provider mode": (
+                result.provider_mode == intent.provider_mode == profile.provider_mode
+            ),
+            "model mode": result.model_mode == intent.model_mode == profile.model_mode,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "deployment preflight input disagrees: " + ", ".join(failures)
+            )
+        return result
 
     def find_deployment(self, deployment_id: str) -> Path:
         """Resolve one exact transaction ID without a mutable latest/current pointer."""

@@ -1,11 +1,23 @@
-"""Strict non-secret runtime-override loading for Finance deployments."""
+"""Strict non-secret environment-profile loading for Finance deployments."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
 
-FINANCE_ENVIRONMENT_KEYS = frozenset(
+DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS = frozenset(
+    {
+        "AIFA_PROVIDER_MODE",
+        "AIFA_MODEL_PROVIDER",
+        "AIFA_MODEL_MODE",
+        "AIFA_MODEL",
+        "AIFA_PREDECESSOR_DEPLOYMENT_ID",
+        "AIFA_OPENAI_SECRET_VERSION",
+        "AIFA_MARKET_SECRET_VERSION",
+        "AIFA_NEWS_SECRET_VERSION",
+    }
+)
+RUNTIME_OVERRIDE_ENVIRONMENT_KEYS = frozenset(
     {
         "AIFA_LOG_LEVEL",
         "AIFA_OBSERVABILITY_MODE",
@@ -15,6 +27,7 @@ FINANCE_ENVIRONMENT_KEYS = frozenset(
         "AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS",
     }
 )
+FINANCE_ENVIRONMENT_KEYS = DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS | RUNTIME_OVERRIDE_ENVIRONMENT_KEYS
 
 
 class FinanceEnvironmentError(ValueError):
@@ -25,13 +38,17 @@ def load_finance_environment(
     environment: Mapping[str, str],
     environment_file: Path,
 ) -> dict[str, str]:
-    """Load one optional allow-listed non-secret runtime profile with process overrides.
+    """Load one optional allow-listed non-secret Finance profile with process overrides.
 
     ``environment_file`` is read as UTF-8 data without shell evaluation; a missing file is treated
-    as empty. Only the small observability/diagnostic override set is accepted. Deployment stage,
-    revisions, images, document paths/digests, provider modes, secret references, and secret
-    payloads are intentionally unsupported because immutable operator records or repository policy
-    own them. A process value may replace its file value. The function performs no external access.
+    as empty. Only provider/model deployment selectors, one optional predecessor deployment ID,
+    optional positive numeric provider-secret version selectors, and the small
+    observability/diagnostic override set are accepted. Deployment stage, source revisions, images,
+    document paths/digests, secret identifiers, and secret payloads remain unsupported because
+    immutable operator records or repository policy own them. A process value may replace a
+    diagnostic/runtime override, but deployment-profile selectors come only from this file or the
+    separate interactive resolver. The function performs no external access and does not validate
+    cross-field profile semantics.
     """
 
     file_values: dict[str, str] = {}
@@ -74,7 +91,7 @@ def load_finance_environment(
             value = value[1:-1]
         file_values[key] = value
 
-    for key in FINANCE_ENVIRONMENT_KEYS:
+    for key in RUNTIME_OVERRIDE_ENVIRONMENT_KEYS:
         if key in environment:
             file_values[key] = environment[key]
     return file_values

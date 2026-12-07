@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.37 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-06
+Version 1.41 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-06
 
 ## 1. Architecture principles
 
@@ -837,19 +837,25 @@ or imports the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
-overrides). `.env/.finance.env` is a separate,
-strict non-secret runtime-override profile limited to diagnostics and observability; it cannot
-select a project, target environment, qualification kind, stage, source or attachment revision,
-image, provider/model mode, secret, data service, document path, or digest. Deployment execution
-distinguishes an omitted profile parameter from an explicit value. It resolves each selector in
-order from the explicit command parameter, explicit deployment environment selectors, and the
-interactive prompt. Make does not materialize a profile default. If the selection is still absent,
-the prompt asks whether to configure live mode; only a negative or empty-negative answer resolves
-the deployment to `credential_free`. Lower-precedence inputs may fill absent fields but cannot
-contradict an explicit higher-precedence choice. The operator sees the complete resolved profile
-and effects before immutable intent creation. Application-local safe defaults remain distinct from
-this deployment decision. Neither environment file is executed as shell code or committed, and
-local developer credentials in `backend/.env` never enter cloud deployment tooling.
+overrides). `.env/.finance.env` is a separate strict non-secret profile. It may contain
+`AIFA_PROVIDER_MODE`, `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, `AIFA_MODEL`, optional exact
+`AIFA_PREDECESSOR_DEPLOYMENT_ID`, optional positive numeric existing provider-secret version
+selectors, and the allow-listed diagnostic/observability runtime overrides; it cannot select a
+project, target environment, qualification kind, stage,
+source or attachment revision, image, secret identifier or payload, data service, document path, or
+digest. Make exposes no provider or model parameter. Deployment execution first reads the optional
+mode pair from `.env/.finance.env`, then interactively resolves any missing mode selector. If
+provider mode remains absent, the prompt asks whether to configure live mode; only a negative or
+empty-negative answer resolves the deployment to `credential_free`. A live answer displays the
+only currently supported live model mode, `openai_live`, and an empty response accepts that shown
+default; a non-empty unsupported value fails closed. Optional
+model-provider, model-mode, and model values from the file override the corresponding selection
+baseline in the version-controlled live-provider configuration before validation and operator
+review.
+The operator sees the complete resolved profile and effects before immutable intent creation.
+Application-local safe defaults remain distinct from this deployment decision. Neither environment
+file is executed as shell code or committed, and local developer credentials in `backend/.env`
+never enter cloud deployment tooling.
 
 ADR-036 separates four identities: Environment Foundation, durable Live Provider Capability,
 source-bound Application Release, and resolved Deployment Environment Profile. The one-time
@@ -866,9 +872,9 @@ workflow or an intermediate top-level stage. Its changes have these exact positi
 
 | Execution position | M12-W5 change and produced dependency |
 |---|---|
-| **Stage 1 — profile resolution, then preflight** | Deployment execution first resolves one profile using command input, explicit deployment-environment selectors, then the live-mode prompt, and displays the complete result and effects. Only after resolution does preflight apply profile-specific checks. For `live`, it validates the complete model, selected market, and news configuration; current rights, terms, display/retention and outbound-data policy; request budgets and cost limits; an eligible credential-free Application Activation Record; existence of its recorded source revision; and successful predecessor registration and target validation. It requires positive numeric provider-version selectors and verifies enabled state when the selected Secret Manager resources already exist, without reading payloads. A first capability install may identify still-unmaterialized secret metadata as a post-foundation prerequisite, but may not proceed to attachment resolution until the exact versions exist and pass readback. Stage 1 emits one bounded private resolution result; no later stage may re-resolve the profile. |
+| **Stage 1 — profile resolution, then preflight** | Deployment execution first resolves one profile from optional `AIFA_PROVIDER_MODE`/`AIFA_MODEL_MODE` values in `.env/.finance.env` and then interactive prompts for missing mode selectors; Make supplies neither mode. An empty answer to `Select live model mode (openai_live)` accepts that displayed default, while a non-empty unsupported value fails. For `live`, it reads the version-controlled `contracts/deployment/live-provider-configuration.v1.json` baseline and overlays optional `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` values before validation and review. The contract owns neither target environment nor secret replication placement. A valid `AIFA_PREDECESSOR_DEPLOYMENT_ID` selects the exact deterministic Candidate or Release Application Activation Record; an absent, malformed, record-missing, or wrong-project value causes one deployment-ID prompt. The prompted transaction uses an existing record unchanged or, when absent, locally normalizes the same closed record schema from a successful credential-free Candidate qualification and its exact bound Finance artifacts; this fallback reads no App Platform repository or cloud state. Preflight accepts neither a record path nor an implicit newest activation. It validates the active provider-policy digest and displays the complete resolved configuration and effects for current operator rights/terms confirmation. The extracted contract inherits neither historical qualification nor historical cloud state. Preflight validates the complete model, selected market, and news configuration; display/retention and outbound-data policy; request budgets and cost limits; existence of the predecessor's recorded source; and successful predecessor registration and target validation. It inspects Secret Manager metadata without reading payloads: no enabled version is a valid `not_materialized` first-install result, one enabled numeric version is derived, and multiple enabled versions require explicit selection. Attachment resolution remains forbidden until capability activation proves exact enabled versions. Before asking whether to preserve history, the command renders the exact bounded non-secret record it would write. An explicit preflight run then asks whether to preserve it as a new owner-private record under `.operator-records/staging/preflight/`; the complete Candidate wizard inherits that approval and does not repeat the prompt. Stage 1 creates no temporary transport copy and exposes no result-file Make parameter. A dirty preflight record remains operational history rather than qualification. |
 | **Stage 2 — Platform bundle** | No change. Finance connects using only the App Platform gcloud configuration and obtains the same independently digest-bound Platform Integration Bundle. |
-| **Stage 3.1 — Candidate intent** | Consume the exact successful Stage 1 resolution result without defaults or another prompt. Freeze its resolved profile, complete non-secret provider requirements, eligible predecessor-activation digest, exact provider secret identifiers/version selectors, and displayed foundation/IAM/runtime effects in the immutable Deployment Intent and runtime-profile family. Intent records requirements; it is not proof that the cloud capability is active. |
+| **Stage 3.1 — Candidate intent** | Discover the newest canonical durable Stage 1 record for the requested qualification kind by its validated embedded `resolved_at`, never modification time. Refuse missing, malformed, ambiguous, stale-source, dirty-snapshot-mismatched, wrong-project, or wrong-kind input without falling back to an older result. Display its relative path, digest, resolved profile, provider selections, rights-review time, budgets/cost limits, predecessor proof, secret metadata status, and expected effects, then require explicit approval to use that exact result. Apply no profile default and perform no profile-resolution prompt. Freeze a canonical copy at `inputs/preflight-result.json`, bind its digest in the Deployment Intent and runtime profile, and persist its configuration-contract digest, complete non-secret provider requirements, eligible predecessor-activation digest, exact provider secret identifiers, verified existing numeric versions or explicit `not_materialized` states, and displayed foundation/IAM/runtime effects in the immutable transaction. Independent intent execution and the complete wizard use the same discovery path. Intent records requirements; it is not proof that the cloud capability is active. |
 | **Stage 3.4 foundation apply** | Extend the existing foundation state with durable model, market, and news Secret Manager metadata. Foundation creates no provider payload or version and grants no profile-specific runtime access. Its stable outputs supply the secret identifiers required by later verification. Existing project, delivery, state, database, knowledge, identity, and connectivity assets remain reused and reconciled through their current layers. |
 | **After Stage 3.4.7 migration and before attachment resolution** | Run one Live Provider Capability activation step. A first install may pause for the owner to add each payload through the approved Secret Manager path. The step then verifies the exact selected versions are enabled without reading them, rechecks rights/budgets/policy, binds foundation and intent digests, and writes `records/live-provider-capability-activation.v1.json`. No live attachment may be resolved without that immutable success record. |
 | **Stage 3.4.8 resolution, attachment apply, and readback** | Generate a versioned live-aware attachment resolution that references the capability-activation digest, rather than modifying a predecessor resolution. Attachments project `AIFA_PROVIDER_MODE`, the selected live model/market/news settings, exact Secret Manager version references, and runtime `secretAccessor` grants into the backend only. Complete-set provider readback must prove both Cloud Run targets, the resolved profile, exact bindings, IAM, and absence of unexpected or partial live configuration. |
@@ -902,9 +908,10 @@ credential-free compatibility and plan-policy targets remain provider-independen
 
 One approved operation creates an immutable **Deployment Intent** and runtime profile under ignored
 `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`. Before any provider read, the
-operator approves inspection of the active `gcloud` identity and exact project; after Git/project
-readback derives the exact source snapshot, publication posture, monotonic attachment revision,
-and workload label, the
+operator approves inspection of the active `gcloud` identity and exact project. Git/project
+readback derives the exact source snapshot and publication posture; intent execution then discovers
+and validates the newest durable preflight record, displays its relevant values, and requires
+approval to bind it. It derives the monotonic attachment revision and workload label, and the
 operator separately approves the displayed intent. A changed input creates a new transaction; no
 record is promoted or edited. Production intent remains M13 authority and cannot be created by the
 M12 entry point.

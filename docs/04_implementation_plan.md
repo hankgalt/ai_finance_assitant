@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.9 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
+Version 4.10 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
 
 ## 1. Delivery rules
 
@@ -82,13 +82,16 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 018 | M14 | [Former-project residual audit and authorized cleanup](plans/018_M14_former_project_residual_audit_and_cleanup.md) |
 
 The current M12-W5 implementation order is owned by the
-[M12 plan](plans/016_M12_app_platform_staging_adoption.md#ordered-implementation-plan). It extends
+[M12-W5 work-item plan](plans/work-items/M12_W5_owner_only_live_provider_staging_candidate.md). It extends
 the existing credential-free transaction through six dependent checkpoints: profile resolution
 and profile-specific preflight, immutable live intent/profile, foundation secret metadata,
 post-migration capability activation,
 live-aware attachments/readback, and live Candidate qualification. The checkpoints may be
 implemented and reviewed independently in that order, but only their complete chain can satisfy
 the M12-W5 exit gate.
+Stages 1 and 3.1 are implemented and deterministically tested on the M12-W5 work branch;
+foundation-owned live-provider secret metadata remains the next checkpoint, so no live deployment
+capability or exit-gate claim follows yet.
 
 ## 3. Dependency sequence
 

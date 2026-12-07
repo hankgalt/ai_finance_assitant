@@ -279,13 +279,18 @@ rotate-qdrant-runtime-key-staging:
 
 ### Finance deployment & platform handoff runs preflight
 app-platform-candidate-runs-preflight:
-	@echo "Running Finance handoff-preparation preflight checks...\n"
-	@echo "\n Running verification...\n"
-	$(MAKE) verify
-	@echo "\n Running GCP project check...\n"
-	$(MAKE) gcp-project-check
-	@echo "\n Running Finance $(QUALIFICATION_KIND) source/project preflight...\n"
-	$(MAKE) app-platform-candidate-preflight QUALIFICATION_KIND="$(QUALIFICATION_KIND)"
+	@echo "Running Finance handoff-preparation preflight checks..."
+	@echo
+	@echo "Resolving and validating the deployment profile..."
+	@$(MAKE) app-platform-candidate-preflight \
+		QUALIFICATION_KIND="$(QUALIFICATION_KIND)" \
+		$(if $(filter true,$(PREFLIGHT_RECORD_APPROVED)),PREFLIGHT_RECORD_APPROVED=true,)
+	@echo
+	@echo "Running verification..."
+	@$(MAKE) verify
+	@echo
+	@echo "Running GCP project check..."
+	@$(MAKE) gcp-project-check
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:
@@ -380,11 +385,11 @@ platform-connect-check: gcp-project-check
 enable-platform-connect:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli enable-platform-connect
 
-## Verify exact active Candidate registration from durable App Platform-owned state.
+## Verify exact active registration and create or reuse its Finance activation record.
 app-platform-registration-verify:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.registration_verification \
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.application_activation \
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
@@ -507,7 +512,9 @@ app-platform-handoff-create:
 
 ## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.
 app-platform-candidate-preflight:
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight --qualification-kind "$(QUALIFICATION_KIND)"
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight \
+		--qualification-kind "$(QUALIFICATION_KIND)" \
+		$(if $(filter true,$(PREFLIGHT_RECORD_APPROVED)),--result-write-approved,)
 	$(MAKE) app-platform-infrastructure-check
 	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
 

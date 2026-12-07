@@ -146,10 +146,12 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
   assertion. Both attachments independently verify it using the exact issuer, audience, time,
   algorithm, contract-version, key, and JWKS rules in ADR-032.
 - The frontend is a verifying runtime; static Nginx alone is not a valid protected attachment.
-- After App Platform activates the candidate route, Finance may run the read-only
-  `make app-platform-registration-verify` Candidate-qualification check against durable artifacts
-  that remain in the App Platform repository. The check writes no Finance record and is not an
-  owner-bootstrap prerequisite. `make bootstrap-owner` independently obtains a temporary operator
+- After App Platform activates the candidate route, Finance may run
+  `make app-platform-registration-verify` against durable artifacts that remain in the App
+  Platform repository. The command is read-only with respect to Platform and cloud state and
+  idempotently creates or reuses the Finance-owned
+  `records/application-activation.v1.json`; it is not an owner-bootstrap prerequisite.
+  `make bootstrap-owner` independently obtains a temporary operator
   database capability, validates and arms the existing singleton state, opens the logout/login
   journey, creates the initial owner from the independently verified assertion, and removes the
   temporary capability. It has no deployment-record or App Platform repository input.
@@ -217,9 +219,11 @@ Candidate request at the staging route. Any clean, pushed non-`main` branch may 
 latest exact revision; work-branch evidence does not transfer to a later integration revision.
 The App Platform operator retains its produced handoff, registration, generation, and provider
 artifacts in App Platform state. Finance runs `make app-platform-registration-verify` as a
-read-only Candidate-qualification step and separately runs
+read-only Platform-validation step that appends or reuses the bounded Finance Application
+Activation Record, and separately runs
 `make bootstrap-owner` to complete the standalone logout/login journey against deployed Finance
-state. Neither operation creates or copies Platform-owned artifacts,
+state. Neither operation mutates or copies Platform-owned artifacts; only registration verification
+may write the closed Finance-owned activation result,
 and owner bootstrap does not depend on the registration-verification result. Both must succeed
 before the credential-free layer of EVAL-21 can pass. The exact route
 `https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
@@ -243,11 +247,13 @@ make app-platform-registration-verify \
 make bootstrap-owner
 ```
 
-The first command performs no provider, network, registration, generation, copy, or Finance-record
-operation. It verifies the exact Finance request, current handoff family, attachment bundle,
-registration intent, registration record, compiled generation, provider readback, and stable active
-generation directly from durable App Platform-owned state. The two commands are independent after
-the candidate route is active; the displayed ordering is convenient, not a bootstrap dependency.
+The first command performs no provider, network, registration, generation, or copy operation. It
+verifies the exact Finance request, current handoff family, attachment bundle, registration intent,
+registration record, compiled generation, provider readback, and stable active generation directly
+from durable App Platform-owned state, then creates or exactly reuses the mode-0600 Finance
+Application Activation Record through the shared closed schema. The two commands are independent
+after the candidate route is active; the displayed ordering is convenient, not a bootstrap
+dependency.
 
 ### Live Provider Capability Candidate Qualification
 
@@ -554,7 +560,7 @@ credential-free or live qualification claim.
 |---|---|---|
 | Project selection and prerequisites | `.env/.gcp.env`, `gcp-project-check`, `enable-platform-connect` | Exact project ID/number and provider readback; minimum APIs and the normal Cloud Run service-agent role; no ambient `gcloud` project dependency |
 | Application/infrastructure seam | `backend/src/ai_finance_assistant/platform_integration/` and `infrastructure/python/` | Closed digest-bound documents; neither package imports or reimplements the other |
-| Deployment identity | `app-platform-deployment-intent` and `finance-deployment-operator-records.v1` | Exact source, project, Candidate kind, attachment revision, and credential-free profile are immutable; generated values remain records rather than environment variables |
+| Deployment identity | `app-platform-deployment-intent` and `finance-deployment-operator-records.v1` | The newest compatible approved durable preflight result is displayed, approved, copied, and digest-bound with exact source, project, qualification kind, attachment revision, and credential-free or live profile; generated values remain records rather than environment variables |
 | Source images | `app-platform-source-images-create`, `app-platform-images-publish` | Exact pushed revision, successful scan/attestation, digest-preserving Artifact Registry copy, and idempotent provider readback |
 | Terraform reconciliation | `app-platform-layer-deploy` for `bootstrap`, `delivery`, `foundation`, and `attachments` | Private input, reviewed saved plan, separate apply approval, no replan, digest-bound output, exact replay or fail-closed drift handling |
 | Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
@@ -562,7 +568,7 @@ credential-free or live qualification claim.
 | Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; migration consumes exact privilege evidence and records bounded failure/readback |
 | Target posture | `app-platform-attachment-resolution`, `app-platform-layer-deploy ... attachments`, `app-platform-attachments-readback` | Complete `web`/`api` set; internal ingress; exact edge viewer/invoker; service-level audience plus runtime audience; private direct VPC egress; no public invoker |
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
-| Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact or Finance write |
+| Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact; create or exactly reuse one closed Finance Application Activation Record |
 | Initial owner | `bootstrap-owner` | Standalone one-time ADR-034 operation; durable singleton is the idempotency authority; later valid runs return `unchanged`; temporary database capability is always cleaned |
 | Credential-free Candidate qualification | `app-platform-candidate-qualify` | Approval-gated exact-source, registration, target, origin-denial, runtime-cleanup, detachment-refusal, owner product, accessibility, and cleanup checks; stable post-journey reread; one private immutable least-data result; no Platform or infrastructure mutation |
 | Diagnostics | `FA_DEBUG=1` through the shared infrastructure diagnostics boundary | Normal output is bounded and redacted; raw exception/provider detail is development-terminal-only and never enters immutable evidence |
@@ -573,9 +579,15 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
+During ordered M12-W5 implementation, a resolved live run currently stops immediately after the
+correct Stage 3.1 transaction is created and before Platform bundle import or cloud mutation.
+Checkpoint 3 must add foundation-owned provider secret metadata before the remaining live wizard
+path is enabled; credential-free execution retains the established complete preparation flow.
+
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying
-it. App Platform registration and Finance owner bootstrap are independent after route activation.
+it and stores only the bounded activation result. App Platform registration and Finance owner
+bootstrap are independent after route activation.
 
 #### Candidate qualification entry point
 
@@ -707,11 +719,12 @@ create a separate immutable Live Provider Capability activation record, inject o
 numeric Finance Secret Manager versions, and require the complete live model, market, and news
 configuration. Reconcile/register and validate the complete live-enabled attachment successor
 before qualifying the owner-only provider and critical product journeys at the same staging route.
-The deployment executor—not Make—resolves an omitted profile from explicit command input, explicit
-deployment environment selectors, and then the interactive live-mode prompt. Only a negative or
-empty-negative prompt answer selects `credential_free`; lower-precedence values may fill omissions
-but cannot contradict an explicit higher-precedence selection. Before approval, display the complete
-profile and its bindings, IAM, and cloud-asset effects. `AIFA_PROVIDER_MODE` accepts only
+The deployment executor—not Make—resolves provider and model modes from optional selectors in
+`.env/.finance.env` and then interactive prompts for missing selectors. Only a negative or
+empty-negative live-mode answer selects `credential_free`; after a live answer, an empty response
+to the displayed `openai_live` model-mode prompt accepts that current default, while any non-empty
+unsupported mode fails. Before approval, display the complete profile and
+its bindings, IAM, and cloud-asset effects. `AIFA_PROVIDER_MODE` accepts only
 `credential_free|live`; `AIFA_MODEL_MODE=credential_free` is required only with the credential-free
 provider mode, while a live selection requires one explicit supported live model mode and every
 model, market, and news provider value.
@@ -722,68 +735,11 @@ later explicit credential-free deployment may detach live runtime bindings and I
 destroying the durable capability; capability destruction remains a separate destructive
 operation.
 
-#### Ordered implementation plan
+#### Implementation plan
 
-M12-W5 extends the successful credential-free execution in place. It does not add a parallel
-live-provider deployment workflow or a top-level stage between preflight and Platform bundle
-acquisition. The implementation checkpoints are ordered as follows:
-
-1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
-   resolve the profile before running any profile-specific preflight check. Preserve an omitted
-   Make parameter as absent, then apply command input, explicit deployment-environment selectors,
-   and finally the interactive live-mode prompt. Display the complete resolved profile and effects.
-   Preflight then validates that resolved selection. For `live`, validate the complete model,
-   selected market, and news configuration; current rights, terms, display/retention and
-   outbound-data policy; request budgets and cost limits; and an eligible credential-free
-   Application Activation Record whose recorded source exists and whose registration and target
-   validation passed. Require positive numeric version selectors for every required provider and
-   verify enabled state without reading payloads whenever the selected Secret Manager resources
-   already exist. For the first capability install, identify missing secret metadata as a
-   post-foundation prerequisite rather than inventing a second preflight workflow. Preflight emits
-   one bounded private resolution result for Stage 3.1; later stages may validate that result but
-   must not resolve the profile again.
-2. **Stage 3.1 live intent/profile additions.** Consume the exact successful Stage 1 resolution
-   result without applying defaults, prompting, or resolving the profile again. Persist that fully
-   resolved profile, complete non-secret provider requirements, predecessor-activation digest,
-   exact secret identifiers and numeric version selectors, and displayed foundation/runtime/IAM
-   effects in the immutable transaction. The intent records what must be activated; it does not
-   claim activation success. Stage 2 Platform bundle acquisition remains unchanged.
-3. **Foundation secret-metadata additions.** Extend the existing foundation state with durable
-   Secret Manager resource metadata for the required model, market, and news providers. Foundation
-   owns stable containers, labels, replication, lifecycle, and capability-management policy, but
-   no secret payload, Secret Manager version, release-specific reference, or profile-specific
-   runtime access. These resources persist across later live releases and an explicit
-   credential-free attachment.
-4. **One capability-activation step before attachment resolution.** After schema migration and
-   before resolution, allow a first install to pause for owner entry of provider payloads through
-   the approved Secret Manager path. Then verify each selected positive numeric version is enabled
-   without reading its payload, revalidate current rights/budgets/policy, bind the exact intent and
-   foundation readback, and write one immutable
-   `records/live-provider-capability-activation.v1.json` record. This record is distinct from the
-   attachment resolution because it proves durable environment capability rather than one
-   Application Release's runtime projection.
-5. **Live-aware resolution, attachment apply, and readback.** Create a versioned successor
-   resolution for the new deployment ID and bind the capability-activation digest; never modify the
-   predecessor's immutable resolution. The attachments layer owns the backend's live environment,
-   exact numeric secret references, and runtime `secretAccessor` grants. Complete-set readback
-   proves both targets, exact live selectors/bindings/IAM, and no missing, partial, unexpected, or
-   payload-bearing configuration. A later explicit credential-free attachment removes those
-   bindings and runtime grants without deleting foundation-owned metadata.
-6. **Stage 7 live qualification.** Extend the existing qualification interface with live-specific
-   model, market, news, rights, budget, provenance, attribution, usage, redaction, readiness, and
-   cleanup outcomes. Require the live successor's own successful registration and target
-   validation. Candidate success writes one immutable least-data result; dirty execution may run
-   the same journey diagnostically but writes no qualification record and satisfies no baseline.
-
-Each checkpoint is independently implementable, deterministically testable, and reviewable in
-sequence, but it is not independently deployable. Checkpoints 2 through 6 consume the contracts or
-records produced by their predecessors. Stage 2, image creation/publication, knowledge release,
-database privilege setup, migration, handoff compilation, App Platform registration, and owner
-bootstrap otherwise retain their existing sequence and ownership.
-
-M12-W5 exits only after the complete owner-only staging live-provider Candidate has been prepared,
-registered, target-validated, and successfully qualified through this chain, with the durable
-capability retained and `live` left as the desired staging profile.
+The detailed checkpoint order, current implementation status, operational dependencies, and exit
+gate are owned by the
+[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
 
 ### M12-W6 — Accepted Source staging evidence
 
