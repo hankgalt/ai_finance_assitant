@@ -449,6 +449,22 @@ def test_finance_knowledge_wizard_never_accepts_or_persists_key_payloads() -> No
     ) in stages
 
 
+def test_finance_knowledge_wizard_accepts_the_intent_selected_runtime_profile() -> None:
+    """Keep knowledge release provider-independent for credential-free and live intents."""
+
+    stages = KNOWLEDGE_WIZARD.read_text(encoding="utf-8").split("# STAGES:", maxsplit=1)[1]
+    profile_gate = stages.split('jq -e --arg qualification "$QUALIFICATION_KIND"', maxsplit=1)[
+        1
+    ].split('warn "runtime profile is invalid"', maxsplit=1)[0]
+
+    assert '--arg provider_mode "$PROVIDER_MODE"' in profile_gate
+    assert '--arg model_mode "$MODEL_MODE"' in profile_gate
+    assert ".provider_mode == $provider_mode" in profile_gate
+    assert ".model_mode == $model_mode" in profile_gate
+    assert '.provider_mode == "credential_free"' not in profile_gate
+    assert '.model_mode == "credential_free"' not in profile_gate
+
+
 def test_finance_knowledge_wizard_reuses_digest_qualified_release_without_rebuilding() -> None:
     """Prefer verified shared knowledge while retaining the complete fresh-release fallback."""
 

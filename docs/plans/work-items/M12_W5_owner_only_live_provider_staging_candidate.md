@@ -113,7 +113,9 @@ Each phase is independently implementable, deterministically testable, and revie
 but it is not independently deployable. Phases 2 through 6 consume the contracts or
 records produced by their predecessors. Stage 2, image creation/publication, knowledge release,
 database privilege setup, migration, handoff compilation, App Platform registration, and owner
-bootstrap otherwise retain their existing sequence and ownership.
+bootstrap otherwise retain their existing sequence and ownership. Knowledge release validates the
+intent-selected live runtime profile without activating application providers; its own release
+contract remains credential-free with respect to model, market, and news provider execution.
 
 ## Exit gate
 

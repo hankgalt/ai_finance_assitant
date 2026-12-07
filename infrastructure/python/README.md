@@ -364,6 +364,9 @@ bootstrap, delivery, Artifact Registry authentication and digest-preserving imag
 foundation, knowledge release, database privileges, schema migration, attachment resolution, the
 complete `api`/`web` attachment layer, and all-or-none target readback. It stops before Application
 Handoff Request creation and never calls App Platform registration or Candidate qualification.
+Knowledge release accepts the intent-selected credential-free or live runtime profile without
+activating application model, market, or news providers; its collection-release contract retains
+the separate credential-free provider-execution boundary.
 Every existing approval remains authoritative. An exact rerun revalidates completed provider and
 record evidence and returns `unchanged`; a missing stage resumes, while partial, stale, or
 conflicting evidence fails closed. The complete Candidate wizard delegates this entire preparation

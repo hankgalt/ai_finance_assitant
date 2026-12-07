@@ -554,10 +554,20 @@ def test_deployed_provider_boundary_accepts_only_credential_free_configuration(
     }
 
 
-def test_runtime_profile_boundary_allows_knowledge_before_attachment_deployment(
+@pytest.mark.parametrize(
+    ("provider_mode", "model_mode", "preflight_result_digest"),
+    [
+        ("credential_free", "credential_free", None),
+        ("live", "openai_live", "sha256:" + "a" * 64),
+    ],
+)
+def test_runtime_profile_boundary_allows_selected_profile_before_attachment_deployment(
     tmp_path: Path,
+    provider_mode: str,
+    model_mode: str,
+    preflight_result_digest: str | None,
 ) -> None:
-    """Use the immutable credential-free intent before a backend service exists."""
+    """Use either valid immutable deployment profile before a backend service exists."""
 
     path = tmp_path / "runtime-profile.json"
     path.write_text(
@@ -569,8 +579,9 @@ def test_runtime_profile_boundary_allows_knowledge_before_attachment_deployment(
                 "target_environment": "staging",
                 "qualification_kind": "candidate",
                 "deployment_stage": "qualification",
-                "provider_mode": "credential_free",
-                "model_mode": "credential_free",
+                "provider_mode": provider_mode,
+                "model_mode": model_mode,
+                "preflight_result_digest": preflight_result_digest,
                 "backend_overrides": {"AIFA_LOG_LEVEL": "INFO"},
                 "secret_payloads_recorded": False,
             }
@@ -580,8 +591,8 @@ def test_runtime_profile_boundary_allows_knowledge_before_attachment_deployment(
 
     assert _runtime_profile_boundary(path) == {
         "source": "immutable_runtime_profile",
-        "provider_mode": "credential_free",
-        "model_mode": "credential_free",
+        "provider_mode": provider_mode,
+        "model_mode": model_mode,
         "forbidden_provider_environment_names_present": False,
         "passed": True,
     }

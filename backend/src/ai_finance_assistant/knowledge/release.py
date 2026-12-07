@@ -522,7 +522,13 @@ def _deployed_provider_boundary(path: Path) -> dict[str, Any]:
 
 
 def _runtime_profile_boundary(path: Path) -> dict[str, Any]:
-    """Validate the immutable pre-attachment runtime profile for a Candidate release."""
+    """Validate either selected immutable profile before attachment deployment.
+
+    The profile supplies the deployment-selected credential-free or live mode pair, bounded
+    backend overrides, and the no-payload invariant. Live profiles additionally require their
+    Stage 1 preflight digest. This read-only validation neither activates application providers nor
+    changes the knowledge release contract's credential-free provider-execution boundary.
+    """
 
     payload = _read_json(path)
     if not isinstance(payload, dict):
@@ -532,11 +538,24 @@ def _runtime_profile_boundary(path: Path) -> dict[str, Any]:
         "document_kind": "finance-runtime-profile",
         "application_id": "finance-assistant",
         "target_environment": "staging",
-        "provider_mode": "credential_free",
-        "model_mode": "credential_free",
         "secret_payloads_recorded": False,
     }
     failures = sorted(name for name, value in expected.items() if payload.get(name) != value)
+    provider_mode = payload.get("provider_mode")
+    model_mode = payload.get("model_mode")
+    if (provider_mode, model_mode) not in {
+        ("credential_free", "credential_free"),
+        ("live", "openai_live"),
+    }:
+        failures.append("provider_model_mode_pair")
+    preflight_digest = payload.get("preflight_result_digest")
+    if provider_mode == "live" and not (
+        isinstance(preflight_digest, str)
+        and preflight_digest.startswith("sha256:")
+        and len(preflight_digest) == 71
+        and all(character in "0123456789abcdef" for character in preflight_digest[7:])
+    ):
+        failures.append("preflight_result_digest")
     overrides = payload.get("backend_overrides")
     if not isinstance(overrides, dict):
         failures.append("backend_overrides")
@@ -547,11 +566,11 @@ def _runtime_profile_boundary(path: Path) -> dict[str, Any]:
         if forbidden:
             failures.append("live_provider_overrides")
     if failures:
-        raise ValueError("runtime profile does not prove the credential-free provider boundary")
+        raise ValueError("runtime profile does not prove the selected provider boundary")
     return {
         "source": "immutable_runtime_profile",
-        "provider_mode": "credential_free",
-        "model_mode": "credential_free",
+        "provider_mode": provider_mode,
+        "model_mode": model_mode,
         "forbidden_provider_environment_names_present": False,
         "passed": True,
     }

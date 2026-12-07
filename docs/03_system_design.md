@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.45 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
+Version 1.46 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
 
 ## 1. Architecture principles
 
@@ -771,7 +771,10 @@ same bounded result for the human operator without requiring a result path.
 Knowledge release has one resumable staged/end-to-end operator interface:
 `make finance-knowledge-release DEPLOYMENT_ID=<id>`. It derives Candidate, Release, or dirty-test
 posture, deployment stage, source revision, project, runtime profile, and completed foundation from
-the immutable transaction. Application revision is release provenance, not knowledge identity. A
+the immutable transaction. It accepts either valid profile selected by the intent, including
+`live/openai_live`, without activating or accessing application-provider credentials; the
+knowledge release contract retains its credential-free provider-execution boundary. Application
+revision is release provenance, not knowledge identity. A
 stable knowledge-artifact digest covers the ordered collection contract, current and rollback
 manifests, qrels, baseline evaluation result, and qualification policy while excluding the
 evaluation rerun timestamp. Before building, the wizard searches only the same Finance project for
