@@ -183,6 +183,14 @@ def build_resolution(
     """Build one attachment resolution from exact immutable local records."""
 
     intent = store.load_intent(directory)
+    if intent.provider_mode == "live":
+        try:
+            store.load_live_provider_capability_activation(directory)
+        except OperatorRecordError as error:
+            raise ResolutionError(
+                "live-provider capability activation is required before attachment resolution"
+            ) from error
+        raise ResolutionError("live-provider attachment resolution is pending M12-W5 checkpoint 5")
     profile = store.load_runtime_profile(directory)
     integration = read_private_json(
         directory / INTEGRATION_INPUT_RELATIVE_PATH,

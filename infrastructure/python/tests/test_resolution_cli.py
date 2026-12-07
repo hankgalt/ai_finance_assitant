@@ -23,6 +23,7 @@ from finance_assistant_infrastructure.operator_records import (
     MIGRATION_READBACK_RELATIVE_PATH,
     ImagePublicationRecord,
     KnowledgeReleaseOperationRecord,
+    OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
     QualifiedKnowledgeReleaseSource,
@@ -49,6 +50,37 @@ DIGEST = "a" * 64
 def _write(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
     path.chmod(0o600)
+
+
+def test_live_resolution_requires_activation_then_stops_before_checkpoint_5(
+    tmp_path: Path,
+) -> None:
+    """Prevent the credential-free resolver from projecting an incomplete live attachment."""
+
+    class LiveStore:
+        def __init__(self, *, activated: bool) -> None:
+            self.activated = activated
+
+        def load_intent(self, directory: Path) -> SimpleNamespace:
+            del directory
+            return SimpleNamespace(provider_mode="live")
+
+        def load_live_provider_capability_activation(self, directory: Path) -> object:
+            del directory
+            if not self.activated:
+                raise OperatorRecordError("activation unavailable")
+            return object()
+
+    with pytest.raises(ResolutionError, match="capability activation is required"):
+        build_resolution(
+            store=cast(OperatorRecordStore, LiveStore(activated=False)),
+            directory=tmp_path,
+        )
+    with pytest.raises(ResolutionError, match="pending M12-W5 checkpoint 5"):
+        build_resolution(
+            store=cast(OperatorRecordStore, LiveStore(activated=True)),
+            directory=tmp_path,
+        )
 
 
 def test_resolution_is_derived_only_from_qualified_transaction_records(

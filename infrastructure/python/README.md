@@ -6,7 +6,9 @@ fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment con
 all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
 operator checks. M12-W5 Stage 1 adds deployment-profile resolution, complete private live-provider
 requirements validation, credential-free predecessor activation recording/validation, metadata-
-only Secret Manager version checks, and one bounded private preflight result. It depends only on
+only Secret Manager version checks, and one bounded private preflight result. Checkpoint 4 adds the
+post-migration live-provider capability operator, provider-specific rights reconfirmation, exact
+enabled-version verification, and immutable non-secret activation evidence. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
 enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
@@ -59,24 +61,27 @@ checkpoints: profile resolution followed by profile-aware preflight; immutable l
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
 resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 3 are
+all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 4 are
 implemented and deterministically tested on the M12-W5 work branch. The complete Candidate wizard
-can create the exact live transaction but remains stopped there while checkpoints 4 through 6 are
+can create the exact live transaction but remains stopped there while checkpoints 5 and 6 are
 unimplemented. The granular operator flow may continue through bundle import, image preparation,
-and foundation deployment; it cannot yet activate provider versions, attach the live profile, or
-qualify it.
+foundation deployment, migration, and capability activation; it cannot yet attach or qualify the
+live profile.
 
 Foundation now owns durable model, market, and news Secret Manager containers and their stable
 non-secret metadata. Layer input derives the three IDs from the version-controlled live-provider
 configuration for every new profile, and a live transaction additionally must match its immutable
 preflight contract digest and IDs. The resources use the selected foundation region, durable
 labels, deletion protection, and `prevent_destroy`; exact-plan and output policy reject incomplete
-or payload/version-bearing metadata. This adds no provider-specific prompt. The
-capability-activation operation will verify exact positive enabled
-versions without reading payloads and will write an immutable activation record before attachment
-resolution. Attachments will own only the selected release's runtime settings, exact secret-version
-references, and runtime access grants. A credential-free attachment may therefore remove runtime
-bindings without deleting the durable capability.
+or payload/version-bearing metadata. This adds no provider-specific foundation prompt. The
+implemented capability-activation operation pauses for direct Secret Manager payload entry only
+when necessary, verifies exact positive enabled versions without reading payloads, separately
+reconfirms OpenAI, market, and Tavily rights and limits, displays its complete non-secret record,
+and writes it after approval before attachment resolution. Exact replay redescribes the three
+versions and returns unchanged; credential-free intent skips without provider access. Attachments
+will own only the selected release's runtime settings, exact secret-version references, and runtime
+access grants. A credential-free attachment may therefore remove runtime bindings without deleting
+the durable capability.
 
 Before starting Candidate or Release qualification, run the shared preflight. Make accepts no
 provider-mode or model-mode parameter. Deployment execution reads optional `AIFA_PROVIDER_MODE` and
@@ -234,7 +239,8 @@ Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
-knowledge-release operation binding, generated attachment-resolution, bootstrap-backend selection,
+knowledge-release operation binding, live-provider capability activation, generated
+attachment-resolution, bootstrap-backend selection,
 resumable first-bootstrap local-apply checkpoint, validated-plan, exact apply-result, and bounded
 Terraform-output shapes. It also closes the approved database-privilege operation, successful
 grant/cleanup result, and bounded failed-migration attempt records. Binary saved plans and rendered
@@ -528,6 +534,26 @@ reports its current phase, provider exit/output sizes, response shape, and allow
 error codes. Raw provider messages, logs, environments, DSNs, identities, SQL, and secret payloads
 are neither persisted nor reflected. Failed attempts never create success evidence.
 
+For a live intent, activate the durable provider capability after migration and before attachment
+resolution:
+
+```bash
+make app-platform-live-provider-capability-activate DEPLOYMENT_ID=<id>
+```
+
+The operation requires exact live intent/preflight, current policy/configuration digests,
+foundation output metadata and output-record evidence, and successful schema-v6 migration. If a
+required secret has no enabled version, it pauses once while the owner enters the payload directly
+through Google Secret Manager; the process never accepts a payload and then performs only a
+metadata recheck. A preflight-selected version must still be enabled, one unambiguous version is
+derived, and multiple enabled versions require an exact positive selector. The operator separately
+reconfirms current OpenAI, selected-market, and Tavily rights, limits, and cost posture, reviews the
+complete non-secret record, and approves its immutable mode-0600 creation at
+`records/live-provider-capability-activation.v1.json`. Exact replay redescribes all three versions
+and returns `unchanged`. The shared credential-free sequence returns `skipped` without provider
+access. This operation creates no runtime binding, runtime IAM grant, attachment, registration, or
+qualification result.
+
 The shared diagnostics interface is being adopted incrementally as execution flows are changed.
 Candidate preflight owns the first canonical unexpected-error presentation path; project
 bootstrap/readback, attachment resolution, and complete-set Cloud Run target readback now use the
@@ -551,6 +577,9 @@ a conflicting record is never overwritten. The migration producer and resolver s
 closed readback model. New readbacks omit the retired owner-bootstrap schema-read proof; a version-1
 readback that contains its historical value `true` remains replay-compatible and is normalized
 away, while `false` and every unrelated extra field remain invalid.
+Until checkpoint 5 adds live-aware projection, this credential-free resolver requires the live
+capability record and then refuses a live transaction rather than creating an incomplete
+credential-free attachment resolution.
 
 After M12-W4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,

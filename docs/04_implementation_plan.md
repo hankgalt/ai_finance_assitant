@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.11 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
+Version 4.12 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-06
 
 ## 1. Delivery rules
 
@@ -89,9 +89,10 @@ post-migration capability activation,
 live-aware attachments/readback, and live Candidate qualification. The checkpoints may be
 implemented and reviewed independently in that order, but only their complete chain can satisfy
 the M12-W5 exit gate.
-Stages 1, 3.1, and the foundation metadata extension are implemented and deterministically tested
-on the M12-W5 work branch. The post-migration capability-activation operation remains the next
-checkpoint, so no live attachment, live deployment, qualification, or exit-gate claim follows yet.
+Stages 1, 3.1, the foundation metadata extension, and the post-migration capability activation are
+implemented and deterministically tested on the M12-W5 work branch. Live-aware attachment
+resolution/apply/readback remains the next checkpoint, so no live deployment, qualification, or
+exit-gate claim follows yet.
 
 ## 3. Dependency sequence
 

@@ -4,7 +4,7 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — checkpoints 1 through 3 implemented and deterministically tested; checkpoints 4 through 6 pending**.
+Status: **current — checkpoints 1 through 4 implemented and deterministically tested; checkpoints 5 and 6 pending**.
 
 This file owns the detailed implementation order, checkpoint status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -16,7 +16,7 @@ M12-W5 extends the successful credential-free execution in place. It does not ad
 live-provider deployment workflow or a top-level stage between preflight and Platform bundle
 acquisition. The implementation checkpoints are ordered as follows:
 
-Implementation status on 2026-12-06: checkpoints 1 through 3 are implemented and deterministically
+Implementation status on 2026-12-06: checkpoints 1 through 4 are implemented and deterministically
 tested on the M12-W5 work branch. Stage 1 resolves the profile before profile-specific checks, reads the closed
 version-controlled configuration-only contract from `contracts/deployment/`, resolves the exact
 eligible credential-free predecessor through a file selector or prompt, performs only
@@ -29,11 +29,15 @@ relevant non-secret values for approval, and binds an exact canonical copy and d
 immutable live intent/profile transaction. Foundation now derives the stable provider IDs from the
 version-controlled configuration, cross-checks a live transaction's copied preflight binding, and
 declares three regional, deletion-protected Secret Manager containers with durable labels and
-non-secret output readback. It declares no provider payload, version, runtime binding, or runtime
-IAM grant. No live deployment is yet claimed: checkpoints 4 through 6 remain pending. The complete
-wizard remains stopped after live intent creation while the capability-activation and attachment
-checkpoints are unavailable; a stepwise operator may continue through Platform bundle import,
-images, and the foundation layer.
+non-secret output readback. The post-migration capability operator binds the exact intent,
+preflight requirements, foundation output, current repository policy/configuration, and migration
+readback; pauses for direct Secret Manager payload entry only when a version is absent; verifies
+three positive enabled versions without payload access; reconfirms provider-specific rights and
+limits; displays the closed record; and writes it only after approval. It creates no runtime
+binding or IAM grant. No live deployment is yet claimed: checkpoints 5 and 6 remain pending. The
+complete wizard remains stopped after live intent creation while live attachments are unavailable;
+a stepwise operator may continue through Platform bundle import, images, foundation, migration, and
+capability activation.
 
 1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
    resolve the profile before running any profile-specific preflight check. Expose no provider or
@@ -105,7 +109,18 @@ images, and the foundation layer.
    foundation readback, and write one immutable
    `records/live-provider-capability-activation.v1.json` record. This record is distinct from the
    attachment resolution because it proves durable environment capability rather than one
-   Application Release's runtime projection.
+   Application Release's runtime projection. **Implemented:**
+   `app-platform-live-provider-capability-activate` is a resumable shared-sequence and standalone
+   operator entry point. Credential-free intent skips without provider access. Live intent requires
+   exact current policy/configuration digests, complete foundation metadata/output evidence, and a
+   successful schema-v6 migration. For a first install it pauses once per missing provider and
+   instructs the owner to enter the payload directly in Google Secret Manager, then rechecks only
+   metadata. A preselected version must remain enabled; one enabled version is derived; multiple
+   enabled versions require an exact operator selection. OpenAI, selected-market, and Tavily rights
+   and limits receive separate confirmations. The complete non-secret activation record is shown
+   before approval and created mode `0600` without overwrite. Exact replay redescribes all three
+   versions and returns unchanged. The existing credential-free attachment resolver refuses a live
+   transaction after checking this prerequisite, leaving runtime projection to checkpoint 5.
 5. **Live-aware resolution, attachment apply, and readback.** Create a versioned successor
    resolution for the new deployment ID and bind the capability-activation digest; never modify the
    predecessor's immutable resolution. The attachments layer owns the backend's live environment,

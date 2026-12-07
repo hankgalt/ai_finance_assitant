@@ -32,11 +32,12 @@ Status snapshot: 2026-12-06
   least-data provider evidence. Dirty executions may diagnose the journey but persist no
   qualification.
 - **Immediate next step:** On `feat/platform-adoption-qualification`, continue M12-W5 at checkpoint
-  4, the post-migration, pre-resolution capability-activation operation. Checkpoints 1 through 3
-  now implement Stage 1 profile resolution/profile-specific preflight, Stage 3.1 immutable live
-  intent/profile with durable preflight discovery and digest binding, and foundation-owned durable
-  provider secret metadata without payloads, versions, runtime bindings, or runtime IAM. The remaining checkpoints add one post-migration, pre-resolution capability
-  activation record; live-aware resolution/attachment apply/readback; and Stage 7 live
+  5, live-aware attachment resolution, apply, and readback. Checkpoints 1 through 4 now implement
+  Stage 1 profile resolution/profile-specific preflight, Stage 3.1 immutable live intent/profile
+  with durable preflight discovery and digest binding, foundation-owned durable provider secret
+  metadata, and the post-migration capability-activation record with direct Secret Manager payload
+  entry, metadata-only positive-version verification, and fresh provider-rights confirmation. The
+  remaining checkpoints add live-aware resolution/attachment apply/readback and Stage 7 live
   qualification. These are independently reviewable but operationally dependent: only the complete
   chain can pass the owner-only live-provider Candidate exit gate. Stage 2 bundle acquisition and
   the remaining execution sequence stay structurally unchanged. Every operation remains bound to

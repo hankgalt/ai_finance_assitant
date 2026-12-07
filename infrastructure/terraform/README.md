@@ -311,14 +311,15 @@ M12-W5 may deploy a clean successor source after validating an eligible credenti
 Application Activation Record; it does not require the r35 SHA and does not restore
 credential-free after successful live qualification.
 
-M12-W5 Stage 1 profile resolution, Stage 3.1 immutable live intent, and foundation secret metadata
-are implemented and tested. The remaining execution changes are one capability-activation
-operation after migration and before attachment resolution, live-aware resolution/apply/readback,
-and live Candidate qualification.
-The capability operation verifies exact positive enabled provider versions without reading their
-payloads and writes its own immutable record. Attachment resolution references that record by
-digest; it does not duplicate capability policy or rewrite a predecessor resolution. Platform
-bundle acquisition and the remaining execution stages retain their current ordering and ownership.
+M12-W5 Stage 1 profile resolution, Stage 3.1 immutable live intent, foundation secret metadata, and
+post-migration capability activation are implemented and tested. The remaining execution changes
+are live-aware resolution/apply/readback and live Candidate qualification. The capability operation
+is a Finance Python operator step rather than Terraform ownership: it verifies exact positive
+enabled provider versions without reading their payloads, reconfirms current rights, and writes its
+own immutable record while creating no runtime binding or IAM grant. Attachment resolution will
+reference that record by digest; it does not duplicate capability policy or rewrite a predecessor
+resolution. Platform bundle acquisition and the remaining execution stages retain their current
+ordering and ownership.
 
 Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
 Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those

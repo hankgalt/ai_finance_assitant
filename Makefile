@@ -15,7 +15,8 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
 	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
-	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
+	app-platform-migrate app-platform-live-provider-capability-activate \
+	app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify app-platform-candidate-qualify bootstrap-owner \
 	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
@@ -43,6 +44,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-layer-output \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create \
+	app-platform-live-provider-capability-activate \
 	app-platform-handoff-create \
 	app-platform-registration-verify app-platform-candidate-qualify \
 	deploy-prepare-finance \
@@ -274,7 +276,8 @@ rotate-qdrant-runtime-key-staging:
 	app-platform-bundle-import app-platform-source-images-create \
 	app-platform-layer-deploy app-platform-image-publish \
 	finance-knowledge-release app-platform-database-privileges \
-	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-migrate app-platform-live-provider-capability-activate \
+	app-platform-attachment-resolution \
 	app-platform-attachments-readback
 
 ### Finance deployment & platform handoff runs preflight
@@ -345,6 +348,13 @@ app-platform-migrate:
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
+
+## Verify and record the durable live-provider capability without reading provider payloads.
+app-platform-live-provider-capability-activate:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.capability_activation --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Resolve exact foundation, knowledge, image, and migration values for attachments.
 app-platform-attachment-resolution:
@@ -499,6 +509,7 @@ deploy-prepare-finance:
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-migrate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-live-provider-capability-activate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-attachment-resolution DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="attachments"
 	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

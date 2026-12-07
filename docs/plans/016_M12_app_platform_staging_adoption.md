@@ -563,9 +563,10 @@ credential-free or live qualification claim.
 | Deployment identity | `app-platform-deployment-intent` and `finance-deployment-operator-records.v1` | The newest compatible approved durable preflight result is displayed, approved, copied, and digest-bound with exact source, project, qualification kind, attachment revision, and credential-free or live profile; generated values remain records rather than environment variables |
 | Source images | `app-platform-source-images-create`, `app-platform-images-publish` | Exact pushed revision, successful scan/attestation, digest-preserving Artifact Registry copy, and idempotent provider readback |
 | Terraform reconciliation | `app-platform-layer-deploy` for `bootstrap`, `delivery`, `foundation`, and `attachments` | Private input, reviewed saved plan, separate apply approval, no replan, digest-bound output, exact replay or fail-closed drift handling |
-| Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
+| Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, live-provider capability activation, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
 | Knowledge | `finance-knowledge-release` | Stable knowledge-artifact identity, same-project qualified reuse only after live readback, or full publish/evaluate/rollback/restore; release key revoked and destroyed before migration |
 | Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; migration consumes exact privilege evidence and records bounded failure/readback |
+| Live-provider capability | `app-platform-live-provider-capability-activate` | Credential-free intent skips; live intent binds exact policy/configuration, preflight, foundation, and migration evidence, pauses for direct Secret Manager payload entry when needed, verifies three enabled numeric versions without payload access, reconfirms provider-specific rights/limits, and writes or exactly reuses one immutable non-secret record; no runtime binding or IAM grant is created |
 | Target posture | `app-platform-attachment-resolution`, `app-platform-layer-deploy ... attachments`, `app-platform-attachments-readback` | Complete `web`/`api` set; internal ingress; exact edge viewer/invoker; service-level audience plus runtime audience; private direct VPC egress; no public invoker |
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
 | Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact; create or exactly reuse one closed Finance Application Activation Record |
@@ -580,13 +581,16 @@ Handoff Request. It stops before every App Platform repository operation, regist
 verification, owner bootstrap, and product qualification.
 
 During ordered M12-W5 implementation, the complete wizard still stops immediately after the
-correct Stage 3.1 live transaction because the post-migration capability-activation and live
-attachment checkpoints remain pending. Checkpoint 3 is implemented for the granular operator
-flow: Stage 2 bundle import, image preparation/publication, and
-`app-platform-layer-deploy ... foundation` may now reconcile the three durable provider metadata
-containers without handling payloads, versions, runtime bindings, or runtime IAM. Credential-free
-execution retains the established complete preparation flow and declares the same durable
-containers so a later credential-free attachment cannot plan their deletion.
+correct Stage 3.1 live transaction because live attachment and qualification checkpoints remain
+pending. Checkpoints 3 and 4 are implemented for the granular operator flow: Stage 2 bundle import,
+image preparation/publication, and `app-platform-layer-deploy ... foundation` reconcile the three
+durable provider metadata containers; after successful migration,
+`app-platform-live-provider-capability-activate` performs the owner payload-entry handoff,
+metadata-only enabled-version verification, provider-specific current-rights review, and immutable
+activation recording. It creates no runtime binding or runtime IAM. Credential-free execution
+retains the established complete preparation flow, declares the same durable containers so a later
+credential-free attachment cannot plan their deletion, and skips capability activation without
+provider access. Live attachment resolution remains fail-closed until checkpoint 5.
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying

@@ -74,6 +74,9 @@ DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH = Path(
     "migration/database-privileges-verification.sql"
 )
 MIGRATION_ATTEMPTS_RELATIVE_PATH = Path("migration/attempts")
+LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH = Path(
+    "records/live-provider-capability-activation.v1.json"
+)
 KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
@@ -532,6 +535,67 @@ class SecretVersionBinding(_ClosedModel):
 
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class LiveProviderCapabilityActivationRecord(_ClosedModel):
+    """Immutable proof that the durable staging live-provider capability is ready.
+
+    The record contains only non-secret selections, exact dependency digests, positive enabled
+    Secret Manager version selectors, and current operator attestations. It deliberately records
+    no provider payload, runtime environment binding, or runtime IAM grant; those release-specific
+    effects remain owned by the later attachments checkpoint.
+    """
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-live-provider-capability-activation"] = (
+        "finance-live-provider-capability-activation"
+    )
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: QualificationKind
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    provider_mode: Literal["live"] = "live"
+    model_mode: Literal["openai_live"] = "openai_live"
+    model_provider: Literal["openai"] = "openai"
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    market_provider: Literal["alpha_vantage", "massive"]
+    news_provider: Literal["tavily"] = "tavily"
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    preflight_result_digest: Digest
+    live_requirements_digest: Digest
+    provider_policy_digest: Digest
+    live_provider_configuration_digest: Digest
+    foundation_output_record_digest: Digest
+    foundation_output_digest: Digest
+    migration_readback_digest: Digest
+    model_secret: SecretVersionBinding
+    market_secret: SecretVersionBinding
+    news_secret: SecretVersionBinding
+    rights_reconfirmed_at: AwareDatetime
+    activated_at: AwareDatetime
+    status: Literal["succeeded"] = "succeeded"
+    automatic_fallback_allowed: Literal[False] = False
+    feature_entitlement_status: Literal["not_implemented_out_of_scope"] = (
+        "not_implemented_out_of_scope"
+    )
+    runtime_bindings_created: Literal[False] = False
+    runtime_iam_grants_created: Literal[False] = False
+    secret_payloads_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_activation(self) -> LiveProviderCapabilityActivationRecord:
+        """Require distinct containers and a non-retroactive activation timestamp."""
+
+        secret_ids = (self.model_secret.id, self.market_secret.id, self.news_secret.id)
+        if len(set(secret_ids)) != 3:
+            raise ValueError("live-provider activation requires three distinct secret resources")
+        if self.activated_at < self.rights_reconfirmed_at:
+            raise ValueError("live-provider activation predates its rights confirmation")
+        return self
 
 
 class QualifiedKnowledgeReleaseSource(_ClosedModel):
@@ -2003,6 +2067,175 @@ class OperatorRecordStore:
             or record.verification_digest != operation.verification_digest
         ):
             raise OperatorRecordError("database privilege result disagrees")
+        return record
+
+    def _validate_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+        record: LiveProviderCapabilityActivationRecord,
+    ) -> None:
+        """Rebind one activation record to every immutable local prerequisite.
+
+        The canonical transaction and a closed non-secret activation record are inputs. The method
+        reads the intent, runtime profile, copied preflight result, foundation output and its digest
+        record, and successful migration readback. It performs no provider access or mutation and
+        returns ``None`` only when every digest, provider selection, secret ID, optional preflight
+        version, and rights timestamp agrees. Any missing or contradictory prerequisite raises
+        ``OperatorRecordError`` before a record can be accepted or reused.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        preflight = self.load_preflight_result(directory)
+        requirements = preflight.live_requirements
+        if requirements is None:
+            raise OperatorRecordError("live-provider activation requires live preflight inputs")
+        foundation_output_path = directory / "terraform/foundation/output.json"
+        foundation_output = read_private_json(
+            foundation_output_path,
+            "foundation Terraform output",
+        )
+        foundation_record = _read_model(
+            directory / "records/foundation-output.v1.json",
+            TerraformOutputRecord,
+            "foundation Terraform output record",
+        )
+        migration = read_private_json(
+            directory / MIGRATION_READBACK_RELATIVE_PATH,
+            "Finance migration readback",
+        )
+        configured_versions = {
+            "model": requirements.model.secret.version,
+            "market": requirements.market.secret.version,
+            "news": requirements.news.secret.version,
+        }
+        selected_versions = {
+            "model": record.model_secret.version,
+            "market": record.market_secret.version,
+            "news": record.news_secret.version,
+        }
+        foundation_entry = foundation_output.get("foundation")
+        foundation_value = (
+            foundation_entry.get("value") if isinstance(foundation_entry, Mapping) else None
+        )
+        foundation_secrets = (
+            foundation_value.get("live_provider_secrets")
+            if isinstance(foundation_value, Mapping)
+            else None
+        )
+        foundation_secret_ids = (
+            {
+                role: metadata.get("secret_id")
+                for role, metadata in foundation_secrets.items()
+                if isinstance(role, str) and isinstance(metadata, Mapping)
+            }
+            if isinstance(foundation_secrets, Mapping)
+            else {}
+        )
+        selected_secret_ids = {
+            "model": record.model_secret.id,
+            "market": record.market_secret.id,
+            "news": record.news_secret.id,
+        }
+        expected_secret_ids = {
+            "model": requirements.model.secret.secret_id,
+            "market": requirements.market.secret.secret_id,
+            "news": requirements.news.secret.secret_id,
+        }
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": (
+                record.application_source_revision == intent.application_source_revision
+            ),
+            "qualification kind": record.qualification_kind == intent.qualification_kind,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "live intent": intent.provider_mode == profile.provider_mode == "live",
+            "live model mode": intent.model_mode == profile.model_mode == "openai_live",
+            "intent digest": record.intent_digest == document_digest(intent),
+            "runtime profile digest": (record.runtime_profile_digest == document_digest(profile)),
+            "preflight digest": record.preflight_result_digest == document_digest(preflight),
+            "requirements digest": (
+                record.live_requirements_digest == document_digest(requirements)
+            ),
+            "provider policy": (
+                record.provider_policy_digest
+                == intent.provider_policy_digest
+                == preflight.provider_policy_digest
+            ),
+            "provider configuration": (
+                record.live_provider_configuration_digest
+                == intent.live_provider_configuration_digest
+                == preflight.live_provider_configuration_digest
+            ),
+            "foundation output kind": foundation_record.plan_kind == "foundation",
+            "foundation output deployment": (
+                foundation_record.deployment_id == intent.deployment_id
+            ),
+            "foundation output record": (
+                record.foundation_output_record_digest == document_digest(foundation_record)
+            ),
+            "foundation output digest": (
+                record.foundation_output_digest
+                == foundation_record.output_digest
+                == file_digest(foundation_output_path, "foundation Terraform output")
+            ),
+            "foundation secret IDs": (
+                foundation_secret_ids == selected_secret_ids == expected_secret_ids
+            ),
+            "migration": record.migration_readback_digest == document_digest(migration),
+            "model selection": (
+                record.model_provider == requirements.model.provider
+                and record.model_mode == requirements.model.model_mode
+                and record.model == requirements.model.model
+            ),
+            "market selection": record.market_provider == requirements.market.provider,
+            "news selection": record.news_provider == requirements.news.provider,
+            "rights timestamp": record.rights_reconfirmed_at >= requirements.rights_reviewed_at,
+            "feature entitlement": (
+                record.feature_entitlement_status == requirements.feature_entitlement_status
+            ),
+            "automatic fallback": (
+                record.automatic_fallback_allowed == requirements.automatic_fallback_allowed
+            ),
+            "configured versions": all(
+                configured is None or selected_versions[role] == configured
+                for role, configured in configured_versions.items()
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "live-provider capability activation disagrees: " + ", ".join(failures)
+            )
+
+    def write_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+        record: LiveProviderCapabilityActivationRecord,
+    ) -> Path:
+        """Append one successful capability activation after all local bindings validate."""
+
+        directory = self._require_directory(deployment_directory)
+        self._validate_live_provider_capability_activation(directory, record)
+        path = directory / LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+    ) -> LiveProviderCapabilityActivationRecord:
+        """Load and rebind one immutable live-provider capability activation record."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH,
+            LiveProviderCapabilityActivationRecord,
+            "live-provider capability activation",
+        )
+        self._validate_live_provider_capability_activation(directory, record)
         return record
 
     def write_migration_attempt(

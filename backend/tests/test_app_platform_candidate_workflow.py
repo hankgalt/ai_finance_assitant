@@ -206,8 +206,8 @@ def test_candidate_wizard_stops_live_after_stage_3_1_until_remaining_checkpoints
     bundle = wizard.index('stage "Import the prerequisite Platform Integration Bundle"')
 
     assert intent < stop < bundle
-    assert "M12-W5 checkpoints 1-3 passed" in wizard
-    assert "capability activation and live attachments are not implemented yet" in wizard
+    assert "M12-W5 checkpoints 1-4 are implemented for granular operation" in wizard
+    assert "live attachments are not implemented yet" in wizard
     assert "Stopping the complete Candidate wizard before Platform bundle import" in wizard
 
 
@@ -225,6 +225,7 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
         "finance-knowledge-release",
         "app-platform-database-privileges",
         "app-platform-migrate",
+        "app-platform-live-provider-capability-activate",
         "app-platform-attachment-resolution",
         'TERRAFORM_LAYER="attachments"',
         "app-platform-attachments-readback",
@@ -232,7 +233,7 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
 
     positions = [target.index(value) for value in ordered]
     assert positions == sorted(positions)
-    assert target.count('DEPLOYMENT_ID="$(DEPLOYMENT_ID)"') == 10
+    assert target.count('DEPLOYMENT_ID="$(DEPLOYMENT_ID)"') == 11
     assert "app-platform-handoff-create" not in target
     assert "app-platform-candidate" not in target
     assert "platform-register" not in target
@@ -253,6 +254,22 @@ def test_standalone_handoff_make_task_uses_the_candidate_common_flow() -> None:
 
     assert 'make -C "$REPO_ROOT" app-platform-handoff-create' in wizard
     assert "create-app-platform-handoff.sh" in target
+
+
+def test_live_provider_capability_target_uses_shared_source_and_project_guards() -> None:
+    """Expose checkpoint 4 as one exact-transaction metadata-only operator surface."""
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-live-provider-capability-activate:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+
+    assert 'test -n "$(DEPLOYMENT_ID)"' in target
+    assert "app-platform-source-check" in target
+    assert "platform-connect-check" in target
+    assert "finance_assistant_infrastructure.capability_activation" in target
+    assert "secrets versions access" not in target
+    assert "secretAccessor" not in target
 
 
 def test_candidate_wizard_uses_the_shared_exact_source_preflight() -> None:
