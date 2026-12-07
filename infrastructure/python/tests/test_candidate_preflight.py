@@ -765,6 +765,54 @@ def test_live_preflight_does_not_recreate_an_existing_predecessor_activation(
     assert result.profile.predecessor_deployment_id == PREDECESSOR_DEPLOYMENT_ID
 
 
+def test_live_preflight_rejects_a_live_activation_as_its_predecessor(tmp_path: Path) -> None:
+    """A configured live activation prompts but cannot satisfy the predecessor gate."""
+
+    profile, configuration, configuration_path = _live_profile_inputs(tmp_path)
+    activation_path = (
+        tmp_path
+        / "staging/candidate"
+        / PREDECESSOR_DEPLOYMENT_ID
+        / "records/application-activation.v1.json"
+    )
+    activation = ApplicationActivationRecord.model_validate_json(
+        activation_path.read_text(encoding="utf-8")
+    ).model_copy(update={"provider_mode": "live", "model_mode": "openai_live"})
+    _write_private_json(activation_path, activation.model_dump(mode="json"))
+    gcloud = FakeLiveGcloudRunner(
+        {
+            configuration.secrets.model_secret_id: {"1": "ENABLED"},
+            configuration.secrets.market_secret_id: {"2": "ENABLED"},
+            configuration.secrets.news_secret_id: {"3": "ENABLED"},
+        }
+    )
+
+    prompts: list[str] = []
+
+    def answer(message: str) -> str:
+        prompts.append(message)
+        return PREDECESSOR_DEPLOYMENT_ID
+
+    with pytest.raises(CandidatePreflightError, match="cannot create an Application Activation"):
+        run_candidate_preflight(
+            qualification_kind="candidate",
+            resolved_profile=profile,
+            project_environment=_project_environment(),
+            deployment_environment={"AIFA_PREDECESSOR_DEPLOYMENT_ID": PREDECESSOR_DEPLOYMENT_ID},
+            repository_root=tmp_path,
+            records_root=tmp_path,
+            live_provider_configuration_file=configuration_path,
+            git_runner=FakeGitRunner("feat/app-platform-live-provider"),
+            source_verifier=FakeSourceRevisionVerifier(),
+            github_runner=FakeGitHubRunner(),
+            gcloud_runner=gcloud,
+            prompt=answer,
+        )
+
+    assert prompts == ["Select credential-free predecessor deployment ID: "]
+    assert all(call[:2] != ("secrets", "versions") for call in gcloud.calls)
+
+
 def test_live_preflight_refuses_missing_predecessor_source_before_secret_reads(
     tmp_path: Path,
 ) -> None:

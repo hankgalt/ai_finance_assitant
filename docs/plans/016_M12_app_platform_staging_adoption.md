@@ -571,7 +571,7 @@ credential-free or live qualification claim.
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
 | Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact; create or exactly reuse one closed Finance Application Activation Record |
 | Initial owner | `bootstrap-owner` | Standalone one-time ADR-034 operation; durable singleton is the idempotency authority; later valid runs return `unchanged`; temporary database capability is always cleaned |
-| Credential-free Candidate qualification | `app-platform-candidate-qualify` | Approval-gated exact-source, registration, target, origin-denial, runtime-cleanup, detachment-refusal, owner product, accessibility, and cleanup checks; stable post-journey reread; one private immutable least-data result; no Platform or infrastructure mutation |
+| Candidate qualification and dirty diagnostics | `app-platform-candidate-qualify` | Immutable-profile-selected credential-free or live checks; Candidate-only activation proof and private least-data result; dirty diagnostic success is never persisted; live capability, exact versions/bindings/grants, rights/budgets, readiness, usage, provenance, attribution, redaction, and cleanup; stable post-journey reread; no Platform or infrastructure mutation |
 | Diagnostics | `FA_DEBUG=1` through the shared infrastructure diagnostics boundary | Normal output is bounded and redacted; raw exception/provider detail is development-terminal-only and never enters immutable evidence |
 
 `make app-platform-candidate` remains a Finance-only handoff-preparation wizard. It performs
@@ -580,8 +580,8 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
-During ordered M12-W5 implementation, checkpoint 6 live qualification remains pending. Checkpoints
-3 through 5 are implemented for the granular operator flow: Stage 2 bundle import,
+All six ordered M12-W5 implementation checkpoints are now implemented for the granular operator
+flow. Stage 2 bundle import,
 image preparation/publication, and `app-platform-layer-deploy ... foundation` reconcile the three
 durable provider metadata containers; after successful migration,
 `app-platform-live-provider-capability-activate` performs the owner payload-entry handoff,
@@ -593,6 +593,15 @@ retains the established complete preparation flow, declares the same durable con
 credential-free attachment cannot plan their deletion, and skips capability activation without
 provider access; a later credential-free attachment removes the complete live binding/grant set
 without deleting foundation metadata.
+
+Checkpoint 6 extends the existing qualification entry point without adding a parallel workflow.
+It selects outcomes from the immutable profile, requires a Candidate's own profile-specific
+Application Activation Record, revalidates the complete live capability and three enabled exact
+provider versions before and after the product journey, and records model/market/news,
+rights/budget, readiness, usage, provenance, attribution, redaction, and cleanup outcomes. Dirty
+transactions may execute the same journey but return only `diagnostic_passed` and write no
+qualification record. This implementation status does not claim that a live Candidate has been
+deployed or qualified; the M12-W5 exit gate still requires the external stepwise staging run.
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying

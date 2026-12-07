@@ -199,14 +199,19 @@ The gate contains these required groups:
    Change records the qualified SHA and its own record revision separately; it cannot substitute
    its descendant SHA for the qualified source.
 
-The M12-W4 reviewed operator entry point is `make app-platform-candidate-qualify
-DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It directly composes the Finance
-registration verifier and target/runtime readbacks, uses the deployed App Platform Playwright
-journey, rereads the active registration and target/runtime posture after the journey, and writes a
-private immutable result only after complete cleanup. It performs no App Platform command,
-infrastructure apply, provider transition, owner creation, detachment, destruction, generation
-rollback, or restoration. The historical `make qualify-private-demo` remains EVAL-20/M11 evidence
-and cannot satisfy EVAL-21.
+The M12-W4/W5 reviewed operator entry point is `make app-platform-candidate-qualify
+DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It selects credential-free or live
+outcomes from the immutable runtime profile, directly composes the Finance registration verifier
+and target/runtime readbacks, uses the deployed App Platform Playwright journey, and rereads active
+registration and runtime posture after the journey. Candidate mode requires the release's own
+successful Application Activation Record and writes one private immutable result only after
+complete cleanup. Live mode additionally rebinds the capability activation, exact provider
+versions/bindings/grants, rights/budgets, readiness, measured model usage, market provenance, news
+attribution, redaction, and payload exclusion. Dirty mode runs the same selected-profile journey
+diagnostically but writes no qualification result and satisfies no baseline. The operator performs
+no App Platform command, infrastructure apply, provider transition, owner creation, detachment,
+destruction, generation rollback, or restoration. The historical `make qualify-private-demo`
+remains EVAL-20/M11 evidence and cannot satisfy EVAL-21.
 
 M13 begins after M12 completes and extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce

@@ -346,8 +346,8 @@ class ApplicationActivationRecord(_ClosedModel):
     qualification_kind: Literal["candidate", "release"]
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
-    provider_mode: Literal["credential_free"] = "credential_free"
-    model_mode: Literal["credential_free"] = "credential_free"
+    provider_mode: ProviderMode = "credential_free"
+    model_mode: ModelMode = "credential_free"
     intent_digest: Digest
     runtime_profile_digest: Digest
     attachment_readback_digest: Digest
@@ -359,6 +359,20 @@ class ApplicationActivationRecord(_ClosedModel):
     activated_at: AwareDatetime
     status: Literal["succeeded"] = "succeeded"
     secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> ApplicationActivationRecord:
+        """Require one supported credential-free or complete-live profile pair.
+
+        The activation record proves registration and target validation only. It accepts no
+        provider payload or partial provider profile, and it does not imply provider qualification.
+        """
+
+        if self.provider_mode == "credential_free" and self.model_mode != "credential_free":
+            raise ValueError("credential-free activation requires credential-free model mode")
+        if self.provider_mode == "live" and self.model_mode != "openai_live":
+            raise ValueError("live activation requires the supported live model mode")
+        return self
 
 
 class ResolvedDeploymentProfile(_ClosedModel):

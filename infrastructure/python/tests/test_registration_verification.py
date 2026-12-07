@@ -491,6 +491,8 @@ def test_make_interface_verifies_and_writes_only_the_local_activation_record() -
     activation = schema["$defs"]["application_activation"]
     assert activation["properties"]["registration_status"] == {"const": "validated"}
     assert activation["properties"]["target_validation_status"] == {"const": "validated"}
+    assert activation["properties"]["provider_mode"] == {"enum": ["credential_free", "live"]}
+    assert activation["properties"]["model_mode"] == {"enum": ["credential_free", "openai_live"]}
 
 
 def test_activation_file_boundaries_record_unexpected_errors_once(

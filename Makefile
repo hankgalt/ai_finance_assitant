@@ -404,7 +404,7 @@ app-platform-registration-verify:
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
-## Qualify one exact owner-only credential-free Candidate through the active App Platform route.
+## Qualify a Candidate or run a non-persisted dirty diagnostic for its immutable runtime profile.
 app-platform-candidate-qualify:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)

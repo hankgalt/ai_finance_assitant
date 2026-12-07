@@ -322,7 +322,8 @@ def _selected_activation_record(
     paths, rejects symlinked or ambiguous transaction ownership, and validates an existing record
     through the closed owner-private contract. Absence or a different Finance project returns
     ``None`` so the caller can fall back from an invalid environment selector to an operator
-    prompt. A present malformed record remains a hard refusal rather than being bypassed.
+    prompt. A live activation is likewise ineligible as the one-time credential-free predecessor.
+    A present malformed record remains a hard refusal rather than being bypassed.
     """
 
     matches: list[tuple[Path, str]] = []
@@ -357,6 +358,8 @@ def _selected_activation_record(
     ):
         raise CandidatePreflightError("predecessor activation record disagrees with its location")
     if activation.project_id != project_id or activation.project_number != project_number:
+        return None
+    if activation.provider_mode != "credential_free" or activation.model_mode != "credential_free":
         return None
     return activation_path, activation
 

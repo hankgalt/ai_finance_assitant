@@ -144,8 +144,15 @@ def _validate_bindings(
     intent_digest: str,
     runtime_profile_digest: str,
     attachment_readback_digest: str,
+    provider_mode: str,
+    model_mode: str,
 ) -> None:
-    """Require the activation record to bind the exact local release and verified registration."""
+    """Require the activation record to bind the exact local release and verified registration.
+
+    The caller supplies the immutable runtime selectors after loading the transaction. This keeps
+    a successful registration/target-validation record profile-specific without making it provider
+    qualification evidence or accepting any provider payload.
+    """
 
     bindings = {
         "deployment": record.deployment_id == registration.deployment_id,
@@ -162,6 +169,8 @@ def _validate_bindings(
         "attachment readback digest": (
             record.attachment_readback_digest == attachment_readback_digest
         ),
+        "provider mode": record.provider_mode == provider_mode,
+        "model mode": record.model_mode == model_mode,
     }
     failures = sorted(name for name, valid in bindings.items() if not valid)
     if failures:
@@ -307,16 +316,16 @@ def record_application_activation(
     diagnostics: OperatorDiagnostics,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> ApplicationActivationResult:
-    """Verify and append one successful credential-free Application Activation Record.
+    """Verify and append one successful Application Activation Record.
 
     The operation first revalidates the exact active App Platform registration, then loads the
-    immutable Finance intent/runtime profile and complete two-target readback. Only a clean
-    Candidate or Release credential-free transaction is eligible; dirty testing cannot become a
-    predecessor. The readback must bind the same source and attachment revision. A new record is
-    created at mode 0600 without overwrite, or an existing exact record is returned unchanged
-    after all current bindings pass. The operation reads provider/Platform state but changes only
-    the ignored local operator transaction; it performs no cloud or Platform mutation and does not
-    require or grant qualification.
+    immutable Finance intent/runtime profile and complete two-target readback. Candidate and
+    Release transactions may record either the paired credential-free profile or the complete live
+    profile; dirty testing remains ineligible. The readback must bind the same source, attachment
+    revision, and profile. A new record is created at mode 0600 without overwrite, or an existing
+    exact record is returned unchanged after all current bindings pass. The operation reads
+    provider/Platform state but changes only the ignored local operator transaction; it performs no
+    cloud or Platform mutation and does not require or grant provider qualification.
     """
 
     registration = verify_platform_registration(
@@ -330,10 +339,6 @@ def record_application_activation(
     profile = store.load_runtime_profile(directory)
     if intent.qualification_kind == "dirty":
         raise ApplicationActivationError("dirty testing cannot create an activation predecessor")
-    if profile.provider_mode != "credential_free" or profile.model_mode != "credential_free":
-        raise ApplicationActivationError(
-            "predecessor activation recording requires a credential-free runtime profile"
-        )
     readback_path = directory / ATTACHMENT_READBACK_RELATIVE_PATH
     try:
         if readback_path.is_symlink():
@@ -360,6 +365,8 @@ def record_application_activation(
         readback.application_source_revision != intent.application_source_revision
         or readback.attachment_revision != intent.attachment_revision
         or readback.platform_environment != intent.target_environment
+        or readback.provider_mode != profile.provider_mode
+        or readback.model_mode != profile.model_mode
     ):
         raise ApplicationActivationError("Finance attachment readback disagrees with intent")
 
@@ -375,6 +382,8 @@ def record_application_activation(
             intent_digest=intent_digest,
             runtime_profile_digest=runtime_profile_digest,
             attachment_readback_digest=readback_digest,
+            provider_mode=profile.provider_mode,
+            model_mode=profile.model_mode,
         )
         return ApplicationActivationResult(existing, "unchanged")
 
@@ -387,6 +396,8 @@ def record_application_activation(
         qualification_kind=intent.qualification_kind,
         project_id=intent.project_id,
         project_number=intent.project_number,
+        provider_mode=profile.provider_mode,
+        model_mode=profile.model_mode,
         intent_digest=intent_digest,
         runtime_profile_digest=runtime_profile_digest,
         attachment_readback_digest=readback_digest,
@@ -401,6 +412,8 @@ def record_application_activation(
         intent_digest=intent_digest,
         runtime_profile_digest=runtime_profile_digest,
         attachment_readback_digest=readback_digest,
+        provider_mode=profile.provider_mode,
+        model_mode=profile.model_mode,
     )
     _write_record(path, record, diagnostics)
     return ApplicationActivationResult(record, "created")

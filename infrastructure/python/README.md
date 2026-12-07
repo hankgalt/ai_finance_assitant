@@ -3,7 +3,7 @@
 This independently installable package currently owns Finance GCP project operations,
 credential-free Terraform plan qualification, GCP project and Cloud Run target readback, and
 fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment configuration,
-all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
+all-or-none provider-readback adapter, profile-selected Candidate/dirty qualification operator, and
 operator checks. M12-W5 Stage 1 adds deployment-profile resolution, complete private live-provider
 requirements validation, credential-free predecessor activation recording/validation, metadata-
 only Secret Manager version checks, and one bounded private preflight result. Checkpoint 4 adds the
@@ -61,11 +61,12 @@ checkpoints: profile resolution followed by profile-aware preflight; immutable l
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
 resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. Checkpoints 1 through 5 are
-implemented and deterministically tested on the M12-W5 work branch. The granular operator flow may
-continue through bundle import, image preparation, foundation deployment, migration, capability
-activation, attachment resolution/apply, and complete readback; checkpoint 6 live qualification
-remains pending.
+all unrelated execution stages remain structurally unchanged. All six checkpoints are implemented
+and deterministically tested on the M12-W5 work branch. The granular operator flow may continue
+through bundle import, image preparation, foundation deployment, migration, capability activation,
+attachment resolution/apply/readback, registration verification, and credential-free or live
+qualification. This repository state does not itself satisfy the external live Candidate exit
+gate.
 
 Foundation now owns durable model, market, and news Secret Manager containers and their stable
 non-secret metadata. Layer input derives the three IDs from the version-controlled live-provider
@@ -440,8 +441,9 @@ assertion, issuer, subject, email, session material, database configuration, or 
 The operator does not read or execute r24's residual bootstrap job, challenge secret, service
 account, database user, deployment records, or Platform registration artifacts.
 
-After the owner exists and registration verification passes, qualify the exact credential-free
-Candidate through the live App Platform staging route:
+After the owner exists and registration verification passes, qualify the exact credential-free or
+live Candidate through the App Platform staging route. The same entry point may exercise a dirty
+transaction diagnostically:
 
 ```bash
 make app-platform-candidate-qualify \
@@ -449,36 +451,43 @@ make app-platform-candidate-qualify \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
 ```
 
-The task requires an exact clean, pushed Candidate source and asks for explicit approval before
-live checks or synthetic application writes. It directly reuses the registration-verification
-implementation; freshly rereads both Cloud Run services and IAM policies; proves anonymous Shared
-Edge admission and both direct origins are denied; rereads the runtime and destroyed Qdrant
-release-key versions, schema-v6 migration execution, and absence of temporary Cloud SQL Data
-API/IAM capability; and exercises missing, active, stale, partial, and mismatched
+The task derives its profile from the immutable transaction and asks for explicit approval before
+provider checks or synthetic application writes. Candidate mode requires an exact clean, pushed
+source plus the release's own successful Application Activation Record; dirty mode rebinds its
+source snapshot, labels success `diagnostic_passed`, writes no qualification record, and satisfies
+no baseline. The operator directly reuses registration verification; freshly rereads both Cloud
+Run services, their IAM policies, and the three provider-secret IAM policies when live; proves
+anonymous Shared Edge admission and both direct origins are denied; rereads the runtime and
+destroyed Qdrant release-key versions, schema-v6 migration execution, and absence of temporary
+Cloud SQL Data API/IAM capability; and exercises missing, active, stale, partial, and mismatched
 detachment-evidence refusal entirely in memory without invoking a mutation. It then opens headed
 Chrome for App Platform login and runs the deployed owner product journey across the root `web`
-mount and longest-match `/api` mount. The credential-free runner supplies the exact synthetic
-market fixture's start and end dates, so its historical-data assertion is deterministic and does
-not drift with the operator workstation clock.
+mount and longest-match `/api` mount. Both profiles use one fixed historical-market window so the
+provenance assertion does not drift with the operator workstation date.
+
+Live qualification rebinds the successful Live Provider Capability activation, current
+rights/policy/configuration and request-budget requirements, exact enabled numeric model/market/news
+secret versions, backend-only runtime bindings and grants, and the release's own registration and
+target validation. The browser requires ready model/market/news dependencies, measured OpenAI
+usage, non-synthetic selected-market provenance, attributed Tavily sources, privacy-filtered
+RunEvents, complete product parity, accessibility, and cleanup. The approval display identifies
+the selected providers and budgets and warns that the journey consumes bounded provider quota.
 
 The browser creates only synthetic qualification state and must delete every created Session and
 product artifact before it can succeed. Browser media and authentication state are disabled. Its
 temporary least-data result is consumed and removed; raw provider documents, URLs, assertions,
 identity values, prompts, application values, and browser state are not retained. The operator
 rereads both targets, runtime cleanup, and the active registration after the browser journey and
-fails if any changed. Only complete success creates mode-0600
+fails if any changed. Only complete Candidate success creates mode-0600
 `qualification/candidate-result.v1.json`; an exact later invocation returns that immutable result
-as `unchanged` without another approval or browser ceremony.
+as `unchanged` without another approval or browser ceremony. Dirty success always remains in
+memory and may be rerun.
 
 This Finance-owned target runs no App Platform command, Terraform plan/apply, provider-profile
 transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
 Candidate result is neither Accepted Source staging evidence nor production qualification.
-
-The planned M12-W5 extension will retain that interface and its non-mutation guarantees while
-selecting qualification outcomes from the immutable runtime profile. Live qualification will
-require the capability-activation digest, the successor's own successful registration and target
-validation, complete live target/runtime readback, and owner-only model/market/news journeys. Dirty
-transactions may execute those checks diagnostically but will not persist a qualification result.
+Successful live qualification leaves the deployed live profile unchanged; rollback/restoration and
+Accepted Source Release qualification remain M12-W6 work.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 

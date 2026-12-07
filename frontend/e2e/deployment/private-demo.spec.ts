@@ -26,6 +26,10 @@ const priorEvidenceCount = Number.parseInt(
 const enabled = process.env.AIFA_RUN_DEPLOYED_QUALIFICATION === "true";
 const appPlatformCandidate =
   process.env.AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION === "true";
+const providerMode =
+  process.env.AIFA_DEPLOYMENT_PROVIDER_MODE ?? "credential_free";
+const modelMode = process.env.AIFA_DEPLOYMENT_MODEL_MODE ?? "credential_free";
+const marketProvider = process.env.AIFA_DEPLOYMENT_MARKET_PROVIDER ?? "";
 const marketHistoryStartDate =
   process.env.AIFA_DEPLOYMENT_MARKET_START_DATE ?? "";
 const marketHistoryEndDate = process.env.AIFA_DEPLOYMENT_MARKET_END_DATE ?? "";
@@ -60,7 +64,11 @@ interface SessionRecord {
 interface RunResult {
   status: string;
   summary: string;
-  agent_results: Array<{ evidence: unknown[] }>;
+  selected_agent_ids: string[];
+  agent_results: Array<{
+    agent_id: string;
+    evidence: Array<{ publisher: string; canonical_url: string }>;
+  }>;
 }
 
 interface RunRecord {
@@ -77,6 +85,15 @@ interface RunList {
 interface RunEvent {
   event_id: string;
   sequence: number;
+  event_type: string;
+  status: string;
+  usage: {
+    availability: string;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    total_tokens: number | null;
+    method: string | null;
+  };
 }
 
 interface RunEventHistory {
@@ -95,6 +112,18 @@ interface PortfolioSnapshot {
 interface PriorEvidence {
   path: string;
   sha256: string;
+}
+
+interface ProviderEnvelope {
+  provider: string;
+  mode: "credential_free" | "live";
+  is_synthetic: boolean;
+}
+
+interface HistoricalResult {
+  status: string;
+  series: { bars: unknown[] } | null;
+  provenance: ProviderEnvelope;
 }
 
 test.skip(
@@ -158,12 +187,38 @@ async function cleanupSession(
   return deleted.status() === 204 || deleted.status() === 404;
 }
 
-test("qualifies the assembled credential-free private demo", async ({
+function containsSensitiveTelemetryKey(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsSensitiveTelemetryKey);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, child]) =>
+      [
+        "api_key",
+        "credential",
+        "holdings",
+        "prompt",
+        "provider_payload",
+        "raw_response",
+        "transactions",
+      ].includes(key.toLowerCase()) || containsSensitiveTelemetryKey(child),
+  );
+}
+
+test("qualifies the assembled App Platform runtime profile", async ({
   page,
   context,
 }) => {
   expect(revision).toMatch(/^[0-9a-f]{40}$/);
   expect(evidencePath).not.toBe("");
+  expect(["credential_free", "live"]).toContain(providerMode);
+  expect(modelMode).toBe(
+    providerMode === "live" ? "openai_live" : "credential_free",
+  );
+  if (providerMode === "live") {
+    expect(["alpha_vantage", "massive"]).toContain(marketProvider);
+  } else {
+    expect(marketProvider).toBe("");
+  }
   const priorEvidence = appPlatformCandidate
     ? []
     : (JSON.parse(readFileSync(priorEvidencePath, "utf8")) as PriorEvidence[]);
@@ -212,6 +267,7 @@ test("qualifies the assembled credential-free private demo", async ({
       identityMode === "app_platform"
         ? "security.app_platform_identity"
         : "security.iap_identity",
+      "provider.model",
       "provider.market",
       "provider.news",
       "provider_cache.rights",
@@ -221,10 +277,19 @@ test("qualifies the assembled credential-free private demo", async ({
     ]) {
       expect(checks.get(name)?.status, `${name} readiness`).toBe("ready");
     }
-    expect(checks.get("provider.market")?.expected.mode).toBe(
-      "credential_free",
-    );
-    expect(checks.get("provider.news")?.expected.mode).toBe("credential_free");
+    expect(checks.get("provider.model")?.expected.mode).toBe(modelMode);
+    expect(checks.get("provider.market")?.expected.mode).toBe(providerMode);
+    expect(checks.get("provider.news")?.expected.mode).toBe(providerMode);
+    if (providerMode === "live") {
+      expect(checks.get("provider.model")?.expected.provider).toBe("openai");
+      expect(checks.get("provider.market")?.expected.provider).toBe(
+        marketProvider,
+      );
+      expect(checks.get("provider.news")?.expected.provider).toBe("tavily");
+      expect(checks.get("provider_cache.rights")?.expected.audience).toBe(
+        "owner_only",
+      );
+    }
     expect(checks.get("qdrant.finance_education")?.expected.active_alias).toBe(
       "finance_education_active",
     );
@@ -260,15 +325,25 @@ test("qualifies the assembled credential-free private demo", async ({
       page.getByRole("heading", { name: "Ask, explore, decide" }),
     ).toBeVisible();
 
+    const qualificationMessage =
+      providerMode === "live"
+        ? "Summarize the latest IBM company financial news."
+        : "What is an ETF?";
     await page
       .getByLabel("Message the finance assistant")
-      .fill("What is an ETF?");
+      .fill(qualificationMessage);
     await page.getByRole("button", { name: "Send message" }).click();
-    await expect(
-      page.getByText(
-        "Educational explanation grounded in the cited Finance evidence.",
-      ),
-    ).toBeVisible({ timeout: 2 * 60 * 1_000 });
+    if (providerMode === "credential_free") {
+      await expect(
+        page.getByText(
+          "Educational explanation grounded in the cited Finance evidence.",
+        ),
+      ).toBeVisible({ timeout: 2 * 60 * 1_000 });
+    } else {
+      await expect(page.getByRole("list", { name: "Sources" })).toBeVisible({
+        timeout: 3 * 60 * 1_000,
+      });
+    }
     await expect(page.getByRole("list", { name: "Sources" })).toBeVisible();
 
     const runs = await jsonResponse<RunList>(
@@ -278,13 +353,25 @@ test("qualifies the assembled credential-free private demo", async ({
       "Assistant Run history",
     );
     const run = runs.items.find(
-      (item) => item.request_message === "What is an ETF?",
+      (item) => item.request_message === qualificationMessage,
     );
     expect(run?.status).toBe("completed");
     expect(run?.result?.status).toBe("completed");
     expect(run?.result?.summary).not.toBe("");
     expect(run?.result?.agent_results[0]?.evidence.length).toBeGreaterThan(0);
     expect(run).toBeDefined();
+    if (providerMode === "live") {
+      expect(run?.result?.selected_agent_ids).toContain("news_synthesizer");
+      const news = run?.result?.agent_results.find(
+        (agent) => agent.agent_id === "news_synthesizer",
+      );
+      expect(news?.evidence.length).toBeGreaterThan(0);
+      expect(
+        news?.evidence.every(
+          (item) => item.publisher.length > 0 && item.canonical_url.length > 0,
+        ),
+      ).toBe(true);
+    }
 
     const eventHistory = await jsonResponse<RunEventHistory>(
       await request.get(
@@ -298,6 +385,21 @@ test("qualifies the assembled credential-free private demo", async ({
     expect(eventHistory.events.map((event) => event.sequence)).toEqual(
       eventHistory.events.map((_, index) => index + 1),
     );
+    expect(containsSensitiveTelemetryKey(eventHistory.events)).toBe(false);
+    expect(JSON.stringify(eventHistory.events)).not.toContain(
+      qualificationMessage,
+    );
+    if (providerMode === "live") {
+      const measuredModelEvents = eventHistory.events.filter(
+        (event) =>
+          event.event_type === "model_completed" &&
+          event.status === "completed" &&
+          event.usage.availability === "measured" &&
+          (event.usage.total_tokens ?? 0) > 0 &&
+          event.usage.method !== null,
+      );
+      expect(measuredModelEvents.length).toBeGreaterThan(0);
+    }
     const replay = await request.get(
       apiPath(
         `/v1/sessions/${qualificationSession.session_id}/runs/${run!.execution_id}/stream`,
@@ -376,6 +478,11 @@ test("qualifies the assembled credential-free private demo", async ({
       name: "Price history",
       exact: true,
     });
+    if (providerMode === "live") {
+      await marketQuery
+        .getByRole("textbox", { name: "Symbol", exact: true })
+        .fill("IBM");
+    }
     if (appPlatformCandidate) {
       expect(marketHistoryStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(marketHistoryEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -387,15 +494,36 @@ test("qualifies the assembled credential-free private demo", async ({
         .getByRole("textbox", { name: "To", exact: true })
         .fill(marketHistoryEndDate);
     }
+    const historyResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/market/history"),
+    );
     await marketQuery
       .getByRole("button", { name: "View market data", exact: true })
       .click();
-    await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
+    const marketHistoryResponse = await historyResponse;
+    expect(marketHistoryResponse.ok(), "market history response").toBeTruthy();
+    const observedHistory =
+      (await marketHistoryResponse.json()) as HistoricalResult;
+    if (providerMode === "credential_free") {
+      await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
+      expect(observedHistory.provenance.is_synthetic).toBe(true);
+    } else {
+      expect(observedHistory.status).toBe("success");
+      expect(observedHistory.series?.bars.length).toBeGreaterThan(0);
+      expect(observedHistory.provenance).toMatchObject({
+        provider: marketProvider,
+        mode: "live",
+        is_synthetic: false,
+      });
+      await expect(page.getByText("Synthetic demo data")).toHaveCount(0);
+    }
     const historyTable = page.getByRole("table", {
       name: "Daily provider observations",
     });
     await expect(historyTable).toBeVisible();
-    if (appPlatformCandidate) {
+    if (providerMode === "credential_free" && appPlatformCandidate) {
       await expect(historyTable.getByRole("row")).toHaveCount(3);
     }
     await expectNoSeriousAxeViolations(page);
@@ -458,7 +586,7 @@ test("qualifies the assembled credential-free private demo", async ({
     await historyCard
       .getByRole("button", { name: "View conversation" })
       .click();
-    await expect(page.getByText("What is an ETF?")).toBeVisible();
+    await expect(page.getByText(qualificationMessage)).toBeVisible();
     await historyCard.getByRole("button", { name: "Delete" }).click();
     await historyCard
       .getByRole("button", { name: "Delete permanently" })
@@ -542,7 +670,7 @@ test("qualifies the assembled credential-free private demo", async ({
     secret_payloads_recorded: false,
   };
   const appPlatformEvidence = {
-    schema_version: "2",
+    schema_version: "3",
     status: "qualified",
     qualification_revision: revision,
     generated_at: new Date().toISOString(),
@@ -558,16 +686,27 @@ test("qualifies the assembled credential-free private demo", async ({
       frontend: process.env.AIFA_DEPLOYED_FRONTEND_IMAGE,
     },
     provider_boundary: {
-      provider_mode: "credential_free",
-      model_mode: "credential_free",
-      live_provider_secrets_present: false,
+      provider_mode: providerMode,
+      model_mode: modelMode,
+      live_provider_secrets_present: providerMode === "live",
+      model_provider: providerMode === "live" ? "openai" : null,
+      market_provider: providerMode === "live" ? marketProvider : null,
+      news_provider: providerMode === "live" ? "tavily" : null,
     },
     journeys: {
       owner_app_platform_identity: "passed",
       managed_readiness_and_active_knowledge: "passed",
       assistant_run_and_sse_replay: "passed",
       portfolio_import_snapshot_and_context: "passed",
-      credential_free_market_provenance: "passed",
+      ...(providerMode === "credential_free"
+        ? { credential_free_market_provenance: "passed" }
+        : {
+            live_provider_readiness: "passed",
+            live_model_usage: "passed_measured",
+            live_market_provenance: "passed",
+            live_news_attribution: "passed",
+            log_and_trace_redaction: "passed",
+          }),
       goal_projection: "passed",
       history_archive_and_delete: "passed",
       inspector_run_event_reconciliation: "passed",

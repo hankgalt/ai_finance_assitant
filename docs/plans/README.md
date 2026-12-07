@@ -13,7 +13,7 @@ acceptance gates, or delivery records.
 
 ## Current repository work status
 
-Status snapshot: 2026-12-06
+Status snapshot: 2026-12-07
 
 - **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W4
   are complete; M12-W5 is current. Candidate r35
@@ -31,18 +31,19 @@ Status snapshot: 2026-12-06
   Capability, activate and qualify the complete owner-only `live` staging profile, and retain
   least-data provider evidence. Dirty executions may diagnose the journey but persist no
   qualification.
-- **Immediate next step:** On `feat/platform-adoption-qualification`, continue M12-W5 at checkpoint
-  6, Stage 7 live qualification. Checkpoints 1 through 5 now implement
-  Stage 1 profile resolution/profile-specific preflight, Stage 3.1 immutable live intent/profile
-  with durable preflight discovery and digest binding, foundation-owned durable provider secret
-  metadata, and the post-migration capability-activation record with direct Secret Manager payload
-  entry, metadata-only positive-version verification, fresh provider-rights confirmation, and the
-  activation-bound live resolution/attachment/readback chain. The remaining checkpoint adds Stage
-  7 live qualification. These are independently reviewable but operationally dependent: only the complete
-  chain can pass the owner-only live-provider Candidate exit gate. Stage 2 bundle acquisition and
-  the remaining execution sequence stay structurally unchanged. Every operation remains bound to
-  its own exact source; a successor inherits no earlier qualification. Whole-generation
-  rollback/restoration remains a mandatory M12-W6 entry gate.
+- **Immediate next step:** On `feat/platform-adoption-qualification`, execute and verify the complete
+  M12-W5 live Candidate chain one granular stage at a time. All six implementation checkpoints now
+  cover Stage 1 profile resolution/profile-specific preflight, Stage 3.1 immutable live
+  intent/profile with durable preflight discovery and digest binding, foundation-owned durable
+  provider secret metadata, post-migration capability activation, activation-bound live
+  resolution/attachment/readback, and Stage 7 profile-selected qualification. Candidate
+  qualification requires the release's own live Application Activation Record and records bounded
+  provider outcomes; dirty execution may run the same journey but persists no result. The code and
+  deterministic contracts do not satisfy the exit gate: only the complete external owner-only
+  live-provider staging Candidate deployment, registration, target validation, and successful
+  qualification can do so. Every operation remains bound to its own exact source; a successor
+  inherits no earlier qualification. Whole-generation rollback/restoration remains the mandatory
+  M12-W6 entry gate.
 - **Next Work-Item:** M12-W6 — after M12-W5, qualify the distinct exact accepted
   `main` revision as one live-enabled staging Release, beginning with the required
   whole-generation rollback/restoration interface and evidence contract.

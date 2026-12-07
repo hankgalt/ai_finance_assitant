@@ -360,8 +360,8 @@
           "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
         },
         "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
-        "provider_mode": { "const": "credential_free" },
-        "model_mode": { "const": "credential_free" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
         "intent_digest": { "$ref": "#/$defs/digest" },
         "runtime_profile_digest": { "$ref": "#/$defs/digest" },
         "attachment_readback_digest": { "$ref": "#/$defs/digest" },
@@ -373,7 +373,14 @@
         "activated_at": { "type": "string", "format": "date-time" },
         "status": { "const": "succeeded" },
         "secret_payloads_recorded": { "const": false }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "provider_mode": { "const": "live" } } },
+          "then": { "properties": { "model_mode": { "const": "openai_live" } } },
+          "else": { "properties": { "model_mode": { "const": "credential_free" } } }
+        }
+      ]
     },
     "live_provider_capability_activation": {
       "type": "object",

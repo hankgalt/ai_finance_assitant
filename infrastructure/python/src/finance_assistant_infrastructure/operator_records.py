@@ -476,6 +476,13 @@ class CandidateQualificationOutcome(_ClosedModel):
         "anonymous_and_direct_origin_denial",
         "detachment_refusal",
         "credential_free_runtime",
+        "live_provider_capability",
+        "live_provider_rights_and_budgets",
+        "live_provider_readiness",
+        "live_model_usage",
+        "live_market_provenance",
+        "live_news_attribution",
+        "log_and_trace_redaction",
         "knowledge_and_schema",
         "temporary_capability_cleanup",
         "owner_app_platform_identity",
@@ -489,7 +496,7 @@ class CandidateQualificationOutcome(_ClosedModel):
 
 
 class CandidateQualificationResult(_ClosedModel):
-    """Immutable secret-free result for one exact credential-free M12 Candidate."""
+    """Immutable least-data result for one exact credential-free or live M12 Candidate."""
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-app-platform-candidate-qualification"] = (
@@ -512,15 +519,19 @@ class CandidateQualificationResult(_ClosedModel):
     frontend_image: ImageReference
     handoff_digest: Digest
     handoff_request_digest: Digest
+    application_activation_digest: Digest | None = None
     attachment_readback_digest: Digest
+    live_provider_capability_activation_digest: Digest | None = None
+    provider_policy_digest: Digest | None = None
+    live_provider_configuration_digest: Digest | None = None
     knowledge_release_evidence_digest: Digest
     migration_readback_digest: Digest
     database_privilege_result_digest: Digest
     registration_generation: StrictInt = Field(ge=1, le=2_147_483_647)
     registration_generation_digest: Digest
     active_revision_name: str = Field(pattern=r"^app-platform-edge-g[1-9][0-9]*-[0-9a-f]{12}$")
-    provider_mode: Literal["credential_free"] = "credential_free"
-    model_mode: Literal["credential_free"] = "credential_free"
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
     outcomes: tuple[CandidateQualificationOutcome, ...]
     cleanup: Literal["passed"] = "passed"
     failures: tuple[str, ...] = ()
@@ -531,6 +542,8 @@ class CandidateQualificationResult(_ClosedModel):
             "owner-only Candidate qualification; ordinary-user admission remains unqualified",
             "live providers are not enabled or called by this credential-free result",
             "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+            "future market-data Feature Entitlement is not implemented or qualified",
+            "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
         ],
         ...,
     ]
@@ -545,13 +558,14 @@ class CandidateQualificationResult(_ClosedModel):
     def validate_complete_result(self) -> CandidateQualificationResult:
         """Require the complete canonical successful outcome set and no failure residue."""
 
-        expected = (
+        common_prefix = (
             "source_and_transaction",
             "active_registration",
             "attachment_posture",
             "anonymous_and_direct_origin_denial",
             "detachment_refusal",
-            "credential_free_runtime",
+        )
+        common_suffix = (
             "knowledge_and_schema",
             "temporary_capability_cleanup",
             "owner_app_platform_identity",
@@ -561,15 +575,60 @@ class CandidateQualificationResult(_ClosedModel):
             "accessibility",
             "synthetic_state_cleanup",
         )
+        credential_free_expected = (
+            *common_prefix,
+            "credential_free_runtime",
+            *common_suffix,
+        )
+        live_expected = (
+            *common_prefix,
+            "live_provider_capability",
+            "live_provider_rights_and_budgets",
+            "live_provider_readiness",
+            "live_model_usage",
+            "live_market_provenance",
+            "live_news_attribution",
+            "log_and_trace_redaction",
+            *common_suffix,
+        )
+        expected = (
+            credential_free_expected if self.provider_mode == "credential_free" else live_expected
+        )
         if tuple(outcome.name for outcome in self.outcomes) != expected:
             raise ValueError("Candidate qualification outcomes are incomplete or unordered")
         if self.failures or self.warnings or self.skips:
             raise ValueError("qualified Candidate result cannot contain unresolved findings")
-        expected_limitations = (
-            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
-            "live providers are not enabled or called by this credential-free result",
-            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
-        )
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_capability_activation_digest,
+                    self.provider_policy_digest,
+                    self.live_provider_configuration_digest,
+                )
+            ):
+                raise ValueError("credential-free Candidate contains live-provider evidence")
+            expected_limitations = (
+                "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+                "live providers are not enabled or called by this credential-free result",
+                "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+            )
+        else:
+            if self.model_mode != "openai_live" or any(
+                value is None
+                for value in (
+                    self.application_activation_digest,
+                    self.live_provider_capability_activation_digest,
+                    self.provider_policy_digest,
+                    self.live_provider_configuration_digest,
+                )
+            ):
+                raise ValueError("live Candidate evidence is incomplete")
+            expected_limitations = (
+                "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+                "future market-data Feature Entitlement is not implemented or qualified",
+                "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
+            )
         if self.limitations != expected_limitations:
             raise ValueError("Candidate qualification limitations are incomplete or unordered")
         return self
@@ -1824,13 +1883,20 @@ class OperatorRecordStore:
         directory: Path,
         record: CandidateQualificationResult,
     ) -> dict[str, bool]:
-        """Return every local immutable binding required by a Candidate result."""
+        """Return every local immutable binding required by a Candidate result.
+
+        Both profile families bind the same source, images, Platform integration, handoff,
+        attachment, knowledge, migration, and cleanup records. New results also bind the release's
+        own Application Activation Record. Live results additionally bind the transaction-copied
+        policy/configuration and successful capability activation; historical credential-free
+        results without the later activation digest remain readable.
+        """
 
         intent = self.load_intent(directory)
         profile = self.load_runtime_profile(directory)
         images = self.load_image_publication(directory)
         integration = self.load_platform_integration(directory)
-        return {
+        bindings = {
             "Candidate": intent.qualification_kind == "candidate",
             "deployment": record.deployment_id == intent.deployment_id,
             "source revision": record.application_source_revision
@@ -1844,6 +1910,8 @@ class OperatorRecordStore:
             == integration.integration_bundle_digest,
             "intent": record.intent_digest == document_digest(intent),
             "runtime profile": record.runtime_profile_digest == document_digest(profile),
+            "provider mode": record.provider_mode == profile.provider_mode,
+            "model mode": record.model_mode == profile.model_mode,
             "image publication": record.image_publication_digest == document_digest(images),
             "backend image": record.backend_image == images.backend_image,
             "frontend image": record.frontend_image == images.frontend_image,
@@ -1875,6 +1943,72 @@ class OperatorRecordStore:
                 "Finance database privilege result",
             ),
         }
+        if record.application_activation_digest is not None:
+            from finance_assistant_infrastructure.deployment_profile import (
+                ApplicationActivationRecord,
+            )
+
+            activation = ApplicationActivationRecord.model_validate(
+                read_private_json(
+                    directory / "records/application-activation.v1.json",
+                    "Application Activation Record",
+                )
+            )
+            bindings["application activation"] = (
+                record.application_activation_digest == document_digest(activation)
+            )
+            bindings.update(
+                {
+                    "activation deployment": activation.deployment_id == intent.deployment_id,
+                    "activation source": (
+                        activation.application_source_revision == intent.application_source_revision
+                    ),
+                    "activation Candidate": activation.qualification_kind == "candidate",
+                    "activation project": activation.project_id == intent.project_id,
+                    "activation project number": (
+                        activation.project_number == intent.project_number
+                    ),
+                    "activation provider mode": (activation.provider_mode == profile.provider_mode),
+                    "activation model mode": activation.model_mode == profile.model_mode,
+                    "activation intent": activation.intent_digest == document_digest(intent),
+                    "activation runtime profile": (
+                        activation.runtime_profile_digest == document_digest(profile)
+                    ),
+                    "activation attachment readback": (
+                        activation.attachment_readback_digest == record.attachment_readback_digest
+                    ),
+                    "activation handoff": activation.handoff_digest == record.handoff_digest,
+                    "activation generation": (
+                        activation.registration_generation == record.registration_generation
+                    ),
+                    "activation generation digest": (
+                        activation.registration_generation_digest
+                        == record.registration_generation_digest
+                    ),
+                }
+            )
+        if record.provider_mode == "live":
+            capability = self.load_live_provider_capability_activation(directory)
+            preflight = self.load_preflight_result(directory)
+            bindings.update(
+                {
+                    "live-provider capability activation": (
+                        record.live_provider_capability_activation_digest
+                        == document_digest(capability)
+                    ),
+                    "provider policy": (
+                        record.provider_policy_digest
+                        == capability.provider_policy_digest
+                        == preflight.provider_policy_digest
+                    ),
+                    "live-provider configuration": (
+                        record.live_provider_configuration_digest
+                        == capability.live_provider_configuration_digest
+                        == preflight.live_provider_configuration_digest
+                    ),
+                }
+            )
+        return bindings
 
     def write_candidate_qualification(
         self,

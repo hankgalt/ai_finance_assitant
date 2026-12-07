@@ -4,7 +4,8 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — checkpoints 1 through 5 implemented and deterministically tested; checkpoint 6 pending**.
+Status: **current — all six implementation checkpoints completed and deterministically tested;
+stepwise live Candidate deployment and qualification pending**.
 
 This file owns the detailed implementation order, checkpoint status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -16,7 +17,7 @@ M12-W5 extends the successful credential-free execution in place. It does not ad
 live-provider deployment workflow or a top-level stage between preflight and Platform bundle
 acquisition. The implementation checkpoints are ordered as follows:
 
-Implementation status on 2026-12-06: checkpoints 1 through 5 are implemented and deterministically
+Implementation status on 2026-12-07: all six checkpoints are implemented and deterministically
 tested on the M12-W5 work branch. Stage 1 resolves the profile before profile-specific checks, reads the closed
 version-controlled configuration-only contract from `contracts/deployment/`, resolves the exact
 eligible credential-free predecessor through a file selector or prompt, performs only
@@ -34,11 +35,13 @@ preflight requirements, foundation output, current repository policy/configurati
 readback; pauses for direct Secret Manager payload entry only when a version is absent; verifies
 three positive enabled versions without payload access; reconfirms provider-specific rights and
 limits; displays the closed record; and writes it only after approval. It creates no runtime
-binding or IAM grant. Checkpoint 5 now creates a release-specific resolution, attaches the exact
-backend-only provider projection, and proves the applied complete set. No successful live Candidate
-is yet claimed because checkpoint 6 qualification remains pending. A stepwise operator may continue
-through Platform bundle import, images, foundation, migration, capability activation, resolution,
-attachment apply, and complete readback.
+binding or IAM grant. Checkpoint 5 creates a release-specific resolution, attaches the exact
+backend-only provider projection, and proves the applied complete set. Checkpoint 6 selects the
+existing qualification journey from the immutable profile, requires the Candidate's own activation
+proof, verifies live capability/runtime state and live model/market/news outcomes, writes one
+least-data Candidate result, and keeps dirty success non-persistent. No successful live Candidate
+is yet claimed because the external stepwise deployment and qualification run remains pending. A
+stepwise operator may now exercise the complete chain through qualification.
 
 1. **Stage 1 profile resolution and preflight additions.** At the start of deployment execution,
    resolve the profile before running any profile-specific preflight check. Expose no provider or
@@ -138,11 +141,22 @@ attachment apply, and complete readback.
    three-grant removal. Fresh readback inspects both Cloud Run targets plus all three secret IAM
    policies, rejects mixed/extra/payload-bearing provider configuration, and retains only selectors,
    access booleans, the activation digest, and `secret_payloads_recorded=false`.
-6. **Stage 7 live qualification.** Extend the existing qualification interface with live-specific
+6. **Stage 7 live qualification.** **Implemented.** Extend the existing qualification interface with live-specific
    model, market, news, rights, budget, provenance, attribution, usage, redaction, readiness, and
    cleanup outcomes. Require the live successor's own successful registration and target
    validation. Candidate success writes one immutable least-data result; dirty execution may run
    the same journey diagnostically but writes no qualification record and satisfies no baseline.
+   The shared Application Activation Record now represents either the paired credential-free
+   profile or the complete live profile while the predecessor selector remains explicitly
+   credential-free. Qualification rereads the active Platform registration, complete target/runtime
+   posture, capability activation, all three enabled numeric versions, knowledge/schema and
+   temporary-capability cleanup before and after the headed owner journey. The browser proves
+   ready model/market/news dependencies, measured live-model usage, selected-market non-synthetic
+   provenance, attributed news sources, privacy-filtered RunEvents, product parity, accessibility,
+   and deletion of every created Session. The immutable Candidate result retains only exact
+   revisions/digests, bounded outcomes, limitations, timestamps, and false payload/identity/browser
+   retention flags. A dirty pass returns `diagnostic_passed` in memory and never calls the result
+   persistence seam.
 
 Each checkpoint is independently implementable, deterministically testable, and reviewable in
 sequence, but it is not independently deployable. Checkpoints 2 through 6 consume the contracts or
