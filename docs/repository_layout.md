@@ -2,7 +2,7 @@
 
 Status: Authoritative under accepted ADR-029 and ADR-030
 
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 The repository is organized by durable product capability and interface. Milestone specifications
 and their consolidated delivery records live together in `docs/plans/`; historical and coursework
@@ -28,7 +28,7 @@ migration plan, and release evidence.
   subject.
 - `docs/04_implementation_plan.md` is the milestone sequencing index, while `docs/plans/` owns each
   detailed milestone specification and its consolidated delivery record. A parent milestone may
-  delegate one active Work-Item's detailed checkpoint plan to `docs/plans/work-items/` without
+  delegate one active Work-Item's detailed phase plan to `docs/plans/work-items/` without
   moving milestone scope, acceptance, or delivery history out of the parent.
 - `docs/evidence/` retains historical and coursework evidence that is independent of a milestone's
   narrative delivery record. Its root `README.md` is the single human-readable index; nested
@@ -45,7 +45,7 @@ migration plan, and release evidence.
 | --- | --- |
 | `docs/adr/` | Stable individual architecture decisions indexed by the canonical architecture decision register |
 | `docs/engineering/` | Mandatory cross-cutting implementation standards applied incrementally to new and touched execution paths |
-| `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index; `work-items/` contains only parent-delegated active checkpoint plans |
+| `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index; `work-items/` contains only parent-delegated active phase plans |
 | `docs/policies/` | Current cross-milestone product policies owned by durable capabilities rather than delivery milestones |
 | `docs/research/` | Capability-organized technical, source-use, and service-selection research that supports decisions without becoming product authority |
 | `docs/evidence/` | Independently inspectable historical, measured, reviewed, visual, and coursework evidence indexed from one directory guide |

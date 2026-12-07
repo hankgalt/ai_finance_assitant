@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.42 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-06
+Version 1.43 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
 
 ## 1. Architecture principles
 
@@ -883,10 +883,9 @@ workflow or an intermediate top-level stage. Its changes have these exact positi
 Stages 3.2 through 3.4.7 otherwise retain their current sequence. Handoff compilation, App Platform
 generation registration, and owner bootstrap retain their existing interfaces and ownership; they
 consume the new source-bound readback and digests without becoming provider-capability owners.
-Each listed change is an independently reviewable implementation checkpoint with deterministic
-tests, but checkpoints are not independently deployable outcomes: every later checkpoint consumes
-the immutable output of the earlier one, and only the complete chain can satisfy the M12-W5 exit
-gate.
+Each listed change is an independently reviewable implementation phase with deterministic tests,
+but phases are not independently deployable outcomes: every later phase consumes the immutable
+output of the earlier one, and only the complete chain can satisfy the M12-W5 exit gate.
 
 Before App Platform connects the Finance project, the Finance-owned project lifecycle requires
 Resource Manager, Compute, IAM, Cloud Run, and Service Usage APIs; the exact project-number-derived

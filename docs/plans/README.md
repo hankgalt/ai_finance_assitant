@@ -6,7 +6,7 @@ every adopted milestone. The [implementation-plan index](../04_implementation_pl
 owns shared delivery rules, milestone ordering, dependencies, release sequencing, and stop
 conditions. Each sequenced file in this directory owns the complete specification and delivery
 history for its listed milestone or consolidated parent/extension milestone group. A milestone may
-delegate one active Work-Item's detailed implementation order and checkpoint status to a single
+delegate one active Work-Item's detailed implementation order and phase status to a single
 file under `work-items/` when the milestone links that file as the sole implementation-plan
 authority. Consolidation or delegation does not merge milestone identities, status, dependencies,
 acceptance gates, or delivery records.
@@ -32,18 +32,15 @@ Status snapshot: 2026-12-07
   least-data provider evidence. Dirty executions may diagnose the journey but persist no
   qualification.
 - **Immediate next step:** On `feat/platform-adoption-qualification`, execute and verify the complete
-  M12-W5 live Candidate chain one granular stage at a time. All six implementation checkpoints now
-  cover Stage 1 profile resolution/profile-specific preflight, Stage 3.1 immutable live
-  intent/profile with durable preflight discovery and digest binding, foundation-owned durable
-  provider secret metadata, post-migration capability activation, activation-bound live
-  resolution/attachment/readback, and Stage 7 profile-selected qualification. Candidate
-  qualification requires the release's own live Application Activation Record and records bounded
-  provider outcomes; dirty execution may run the same journey but persists no result. The code and
-  deterministic contracts do not satisfy the exit gate: only the complete external owner-only
-  live-provider staging Candidate deployment, registration, target validation, and successful
-  qualification can do so. Every operation remains bound to its own exact source; a successor
-  inherits no earlier qualification. Whole-generation rollback/restoration remains the mandatory
-  M12-W6 entry gate.
+  six-phase M12-W5 live Candidate chain one granular stage at a time, following the consolidated
+  [M12-W5 implementation plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+  Candidate qualification requires the release's own live Application Activation Record and
+  records bounded provider outcomes; dirty execution may run the same journey but persists no
+  result. The code and deterministic contracts do not satisfy the exit gate: only the complete
+  external owner-only live-provider staging Candidate deployment, registration, target validation,
+  and successful qualification can do so. Every operation remains bound to its own exact source; a
+  successor inherits no earlier qualification. Whole-generation rollback/restoration remains the
+  mandatory M12-W6 entry gate.
 - **Next Work-Item:** M12-W6 — after M12-W5, qualify the distinct exact accepted
   `main` revision as one live-enabled staging Release, beginning with the required
   whole-generation rollback/restoration interface and evidence contract.
@@ -78,8 +75,8 @@ Every milestone plan records:
 - a consolidated delivery record after completion, including actual commands, results, failures,
   skips, security/privacy impact, limitations, and the next permitted work.
 
-An active Work-Item file under `work-items/` may own only the detailed checkpoint order, checkpoint
-status, operational dependencies, and Work-Item exit gate delegated by its parent milestone. The
+An active Work-Item file under `work-items/` may own only the detailed phase order, phase status,
+operational dependencies, and Work-Item exit gate delegated by its parent milestone. The
 parent milestone continues to own scope, exclusions, milestone dependencies, qualification
 semantics, acceptance, and consolidated delivery history. The parent and Work-Item file must link
 each other and must not duplicate the delegated plan.

@@ -580,28 +580,12 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
-All six ordered M12-W5 implementation checkpoints are now implemented for the granular operator
-flow. Stage 2 bundle import,
-image preparation/publication, and `app-platform-layer-deploy ... foundation` reconcile the three
-durable provider metadata containers; after successful migration,
-`app-platform-live-provider-capability-activate` performs the owner payload-entry handoff,
-metadata-only enabled-version verification, provider-specific current-rights review, and immutable
-activation recording. Checkpoint 5 then creates the activation-bound resolution, applies the exact
-backend-only live projection and three runtime grants, and verifies both targets and all three
-Secret Manager IAM policies. Credential-free execution
-retains the established complete preparation flow, declares the same durable containers so a later
-credential-free attachment cannot plan their deletion, and skips capability activation without
-provider access; a later credential-free attachment removes the complete live binding/grant set
-without deleting foundation metadata.
-
-Checkpoint 6 extends the existing qualification entry point without adding a parallel workflow.
-It selects outcomes from the immutable profile, requires a Candidate's own profile-specific
-Application Activation Record, revalidates the complete live capability and three enabled exact
-provider versions before and after the product journey, and records model/market/news,
-rights/budget, readiness, usage, provenance, attribution, redaction, and cleanup outcomes. Dirty
-transactions may execute the same journey but return only `diagnostic_passed` and write no
-qualification record. This implementation status does not claim that a live Candidate has been
-deployed or qualified; the M12-W5 exit gate still requires the external stepwise staging run.
+All six ordered M12-W5 implementation phases are implemented and deterministically tested for the
+granular operator flow. Their detailed order, produced dependencies, current status, and exit gate
+are consolidated in the
+[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md). This
+implementation status does not claim that a live Candidate has been deployed or qualified; the
+M12-W5 exit gate still requires the external stepwise staging run.
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying
@@ -756,7 +740,7 @@ operation.
 
 #### Implementation plan
 
-The detailed checkpoint order, current implementation status, operational dependencies, and exit
+The detailed phase order, current implementation status, operational dependencies, and exit
 gate are owned by the
 [M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
 
