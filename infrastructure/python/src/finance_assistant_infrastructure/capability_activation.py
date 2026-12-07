@@ -1,11 +1,11 @@
 """Activate and record the durable owner-only staging live-provider capability.
 
 This post-migration, pre-attachment operator boundary verifies the exact live transaction,
-repository policy and configuration, foundation secret-container readback, successful migration,
-and positive enabled Secret Manager versions. A first install may pause while the owner enters a
-payload directly through Google Secret Manager; this process never accepts, reads, logs, or stores
-that payload. It writes one immutable non-secret capability record and creates no runtime binding,
-runtime IAM grant, attachment, registration, or qualification result.
+repository policy and configuration, foundation credential-container readback, successful
+migration, and positive enabled Secret Manager versions. A first install may pause while the owner
+enters a payload directly through Google Secret Manager; this process never accepts, reads, logs,
+or stores that payload. It writes one immutable private non-payload capability record and creates
+no runtime binding, runtime IAM grant, attachment, registration, or qualification result.
 """
 
 from __future__ import annotations
@@ -346,7 +346,7 @@ def resolve_enabled_secret_version(
     )
     if not versions:
         print(
-            f"No enabled {provider} version exists for Secret Manager resource {secret_id}.",
+            f"No enabled {provider} provider-credential version exists.",
             file=sys.stderr,
         )
         print(
@@ -549,12 +549,18 @@ def _confirm_current_requirements(
     requirements: LiveProviderRequirements,
     prompt: Callable[[str], str],
 ) -> None:
-    """Display current provider-specific policies and require three positive attestations."""
+    """Display protected-value-free provider policies and require three attestations.
+
+    Provider, model, plan, entitlement, request, and cost posture remain visible. Account
+    references stay in the private requirements record and are represented only as configured and
+    redacted. The function prompts exactly once per provider and performs no provider read or
+    mutation.
+    """
 
     print("LIVE PROVIDER CAPABILITY REVIEW", file=sys.stderr)
     print(
         f"OpenAI: model={requirements.model.model}; "
-        f"account={requirements.model.account_reference}; "
+        "account=[configured; redacted]; "
         f"tier={requirements.model.usage_tier}; "
         f"requests={requirements.model.request_budget_per_run}/run; "
         f"monthly hard limit=${requirements.model.monthly_usd_hard_limit}",
@@ -566,8 +572,8 @@ def _confirm_current_requirements(
     ).strip().lower() not in {"y", "yes"}:
         raise CapabilityActivationError("current OpenAI requirements were not confirmed")
     print(
-        f"Market: provider={requirements.market.provider}; account="
-        f"{requirements.market.account_reference}; plan={requirements.market.plan}; "
+        f"Market: provider={requirements.market.provider}; "
+        f"account=[configured; redacted]; plan={requirements.market.plan}; "
         f"rights={requirements.market.entitlement}; requests="
         f"{requirements.market.request_budget_per_operation}/operation and "
         f"{requirements.market.requests_per_minute}/minute; monthly hard limit="
@@ -580,7 +586,7 @@ def _confirm_current_requirements(
     ).strip().lower() not in {"y", "yes"}:
         raise CapabilityActivationError("current market-data requirements were not confirmed")
     print(
-        f"Tavily: account={requirements.news.account_reference}; plan={requirements.news.plan}; "
+        f"Tavily: account=[configured; redacted]; plan={requirements.news.plan}; "
         f"rights={requirements.news.entitlement}; "
         f"requests={requirements.news.request_budget_per_run}/run "
         f"and {requirements.news.requests_per_minute}/minute; monthly credits="
@@ -612,7 +618,7 @@ def _build_activation_record(
     news_version: str,
     activated_at: datetime,
 ) -> LiveProviderCapabilityActivationRecord:
-    """Build the closed non-secret activation record from validated inputs and versions."""
+    """Build the closed private non-payload record from validated inputs and versions."""
 
     requirements = context.requirements
     return LiveProviderCapabilityActivationRecord(
@@ -653,6 +659,60 @@ def _build_activation_record(
     )
 
 
+def _activation_review_document(
+    record: LiveProviderCapabilityActivationRecord,
+) -> dict[str, object]:
+    """Return a terminal-safe projection of one complete private activation record.
+
+    The projection retains source, project, profile, provider, dependency-digest, rights,
+    activation, and negative-effect facts needed for final approval. Secret Manager resource IDs
+    and exact numeric selectors remain only in the mode-0600 private record; their three validated
+    bindings are represented as configured and redacted. This pure transformation performs no I/O,
+    mutation, provider access, or record creation and cannot satisfy an attachment prerequisite.
+    """
+
+    return {
+        "activated_at": record.activated_at.isoformat(),
+        "application_source_revision": record.application_source_revision,
+        "automatic_fallback_allowed": record.automatic_fallback_allowed,
+        "contract_version": record.contract_version,
+        "deployment_id": record.deployment_id,
+        "dependency_digests": {
+            "foundation_output": record.foundation_output_digest,
+            "foundation_output_record": record.foundation_output_record_digest,
+            "intent": record.intent_digest,
+            "live_provider_configuration": record.live_provider_configuration_digest,
+            "live_requirements": record.live_requirements_digest,
+            "migration_readback": record.migration_readback_digest,
+            "preflight_result": record.preflight_result_digest,
+            "provider_policy": record.provider_policy_digest,
+            "runtime_profile": record.runtime_profile_digest,
+        },
+        "document_kind": record.document_kind,
+        "feature_entitlement_status": record.feature_entitlement_status,
+        "market_provider": record.market_provider,
+        "model": record.model,
+        "model_mode": record.model_mode,
+        "model_provider": record.model_provider,
+        "news_provider": record.news_provider,
+        "payload_values_recorded": False,
+        "project_id": record.project_id,
+        "project_number": record.project_number,
+        "protected_provider_bindings": [
+            "model (enabled; exact selector private)",
+            "market (enabled; exact selector private)",
+            "news (enabled; exact selector private)",
+        ],
+        "provider_mode": record.provider_mode,
+        "qualification_kind": record.qualification_kind,
+        "rights_reconfirmed_at": record.rights_reconfirmed_at.isoformat(),
+        "runtime_bindings_created": record.runtime_bindings_created,
+        "runtime_iam_grants_created": record.runtime_iam_grants_created,
+        "status": record.status,
+        "target_environment": record.target_environment,
+    }
+
+
 def activate_live_provider_capability(
     *,
     store: OperatorRecordStore,
@@ -670,11 +730,12 @@ def activate_live_provider_capability(
     and fixed repository contracts are inputs. Credential-free transactions return a no-record
     ``skipped`` result. Live transactions require every local checkpoint-1-through-3 and migration
     binding, resolve and describe three enabled numeric versions without payload access, collect
-    provider-specific current-rights attestations, display the complete bounded record, and require
-    final approval before an immutable mode-0600 write. An existing exact record is revalidated
-    against local dependencies and current enabled-version metadata and returned ``unchanged``.
-    No cloud mutation, runtime binding, IAM grant, attachment, registration, or qualification is
-    performed. Expected refusal raises ``CapabilityActivationError`` or ``OperatorRecordError``.
+    provider-specific current-rights attestations, display a terminal-safe projection of the
+    complete private record, and require final approval before an immutable mode-0600 write. An
+    existing exact record is revalidated against local dependencies and current enabled-version
+    metadata and returned ``unchanged``. No cloud mutation, runtime binding, IAM grant, attachment,
+    registration, or qualification is performed. Expected refusal raises
+    ``CapabilityActivationError`` or ``OperatorRecordError``.
     """
 
     diagnostics.phase("load-transaction", "reading immutable deployment inputs")
@@ -755,8 +816,11 @@ def activate_live_provider_capability(
         news_version=news_version,
         activated_at=activated_at,
     )
-    print("LIVE PROVIDER CAPABILITY ACTIVATION RECORD", file=sys.stderr)
-    print(record.model_dump_json(indent=2), file=sys.stderr)
+    print(
+        "LIVE PROVIDER CAPABILITY ACTIVATION REVIEW (PROTECTED VALUES REDACTED)",
+        file=sys.stderr,
+    )
+    print(json.dumps(_activation_review_document(record), indent=2), file=sys.stderr)
     if prompt(
         "Create this live-provider capability activation record? [y/N] "
     ).strip().lower() not in {
@@ -764,7 +828,7 @@ def activate_live_provider_capability(
         "yes",
     }:
         raise CapabilityActivationError("capability activation record was not approved")
-    diagnostics.phase("write-record", "recording immutable non-secret capability evidence")
+    diagnostics.phase("write-record", "recording immutable private capability evidence")
     store.write_live_provider_capability_activation(directory, record)
     return CapabilityActivationResult(
         deployment_id=intent.deployment_id,

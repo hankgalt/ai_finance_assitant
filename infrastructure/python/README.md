@@ -8,7 +8,7 @@ operator checks. M12-W5 Stage 1 adds deployment-profile resolution, complete pri
 requirements validation, credential-free predecessor activation recording/validation, metadata-
 only Secret Manager version checks, and one bounded private preflight result. Checkpoint 4 adds the
 post-migration live-provider capability operator, provider-specific rights reconfirmation, exact
-enabled-version verification, and immutable non-secret activation evidence. It depends only on
+enabled-version verification, and immutable private non-payload activation evidence. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
 enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
@@ -76,8 +76,10 @@ labels, deletion protection, and `prevent_destroy`; exact-plan and output policy
 or payload/version-bearing metadata. This adds no provider-specific foundation prompt. The
 implemented capability-activation operation pauses for direct Secret Manager payload entry only
 when necessary, verifies exact positive enabled versions without reading payloads, separately
-reconfirms OpenAI, market, and Tavily rights and limits, displays its complete non-secret record,
-and writes it after approval before attachment resolution. Exact replay redescribes the three
+reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe projection of its
+complete private record, and writes it after approval before attachment resolution. Account
+references, Secret Manager IDs, and exact numeric selectors remain redacted in terminal output.
+Exact replay redescribes the three
 versions and returns unchanged; credential-free intent skips without provider access. Attachments
 own only the selected release's runtime settings, exact secret-version references, and runtime
 access grants. Fresh readback verifies both Cloud Run targets and every provider-secret IAM policy.
@@ -229,7 +231,7 @@ copy remain presentation output and are never parsed. Standalone intent creation
 the result-file variable.
 
 M12-W5 Stage 1 replaces the fixed credential-free preflight presentation with the resolved profile
-and its complete non-secret provider, foundation, runtime-binding, and IAM effects. Make does not
+and terminal-safe provider, foundation, runtime-binding, and IAM effects. Make does not
 synthesize a default for an omitted profile parameter. The bounded no-overwrite mode-0600 result
 contains the exact source/project, resolved profile, complete live requirements when applicable,
 predecessor activation digest, secret metadata outcomes, current provider-policy digest, and
@@ -559,8 +561,8 @@ required secret has no enabled version, it pauses once while the owner enters th
 through Google Secret Manager; the process never accepts a payload and then performs only a
 metadata recheck. A preflight-selected version must still be enabled, one unambiguous version is
 derived, and multiple enabled versions require an exact positive selector. The operator separately
-reconfirms current OpenAI, selected-market, and Tavily rights, limits, and cost posture, reviews the
-complete non-secret record, and approves its immutable mode-0600 creation at
+reconfirms current OpenAI, selected-market, and Tavily rights, limits, and cost posture, reviews a
+terminal-safe projection, and approves the complete private record's immutable mode-0600 creation at
 `records/live-provider-capability-activation.v1.json`. Exact replay redescribes all three versions
 and returns `unchanged`. The shared credential-free sequence returns `skipped` without provider
 access. This operation creates no runtime binding, runtime IAM grant, attachment, registration, or

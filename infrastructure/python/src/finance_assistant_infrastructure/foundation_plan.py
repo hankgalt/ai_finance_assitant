@@ -644,11 +644,12 @@ def qualify_foundation_plan(
 
     Paths select committed non-secret fixtures, policy, and the qualification-only Terraform root;
     ``runner`` supplies the local command adapter. The function validates the application-produced
-    infrastructure document before writing a temporary variables file, initializes an isolated
-    Terraform data directory, plans with refresh disabled and a non-credential placeholder token,
-    and reviews the JSON plan. Temporary variables, state, provider metadata, and the binary plan
-    are deleted on return. It never calls apply or any provider API. Command, input, and policy
-    failures raise ``FoundationPlanError``.
+    infrastructure document before writing a mode-0600 variables file inside a mode-0700 temporary
+    directory, initializes an isolated Terraform data directory, plans with refresh disabled and a
+    non-credential placeholder token, and reviews the JSON plan. Temporary variables, state,
+    protected provider resource IDs, and the binary plan are deleted on return. The file contains
+    no provider payload or numeric version. The operation never calls apply or any provider API.
+    Command, input, and policy failures raise ``FoundationPlanError``.
     """
 
     plan_input = _json_object(input_path, "foundation plan input")
@@ -692,6 +693,7 @@ def qualify_foundation_plan(
             json.dumps(variables, sort_keys=True, separators=(",", ":")),
             encoding="utf-8",
         )
+        variable_file.chmod(0o600)
         environment = os.environ.copy()
         for credential_name in (
             "CLOUDSDK_AUTH_ACCESS_TOKEN",

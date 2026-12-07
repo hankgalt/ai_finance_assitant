@@ -702,7 +702,7 @@ class MigrationAttemptRecord(_ClosedModel):
 
 
 class SecretVersionBinding(_ClosedModel):
-    """Non-secret Secret Manager resource and positive numeric version binding."""
+    """Protected Secret Manager resource metadata and positive numeric version binding."""
 
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     version: str = Field(pattern=r"^[1-9][0-9]*$")
@@ -711,10 +711,11 @@ class SecretVersionBinding(_ClosedModel):
 class LiveProviderCapabilityActivationRecord(_ClosedModel):
     """Immutable proof that the durable staging live-provider capability is ready.
 
-    The record contains only non-secret selections, exact dependency digests, positive enabled
+    The private record contains non-payload selections, exact dependency digests, positive enabled
     Secret Manager version selectors, and current operator attestations. It deliberately records
     no provider payload, runtime environment binding, or runtime IAM grant; those release-specific
-    effects remain owned by the later attachments checkpoint.
+    effects remain owned by the later attachments checkpoint. Protected resource IDs and selectors
+    are never terminal presentation fields.
     """
 
     contract_version: Literal[1] = 1

@@ -1231,11 +1231,12 @@ def _write_result_file(
 ) -> None:
     """Write one no-overwrite absolute mode-0600 durable Stage 1 result.
 
-    The result contains the complete non-secret resolved profile, predecessor digest, exact secret
-    identifiers/version selectors, metadata-check outcomes, and displayed effects for Stage 3.1.
-    It excludes secret values, provider payloads, authenticated identities, prompt text, and raw
-    command output. Expected filesystem failures become bounded preflight refusals; unforeseen
-    failures are recorded once at this external boundary. A partial file is removed on failure.
+    The private non-payload result contains the complete resolved profile, predecessor digest,
+    protected Secret Manager identifiers/version selectors, metadata-check outcomes, and effects
+    for Stage 3.1. It excludes secret values, provider payloads, authenticated identities, prompt
+    text, and raw command output. Expected filesystem failures become bounded preflight refusals;
+    unforeseen failures are recorded once at this external boundary. A partial file is removed on
+    failure.
     """
 
     if not path.is_absolute():

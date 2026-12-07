@@ -84,7 +84,7 @@ through qualification.
 - Live intent requires exact current policy/configuration digests, complete foundation metadata/output evidence, and a successful schema-v6 migration.
 - For a first install it pauses once per missing provider and instructs the owner to enter the payload directly in Google Secret Manager, then rechecks only metadata.
 - A preselected version must remain enabled; one enabled version is derived; multiple enabled versions require an exact operator selection.
-- OpenAI, selected-market, and Tavily rights and limits receive separate confirmations. The complete non-secret activation record is shown before approval and created mode `0600` without overwrite.
+- OpenAI, selected-market, and Tavily rights and limits receive separate confirmations. A terminal-safe projection is shown before approval; provider account references, Secret Manager IDs, and exact numeric selectors remain redacted. The complete private activation record is created mode `0600` without overwrite.
 - Exact replay redescribes all three versions and returns unchanged.
 - The live-aware attachment resolver consumes this immutable prerequisite without rereading provider payloads.
 
@@ -93,7 +93,7 @@ through qualification.
 - The attachments layer owns the backend's live environment, exact numeric secret references, and runtime `secretAccessor` grants.
 - Complete-set readback proves both targets, exact live selectors/bindings/IAM, and no missing, partial, unexpected, or payload-bearing configuration.
 - A later explicit credential-free attachment removes those bindings and runtime grants without deleting foundation-owned metadata.
-- The successor `attachment-resolution.v1.json` binds the capability-activation digest, foundation container IDs, complete non-secret runtime projection, and exact three positive numeric secret versions.
+- The successor `attachment-resolution.v1.json` binds the capability-activation digest, foundation container IDs, complete private non-payload runtime projection, and exact three positive numeric secret versions.
 - The shared attachments state conditionally projects the closed live literal set and exact secret references onto the backend only, creates exactly three backend `secretAccessor` members, and never grants the frontend.
 - Terraform policy rejects partial or unexpected resources and permits the inverse credential-free transition only as a complete three-grant removal.
 - Fresh readback inspects both Cloud Run targets plus all three secret IAM policies, rejects mixed/extra/payload-bearing provider configuration, and retains only selectors, access booleans, the activation digest, and `secret_payloads_recorded=false`.

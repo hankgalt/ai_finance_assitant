@@ -312,6 +312,7 @@ def test_first_install_pauses_for_direct_secret_manager_entry_without_accepting_
     assert runner.list_count == 2
     assert len(prompts) == 1
     assert "do not paste it into this process" in captured.err
+    assert secret_id not in captured.err
     assert all("access" not in call and "add" not in call for call in runner.calls)
 
 
@@ -390,7 +391,19 @@ def test_activation_writes_one_private_payload_free_record_and_reuses_it(
     ]
     assert created.record.news_secret.version == "3"
     assert len(prompts) == 4
-    assert "LIVE PROVIDER CAPABILITY ACTIVATION RECORD" in captured.err
+    assert "LIVE PROVIDER CAPABILITY ACTIVATION REVIEW" in captured.err
+    for protected_value in (
+        configuration.model.account_reference,
+        configuration.market.account_reference,
+        configuration.news.account_reference,
+        configuration.secrets.model_secret_id,
+        configuration.secrets.market_secret_id,
+        configuration.secrets.news_secret_id,
+        '"version": "1"',
+        '"version": "2"',
+        '"version": "3"',
+    ):
+        assert protected_value not in captured.err
     assert "must-never-be-reflected" not in captured.err
     assert "must-never-be-reflected" not in path.read_text(encoding="utf-8")
     assert all("access" not in call and "add" not in call for call in runner.calls)

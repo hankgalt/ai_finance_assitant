@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -230,7 +231,9 @@ class FakeTerraformRunner:
         assert "apply" not in arguments
         if arguments[0] == "plan":
             variable_argument = next(value for value in arguments if value.startswith("-var-file="))
-            assert Path(variable_argument.removeprefix("-var-file=")).is_file()
+            variable_path = Path(variable_argument.removeprefix("-var-file="))
+            assert variable_path.is_file()
+            assert stat.S_IMODE(variable_path.stat().st_mode) == 0o600
         if arguments[:2] == ("show", "-json"):
             return json.dumps(self.plan)
         return ""
