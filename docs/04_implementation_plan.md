@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.13 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
+Version 4.14 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
 
 ## 1. Delivery rules
 
@@ -83,10 +83,10 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 
 The current M12-W5 implementation order is owned by the
 [M12-W5 work-item plan](plans/work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
-That file consolidates the six dependent implementation phases, their current status, produced
-dependencies, and the Work-Item exit gate. All six phases are implemented and deterministically
-tested, but only the pending external stepwise live Candidate deployment and qualification can
-satisfy the M12-W5 exit gate.
+That file consolidates the original six dependent implementation phases plus the approved Phase 7
+durable-schema-reuse addition, their current status, produced dependencies, and the Work-Item exit
+gate. All seven phases are implemented and deterministically tested, but only the pending external
+clean stepwise live Candidate deployment and qualification can satisfy the M12-W5 exit gate.
 
 ## 3. Dependency sequence
 

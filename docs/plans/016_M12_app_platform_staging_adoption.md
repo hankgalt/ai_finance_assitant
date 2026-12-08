@@ -565,7 +565,7 @@ credential-free or live qualification claim.
 | Terraform reconciliation | `app-platform-layer-deploy` for `bootstrap`, `delivery`, `foundation`, and `attachments` | Private input, reviewed saved plan, separate apply approval, no replan, digest-bound output, exact replay or fail-closed drift handling |
 | Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, live-provider capability activation, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
 | Knowledge | `finance-knowledge-release` | Stable knowledge-artifact identity, same-project qualified reuse only after live readback, or full publish/evaluate/rollback/restore; release key revoked and destroyed before migration |
-| Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; migration consumes exact privilege evidence and records bounded failure/readback |
+| Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; schema handling consumes exact privilege evidence and writes v2 evidence for either an approved current-image read-only verification of compatible durable schema or the explicit idempotent migration job. Failed verification never silently mutates the database |
 | Live-provider capability | `app-platform-live-provider-capability-activate` | Credential-free intent skips; live intent binds exact policy/configuration, preflight, foundation, and migration evidence. For each absent version it names the provider, requires approval before opening that provider's exact GCP Secret Manager versions page, and separately confirms metadata recheck after direct payload entry. It verifies three enabled numeric versions without payload access, reconfirms provider-specific rights/limits, and writes or exactly reuses one immutable non-secret record; no runtime binding or IAM grant is created |
 | Target posture | `app-platform-attachment-resolution`, `app-platform-layer-deploy ... attachments`, `app-platform-attachments-readback` | Complete `web`/`api` set; internal ingress; exact edge viewer/invoker; service-level audience plus runtime audience; private direct VPC egress; no public invoker |
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
@@ -580,9 +580,11 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
-All six ordered M12-W5 implementation phases are implemented and deterministically tested for the
-granular operator flow. Their detailed order, produced dependencies, current status, and exit gate
-are consolidated in the
+The original six ordered M12-W5 implementation phases and the later approved Phase 7
+durable-schema-reuse addition are implemented and deterministically tested for the granular
+operator flow. Phase 7 changes the existing migration/evidence seam without moving it in the
+deployment sequence. Their detailed order, produced dependencies, current status, and exit gate are
+consolidated in the
 [M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md). This
 implementation status does not claim that a live Candidate has been deployed or qualified; the
 M12-W5 exit gate still requires the external stepwise staging run.

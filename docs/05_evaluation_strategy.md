@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.8 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-06
+Version 2.9 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-07
 
 ## 1. Evaluation principles
 
@@ -169,7 +169,10 @@ The gate contains these required groups:
 4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
    VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
    ADR-035 manual PSC database endpoint/private DNS path, service identities, and readiness match
-   the reviewed plans and readback; direct origin remains denied.
+   the reviewed plans and readback; direct origin remains denied. Schema-v6 evidence is
+   transaction-local and proves either the exact idempotent migration execution or an
+   operator-approved current-image read-only verification of the same durable Cloud SQL database,
+   with the stable schema-contract digest and exact command/result mode freshly revalidated.
 5. **EVAL-21-05 — Product parity:** browser navigation, REST, SSE, uploads, Assistant, Portfolio,
    Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
    the registered base path without weakening existing product gates.
@@ -327,9 +330,11 @@ Block release for any open critical defect involving:
 - Inspector execution fabrication;
 - loss of user data beyond the documented local durability mode.
 - invalid or bypassed deployed identity, cross-Principal access, or direct workload-origin access;
-- an untested or failed deployed schema migration, empty-store recreation, or active-collection
-  readiness check; a missing base-grant verification, retained temporary database owner, or enabled
-  Cloud SQL Data API also blocks the deployed migration gate. Backup/restore and full
+- untested, failed, stale, or command-mismatched deployed schema evidence, empty-store recreation,
+  or active-collection readiness check; a missing base-grant verification, retained temporary
+  database owner, or enabled Cloud SQL Data API also blocks the deployed schema gate. A reuse
+  claim without matching prior database identity, fresh current-image read-only verification,
+  exact schema-contract digest, and explicit approval is not migration evidence. Backup/restore and full
   infrastructure/application/collection rollback remain
   blocking only for a later production-readiness claim, not for the disposable private-demo MVP;
 - provider data displayed outside the recorded account rights or Principal entitlement;

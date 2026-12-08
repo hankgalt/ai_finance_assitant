@@ -69,7 +69,7 @@ from finance_assistant_infrastructure.integration_input import (
 )
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
-    execution_name,
+    validate_execution_evidence,
 )
 from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
@@ -723,8 +723,12 @@ def _fresh_runtime_state(
         "migration-execution-readback",
         diagnostics,
     )
-    if execution_name(execution) != migration.execution_name:
-        raise CandidateQualificationError("migration execution disagrees with transaction")
+    validate_execution_evidence(
+        execution,
+        expected_execution=migration.execution_name,
+        expected_image=migration.backend_image,
+        result_mode=migration.result_mode or "migrated",
+    )
 
     privilege_operation = store.load_database_privilege_operation(directory)
     store.load_database_privilege_result(directory)

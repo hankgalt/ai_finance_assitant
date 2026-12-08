@@ -463,8 +463,13 @@ exact IAM identity and `cloudsqlsuperuser` membership through a read-only Data A
 than relying on the Cloud SQL user-list role projection. It then runs the reviewed assertion
 script and guarantees deletion/disablement plus provider readback. Immutable private
 operation/result records make the task resumable and idempotent. Migration refuses missing or
-mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
-records, and reuses a successful exact provider readback without launching a second job.
+mismatched result evidence and an active exact execution. For the same durable Cloud SQL database
+it may offer the newest compatible successful local readback, but reuse requires separate approval
+to run the current image's read-only schema/checkpoint verifier and another approval after its
+successful provider readback. Approved reuse writes new transaction-local v2 evidence; missing,
+declined, or explicitly bypassed reuse retains the idempotent migration prompt, while failed
+verification stops without automatic mutation. Failed migration attempts remain bounded, and an
+exact completed v2 result revalidates its provider execution without launching another job.
 Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
 error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
 migration operator flows; raw provider output, SQL, identities, environment values, and secrets

@@ -87,7 +87,7 @@ def _confirm_readiness_access(
 ) -> bool:
     """Request approval before reading the active gcloud identity or project state."""
 
-    print("FINANCE DEPLOYMENT READINESS ACCESS", file=sys.stderr)
+    print("FINANCE DEPLOYMENT INTENT READINESS REVIEW", file=sys.stderr)
     print(f"Finance project: {project_id}", file=sys.stderr)
     print("Target environment: staging", file=sys.stderr)
     print(f"Qualification kind: {qualification_kind.title()}", file=sys.stderr)

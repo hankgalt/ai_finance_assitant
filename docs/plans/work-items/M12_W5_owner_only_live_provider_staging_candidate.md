@@ -4,8 +4,9 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — all six implementation phases completed and deterministically tested;
-stepwise live Candidate deployment and qualification pending**.
+Status: **current — the original six implementation phases and Phase 7 schema-reuse addition are
+implemented and deterministically tested; clean live Candidate deployment and qualification
+pending**.
 
 This file owns the detailed implementation phase order, phase status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -15,8 +16,10 @@ qualification semantics, and relationship to M12-W4 and M12-W6.
 
 M12-W5 extends the successful credential-free execution in place. It does not add a parallel
 live-provider deployment workflow or a top-level stage between preflight and Platform bundle
-acquisition. The six dependent line-items are implementation **phases**, not independently
-deployable outcomes. Their consolidated status on 2026-12-07 is:
+acquisition. The original six dependent line-items and the later approved durable-schema-reuse
+addition are implementation **phases**, not independently deployable outcomes. Phase 7 was added
+after the original plan was implemented; its runtime seam remains the existing migration step and
+does not reorder Phases 1–6. Their consolidated status on 2026-12-07 is:
 
 | Phase | Execution position | Status | Required output for the next phase |
 |---:|---|---|---|
@@ -26,10 +29,15 @@ deployable outcomes. Their consolidated status on 2026-12-07 is:
 | 4 | After migration, before attachment resolution | Implemented and deterministically tested | Immutable Live Provider Capability activation record |
 | 5 | Stage 3.4.8 resolution, attachment apply, and readback | Implemented and deterministically tested | Activation-bound runtime projection and complete target readback |
 | 6 | Stage 7 qualification | Implemented and deterministically tested | Non-persistent dirty diagnostic or immutable Candidate qualification result |
+| 7 | Existing migration step plus Stage 7 evidence consumption | Implemented and deterministically tested | Immutable v2 schema evidence proving an executed migration or approved fresh verified reuse |
 
-No successful live Candidate is yet claimed because the external stepwise deployment and
-qualification run remains pending. A stepwise operator may now exercise the complete phase chain
-through qualification.
+No successful live Candidate is yet claimed because the external clean stepwise deployment and
+qualification run remains pending. The operator reports that dirty transaction
+`20261207T231016Z-2a74f51c7816-r40` produced the Finance Application Handoff Request, was compiled
+and registered through App Platform, and passed an owner smoke observation at the staging route.
+Registration verification and Candidate qualification were not run, so r40 is diagnostic progress
+only and supplies no Candidate baseline. A clean successor must create its own exact transaction,
+registration verification, and qualification evidence.
 
 ### 1. **Phase 1 — Stage 1 profile resolution and preflight additions.**
 - At the start of deployment execution, resolve the profile before running any profile-specific preflight check.
@@ -109,13 +117,57 @@ through qualification.
 - A dirty pass returns `diagnostic_passed` in memory and never calls the result
    persistence seam.
 
-Each phase is independently implementable, deterministically testable, and reviewable in sequence,
-but it is not independently deployable. Phases 2 through 6 consume the contracts or
-records produced by their predecessors. Stage 2, image creation/publication, knowledge release,
-database privilege setup, migration, handoff compilation, App Platform registration, and owner
-bootstrap otherwise retain their existing sequence and ownership. Knowledge release validates the
-intent-selected live runtime profile without activating application providers; its own release
-contract remains credential-free with respect to model, market, and news provider execution.
+### 7. **Phase 7 — Verified durable schema reuse and qualification evidence.**
+- Keep `app-platform-migrate` as the single staged and wizard migration interface, while correcting
+  its former assumption that every new transaction targets an empty database.
+- Bind schema readiness to version-controlled `contracts/deployment/finance-schema.v1.json` and
+  write the current closed `migration/readback.v2.json`; retain v1 records as historical evidence.
+- Before offering reuse, discover only a prior successful migration readback for the same Finance
+  project, region, Cloud SQL instance, database, required schema version, and fixed migration job.
+  Select the newest compatible embedded observation time rather than filesystem modification time.
+- Require one approval before running the current backend image's strict read-only
+  `ai_finance_assistant.persistence.cli verify` command through the existing Cloud Run job. That
+  verifier succeeds only when both application schema version 6 and checkpoint schema are ready;
+  it applies no DDL, grants, retention, or setup.
+- After successful fresh readback, display the verification execution and source transaction and
+  require a second approval to reuse. Approval creates a transaction-local v2 result with
+  `result_mode=reused`, exact current image/privilege/job/execution bindings, the stable schema
+  contract digest, and source readback provenance. It does not copy a predecessor readback.
+- Missing prior evidence, operator denial, or an explicit choice to migrate retains the existing
+  exact migration prompt and idempotent mutation-capable job. A failed read-only verification
+  stops without silently running migration; a rerun may explicitly decline reuse and approve the
+  migration path.
+- Candidate qualification freshly describes the recorded execution and requires its current image
+  and command to agree with `result_mode`, so read-only reuse cannot masquerade as a migration and
+  migration cannot masquerade as reuse. Live capability activation, attachment resolution, and
+  attachment apply continue to bind the new readback by digest.
+- Normal diagnostics retain no database values, provider payloads, logs, identities, DSNs, SQL, or
+  secrets. Expected verification refusal remains bounded; unexpected boundary failures receive one
+  safe diagnostic identifier.
+
+Phase 7 deterministic verification on 2026-12-07:
+
+| Check | Actual result |
+|---|---|
+| Focused migration, qualification-consumer, capability, resolution, and attachment tests | Passed: 57 infrastructure tests |
+| Focused persistence operator, schema contract, and SQLite behavior tests | Passed: 13 backend tests |
+| Python format, lint, and typing for backend and infrastructure packages | Passed with no issues |
+| `make app-platform-infrastructure-check` | Passed: 307 infrastructure tests; six Terraform roots initialized and validated; credential-free and live attachment policies passed; 87 cross-package handoff/runtime tests passed |
+| `make verify` | Passed: 591 backend tests, 10 documented skips, 4 deselections; 73 frontend tests and production build; 307 infrastructure tests |
+
+The frontend build retained the known non-failing third-party `use no memo` directive warning. No
+cloud mutation, schema verification execution, migration execution, registration verification, or
+Candidate qualification was performed by these deterministic checks.
+
+Each phase is independently implementable, deterministically testable, and reviewable, but it is
+not independently deployable. Phases 2 through 6 consume the contracts or records produced by
+their predecessors; Phase 7 changes the evidence producer at the already ordered migration seam
+and its qualification consumer without moving that seam. Stage 2, image creation/publication,
+knowledge release, database privilege setup, handoff compilation, App Platform registration, and
+owner bootstrap otherwise retain their existing sequence and ownership. Knowledge release
+validates the intent-selected live runtime profile without activating application providers; its
+own release contract remains credential-free with respect to model, market, and news provider
+execution.
 
 ## Exit gate
 

@@ -9,6 +9,8 @@ from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.persistence.checkpoints import create_sqlite_checkpointer
+from ai_finance_assistant.persistence.cli import migrate, verify
+from ai_finance_assistant.persistence.config import PersistenceOperatorSettings
 from ai_finance_assistant.persistence.database import (
     LOCAL_DEVELOPMENT_PRINCIPAL_ID,
     MigrationError,
@@ -27,6 +29,28 @@ def _settings(path: Path) -> Settings:
         observability_mode="in_memory",
         langsmith_tracing_enabled=False,
     )
+
+
+def test_read_only_schema_verifier_requires_exact_application_and_checkpoint_readiness(
+    tmp_path: Path,
+) -> None:
+    """Prove deployment reuse cannot initialize or advance an unready database."""
+
+    path = tmp_path / "schema-reuse.sqlite3"
+    settings = PersistenceOperatorSettings(storage_path=path)
+
+    with pytest.raises(MigrationError, match="verification failed"):
+        verify(settings)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+        ).fetchone() == (0,)
+
+    migrated = migrate(settings)
+    verified = verify(settings)
+
+    assert migrated["application_schema_ready"] is True
+    assert verified == migrated
 
 
 def test_sessions_runs_events_and_checkpoints_survive_restart(tmp_path: Path) -> None:

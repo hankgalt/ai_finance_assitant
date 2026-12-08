@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.46 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
+Version 1.47 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
 
 ## 1. Architecture principles
 
@@ -598,10 +598,20 @@ reuses or enables the Data API, reuses or creates the intent-bound operator's ex
 temporary capabilities in a mandatory cleanup path. A partial operation reuses any surviving
 capability on its next run instead of requiring a clean initial posture; an exact operator identity
 that lacks the required role set is replaced within the approved operation. Fresh cleanup readback is
-part of success evidence. `app-platform-migrate` consumes
-that evidence by digest, rejects a concurrent exact execution, and records either one successful
-schema-v6 readback or a separate bounded failed-attempt record; failure never becomes migration
-success evidence.
+part of success evidence. `app-platform-migrate` consumes that evidence by digest and rejects a
+concurrent exact execution. For a new durable database it retains the explicit mutation approval,
+runs the idempotent migration job, and records a bounded failed attempt or successful schema-v6
+result. For an existing database it may discover prior successful evidence only for the same
+project, region, Cloud SQL instance/database, schema version, and fixed job. After separate
+approval it executes the current backend image's strict read-only schema verifier; only exact
+application-schema-v6 and checkpoint-schema readiness may reach a second approval to reuse. The
+transaction then writes `migration/readback.v2.json` with the stable Finance schema-contract
+digest, current image/privilege/job/execution binding, `migrated|reused` result mode, and for reuse
+the source deployment/readback digest. A failed verifier stops without silently executing
+migration. Historical v1 records remain readable evidence but are never copied as the current
+transaction result. Candidate qualification redescribes the execution and requires its image and
+`migrate|verify` command to agree with the result mode. Failure never becomes schema success
+evidence, and no database value, DSN, SQL, provider log, identity, or secret enters the record.
 
 The qualification command writes only namespaced synthetic state for two Principals, proves
 cross-Principal denial and restart durability, leaves an expired retention probe, and can verify
@@ -879,6 +889,7 @@ workflow or an intermediate top-level stage. Its changes have these exact positi
 | **Stage 2 — Platform bundle** | No change. Finance connects using only the App Platform gcloud configuration and obtains the same independently digest-bound Platform Integration Bundle. |
 | **Stage 3.1 — Candidate intent** | Discover the newest canonical durable Stage 1 record for the requested qualification kind by its validated embedded `resolved_at`, never modification time. Refuse missing, malformed, ambiguous, stale-source, dirty-snapshot-mismatched, wrong-project, or wrong-kind input without falling back to an older result. Display its relative path, digest, resolved profile, provider selections, rights-review time, budgets/cost limits, predecessor proof, protected-metadata status, and terminal-safe expected effects, then require explicit approval to use that exact result. Provider account references, Secret Manager IDs, and exact numeric selectors remain redacted from terminal output. Apply no profile default and perform no profile-resolution prompt. Freeze a canonical copy at `inputs/preflight-result.json`, bind its digest in the Deployment Intent and runtime profile, and persist its configuration-contract digest, complete private provider requirements, eligible predecessor-activation digest, exact provider secret identifiers, verified existing numeric versions or explicit `not_materialized` states, and complete foundation/IAM/runtime effects in the immutable transaction. Independent intent execution and the complete wizard use the same discovery path. Intent records requirements; it is not proof that the cloud capability is active. |
 | **Stage 3.4 foundation apply** | Extend the existing foundation state with durable model, market, and news Secret Manager metadata. Foundation creates no provider payload or version and grants no profile-specific runtime access. Its stable outputs supply the secret identifiers required by later verification. Existing project, delivery, state, database, knowledge, identity, and connectivity assets remain reused and reconciled through their current layers. |
+| **Existing Stage 3.4.7 migration evidence (Phase 7)** | Keep `app-platform-migrate` in its existing sequence. Bind the version-controlled Finance schema contract and create v2 transaction evidence. When a compatible prior readback identifies the same durable Cloud SQL database, require approval for the current image's read-only schema/checkpoint verifier, display its successful execution, and require a second approval before recording `result_mode=reused` with source provenance. Missing or declined reuse retains the explicit idempotent migration prompt; failed verification stops without automatic migration. Candidate qualification freshly validates the recorded execution image and command against `reused|migrated`. |
 | **After Stage 3.4.7 migration and before attachment resolution** | Run `app-platform-live-provider-capability-activate`. Credential-free intent skips without provider access. For each absent live-provider version, name the provider and require approval before opening its exact GCP Secret Manager versions page; after the owner creates an enabled version there, require separate approval before metadata recheck. A declined or failed browser opening stops without recheck, and protected URLs remain absent from terminal output. The operation then verifies the exact selected versions are enabled without reading them, separately reconfirms model/market/news rights and limits, binds current policy/configuration plus exact preflight, foundation, intent, and migration digests, displays a terminal-safe projection, and writes the complete private `records/live-provider-capability-activation.v1.json` only after approval. Provider account references, Secret Manager IDs, and exact numeric selectors remain redacted from terminal output. Replay redescribes all three versions and returns unchanged. It creates no runtime binding or IAM grant. No live attachment may be resolved without that immutable success record. |
 | **Stage 3.4.8 resolution, attachment apply, and readback** | Generate a versioned live-aware attachment resolution that references the capability-activation digest, rather than modifying a predecessor resolution. Attachments project `AIFA_PROVIDER_MODE`, the selected live model/market/news settings, exact Secret Manager version references, and runtime `secretAccessor` grants into the backend only. Complete-set provider readback must prove both Cloud Run targets, the resolved profile, exact bindings, IAM, and absence of unexpected or partial live configuration. |
 | **Stage 7 — qualification** | Select credential-free or live outcomes from the immutable runtime profile. Live Candidate qualification requires the successful capability record, the successor's own registration and target validation, complete live runtime readback, owner-only model/market/news journeys, rights/budget/readiness evidence, redaction, and cleanup. A dirty transaction may run the same checks diagnostically but persists no qualification result. |
@@ -887,8 +898,10 @@ Stages 3.2 through 3.4.7 otherwise retain their current sequence. Handoff compil
 generation registration, and owner bootstrap retain their existing interfaces and ownership; they
 consume the new source-bound readback and digests without becoming provider-capability owners.
 Each listed change is an independently reviewable implementation phase with deterministic tests,
-but phases are not independently deployable outcomes: every later phase consumes the immutable
-output of the earlier one, and only the complete chain can satisfy the M12-W5 exit gate.
+but phases are not independently deployable outcomes: every later runtime step consumes the
+immutable output of the earlier one, and only the complete chain can satisfy the M12-W5 exit gate.
+Phase 7 was approved after the original six phases and changes the existing migration producer and
+qualification consumer without moving that runtime seam.
 
 Before App Platform connects the Finance project, the Finance-owned project lifecycle requires
 Resource Manager, Compute, IAM, Cloud Run, and Service Usage APIs; the exact project-number-derived

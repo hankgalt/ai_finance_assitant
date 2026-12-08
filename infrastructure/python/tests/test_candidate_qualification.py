@@ -429,6 +429,27 @@ class _Gcloud:
                 json.dumps(
                     {
                         "name": name,
+                        "spec": {
+                            "template": {
+                                "spec": {
+                                    "containers": [
+                                        {
+                                            "name": "operator",
+                                            "image": (
+                                                "us-west1-docker.pkg.dev/finance-app-staging/"
+                                                "finance-containers/finance-assistant-backend"
+                                                "@sha256:" + "1" * 64
+                                            ),
+                                            "args": [
+                                                "-m",
+                                                "ai_finance_assistant.persistence.cli",
+                                                "migrate",
+                                            ],
+                                        }
+                                    ]
+                                }
+                            }
+                        },
                         "status": {
                             "conditions": [{"type": "Completed", "status": "True"}],
                             "failedCount": 0,

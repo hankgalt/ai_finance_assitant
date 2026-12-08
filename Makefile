@@ -298,7 +298,7 @@ app-platform-candidate-runs-preflight:
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
 		intent-create \
 		--qualification-kind "$(QUALIFICATION_KIND)" \
 		--target-environment "$(TARGET_ENVIRONMENT)" $(if $(strip $(DEPLOYMENT_INTENT_RESULT_FILE)),--result-file "$(abspath $(DEPLOYMENT_INTENT_RESULT_FILE))",)
@@ -343,7 +343,7 @@ app-platform-database-privileges:
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)" --operation base
 
-## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
+## Reuse a freshly verified schema or execute the exact migration after privilege cleanup evidence.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

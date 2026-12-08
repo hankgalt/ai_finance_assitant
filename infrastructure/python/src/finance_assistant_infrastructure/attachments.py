@@ -30,6 +30,7 @@ from finance_assistant_infrastructure.operator_records import (
     MIGRATION_READBACK_RELATIVE_PATH,
     SAFE_RUNTIME_OVERRIDE_KEYS,
     AttachmentResolution,
+    DeploymentId,
     DeploymentIntent,
     LiveProviderRuntimeProjection,
     OperatorRecordError,
@@ -160,9 +161,17 @@ class AttachmentConfiguration(_ClosedModel):
 
 
 class FinanceMigrationReadback(_ClosedModel):
-    """Least-data proof that the exact backend image migrated the selected empty store."""
+    """Least-data proof that the selected database was migrated or freshly verified.
 
-    contract_version: Literal[1]
+    Version 1 records prove one exact mutation-capable migration execution and remain readable as
+    historical M12 evidence. Version 2 records additionally bind the stable Finance schema
+    contract and distinguish an executed migration from an operator-approved reuse backed by a
+    fresh read-only execution of the current backend image. Reuse provenance identifies only the
+    prior transaction and readback digest; it carries no database value, provider payload, or
+    credential. The closed validator rejects mixed version fields and incomplete provenance.
+    """
+
+    contract_version: Literal[1, 2]
     document_kind: Literal["finance-migration-readback"]
     project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
     project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
@@ -171,8 +180,12 @@ class FinanceMigrationReadback(_ClosedModel):
     application_source_revision: SourceRevision
     backend_image: ImageReference
     database_privilege_result_digest: Digest
+    schema_contract_digest: Digest | None = None
     job_name: str = Field(min_length=1, max_length=63)
     execution_name: str = Field(min_length=1, max_length=255)
+    result_mode: Literal["migrated", "reused"] | None = None
+    reused_from_deployment_id: DeploymentId | None = None
+    reused_from_readback_digest: Digest | None = None
     schema_version: Literal[6]
     owner_bootstrap_schema_version_read_granted: Literal[True] | None = Field(
         default=None,
@@ -180,6 +193,36 @@ class FinanceMigrationReadback(_ClosedModel):
     )
     status: Literal["succeeded"]
     observed_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def validate_versioned_evidence(self) -> FinanceMigrationReadback:
+        """Require v1 migration-only shape or complete v2 migration/reuse evidence.
+
+        The validator is pure and performs no provider or filesystem access. It preserves the
+        historical literal-true owner-bootstrap compatibility field only through its excluded
+        declaration above; false or additional legacy fields remain invalid.
+        """
+
+        versioned = (
+            self.schema_contract_digest,
+            self.result_mode,
+            self.reused_from_deployment_id,
+            self.reused_from_readback_digest,
+        )
+        if self.contract_version == 1:
+            if any(value is not None for value in versioned):
+                raise ValueError("migration readback v1 contains v2 evidence")
+            return self
+        if self.owner_bootstrap_schema_version_read_granted is not None:
+            raise ValueError("migration readback v2 contains historical compatibility evidence")
+        if self.schema_contract_digest is None or self.result_mode is None:
+            raise ValueError("migration readback v2 is incomplete")
+        reuse = (self.reused_from_deployment_id, self.reused_from_readback_digest)
+        if self.result_mode == "reused" and any(value is None for value in reuse):
+            raise ValueError("reused migration readback has incomplete provenance")
+        if self.result_mode == "migrated" and any(value is not None for value in reuse):
+            raise ValueError("migrated readback contains reuse provenance")
+        return self
 
 
 class AttachmentTargetReadback(_ClosedModel):

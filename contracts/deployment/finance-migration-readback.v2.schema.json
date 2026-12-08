@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:finance-migration-readback:v2",
+  "title": "Finance Migration Readback v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "document_kind",
+    "project_id",
+    "project_number",
+    "region",
+    "deployment_stage",
+    "application_source_revision",
+    "backend_image",
+    "database_privilege_result_digest",
+    "schema_contract_digest",
+    "job_name",
+    "execution_name",
+    "result_mode",
+    "schema_version",
+    "status",
+    "observed_at"
+  ],
+  "properties": {
+    "contract_version": { "const": 2 },
+    "document_kind": { "const": "finance-migration-readback" },
+    "project_id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$" },
+    "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+    "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+    "deployment_stage": { "enum": ["qualification", "staging", "production"] },
+    "application_source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "backend_image": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"
+    },
+    "database_privilege_result_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "schema_contract_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "job_name": { "type": "string", "minLength": 1, "maxLength": 63 },
+    "execution_name": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "result_mode": { "enum": ["migrated", "reused"] },
+    "reused_from_deployment_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*$"
+    },
+    "reused_from_readback_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "schema_version": { "const": 6 },
+    "status": { "const": "succeeded" },
+    "observed_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "result_mode": { "const": "reused" } },
+        "required": ["result_mode"]
+      },
+      "then": {
+        "required": ["reused_from_deployment_id", "reused_from_readback_digest"]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            { "required": ["reused_from_deployment_id"] },
+            { "required": ["reused_from_readback_digest"] }
+          ]
+        }
+      }
+    }
+  ]
+}

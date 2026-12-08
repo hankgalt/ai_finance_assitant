@@ -1111,6 +1111,27 @@ def test_intent_confirmation_displays_scope_and_requires_explicit_yes(
     assert deployment_cli._confirm_intent(intent) is False
 
 
+def test_deployment_readiness_uses_an_intent_specific_review_heading(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Present the read-only access prompt without the former ambiguous access banner."""
+
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+
+    assert (
+        deployment_cli._confirm_readiness_access(
+            project_id="finance-app-staging",
+            qualification_kind="dirty",
+        )
+        is True
+    )
+
+    output = capsys.readouterr().err
+    assert "FINANCE DEPLOYMENT INTENT READINESS REVIEW" in output
+    assert "FINANCE DEPLOYMENT READINESS ACCESS" not in output
+
+
 def test_deployment_result_file_is_private_new_and_exact(tmp_path: Path) -> None:
     """Keep the wizard's machine channel owner-private and separate from presentation output."""
 

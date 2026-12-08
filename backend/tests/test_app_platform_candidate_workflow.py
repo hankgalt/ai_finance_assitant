@@ -531,6 +531,22 @@ def test_deployment_intent_make_target_forwards_optional_private_result_file() -
     assert "/tmp/finance-intent-result.json" in completed.stdout
 
 
+def test_deployment_intent_make_target_hides_internal_cli_plumbing() -> None:
+    """Start the operator experience at the bounded readiness review, not the Python command."""
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    target = makefile.split("app-platform-deployment-intent:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    cli_recipe = next(
+        line
+        for line in target.splitlines()
+        if "finance_assistant_infrastructure.deployment_cli" in line
+    )
+
+    assert cli_recipe.startswith("\t@")
+
+
 def test_preflight_make_target_leaves_profile_and_records_to_execution() -> None:
     """Keep modes, configuration, and predecessor discovery inside deployment execution."""
 

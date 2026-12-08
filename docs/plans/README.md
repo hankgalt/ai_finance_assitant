@@ -31,9 +31,13 @@ Status snapshot: 2026-12-07
   Capability, activate and qualify the complete owner-only `live` staging profile, and retain
   least-data provider evidence. Dirty executions may diagnose the journey but persist no
   qualification.
-- **Immediate next step:** On `feat/platform-adoption-qualification`, execute and verify the complete
-  six-phase M12-W5 live Candidate chain one granular stage at a time, following the consolidated
+- **Immediate next step:** On `feat/platform-adoption-qualification`, review and commit the complete
+  seven-phase M12-W5 implementation, then use a clean pushed successor to run the live Candidate
+  chain one granular stage at a time, following the consolidated
   [M12-W5 implementation plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+  The operator reports that dirty r40 produced and registered a handoff and passed an owner
+  staging-route smoke observation, but registration verification and qualification were not run;
+  it remains diagnostic only.
   Candidate qualification requires the release's own live Application Activation Record and
   records bounded provider outcomes; dirty execution may run the same journey but persists no
   result. The code and deterministic contracts do not satisfy the exit gate: only the complete

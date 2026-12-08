@@ -56,13 +56,14 @@ through the separately approved path.
 
 ### M12-W5 staged extension
 
-M12-W5 extends the existing transaction in six dependent, independently reviewable
-checkpoints: profile resolution followed by profile-aware preflight; immutable live intent/profile;
+M12-W5 extends the existing transaction in seven dependent, independently reviewable phases:
+profile resolution followed by profile-aware preflight; immutable live intent/profile;
 foundation-owned provider
 secret metadata; a post-migration capability-activation operation; live-aware attachment
-resolution/apply/readback; and profile-aware Candidate qualification. The Platform bundle step and
-all unrelated execution stages remain structurally unchanged. All six checkpoints are implemented
-and deterministically tested on the M12-W5 work branch. The granular operator flow may continue
+resolution/apply/readback; profile-aware Candidate qualification; and verified durable schema
+reuse at the existing migration/evidence seam. The Platform bundle step and all unrelated
+execution stages remain structurally unchanged. All seven phases are implemented and
+deterministically tested on the M12-W5 work branch. The granular operator flow may continue
 through bundle import, image preparation, foundation deployment, migration, capability activation,
 attachment resolution/apply/readback, registration verification, and credential-free or live
 qualification. This repository state does not itself satisfy the external live Candidate exit
@@ -549,14 +550,25 @@ it may contain SQL or identities and must not be enabled in shared, retained, CI
 logs. Successful provider payloads and secret values are never reflected. The equivalent direct
 CLI flag is `--debug`.
 
-`app-platform-migrate` refuses to execute without the successful privilege-result record and binds
-its digest into `migration/readback.v1.json`. It also refuses while an exact migration execution is
-active. A successful exact readback is idempotent and returns `unchanged`; a failed retry records
-only the exact execution name, bounded provider reason, integer task exit codes, source/image, and
-timestamps under `migration/attempts/`. Migration also consumes the shared `FA_DEBUG` control and
-reports its current phase, provider exit/output sizes, response shape, and allow-listed provider
-error codes. Raw provider messages, logs, environments, DSNs, identities, SQL, and secret payloads
-are neither persisted nor reflected. Failed attempts never create success evidence.
+`app-platform-migrate` refuses to proceed without the successful privilege-result record and binds
+its digest into the current `migration/readback.v2.json`. It also refuses while an exact migration
+execution is active. Before mutation, it searches owner-private history for the newest successful
+readback that identifies the same project, region, Cloud SQL instance/database, schema version, and
+fixed migration job. When found, the operator may approve the current backend image's strict
+read-only `persistence.cli verify` execution. Only exact application-schema-v6 and checkpoint
+readiness reaches a second approval to reuse; approval records `result_mode=reused`, the stable
+Finance schema-contract digest, current image/privilege/job/execution bindings, and source
+deployment/readback provenance. The prior record is never copied. Missing or declined reuse keeps
+the explicit idempotent migration prompt and records `result_mode=migrated`; failed read-only
+verification stops without silently running migration. A successful exact v2 readback is
+idempotent and returns `unchanged`; a failed migration retry records only the exact execution name,
+bounded provider reason, integer task exit codes, source/image, and timestamps under
+`migration/attempts/`. Historical v1 records remain readable reuse inputs. Candidate qualification
+freshly requires the recorded execution's image and `verify|migrate` command to agree with the
+result mode. The operation consumes the shared `FA_DEBUG` control and reports its current phase,
+provider exit/output sizes, response shape, and allow-listed provider error codes. Raw provider
+messages, logs, environments, database values, DSNs, identities, SQL, and secret payloads are
+neither persisted nor reflected. Failed attempts never create success evidence.
 
 For a live intent, activate the durable provider capability after migration and before attachment
 resolution:
