@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.49 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
+Version 1.50 | Status: Product baseline, completed M12 staging adoption, and active M13 production design | 2026-12-08
 
 ## 1. Architecture principles
 
@@ -1097,7 +1097,7 @@ result. After the Candidate source merges, M12-W6 binds the distinct accepted `m
 reconciles it to staging, and runs one live Release gate. Candidate evidence does not qualify the
 Accepted Source, and the Release gate does not claim App Platform rollback/restoration.
 
-M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
+M13 follows the completed M12 Accepted Source staging adoption and separately gates greenfield
 production activation. Non-`main` M13 revisions can produce only production Candidate evidence;
 production Release Qualification binds an exact Finance `main` revision and its exact artifact,
 capability, registration, and qualification-record digests. Before production activation, that

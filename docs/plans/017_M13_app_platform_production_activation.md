@@ -6,7 +6,8 @@ Sequence: `017`
 [M12](016_M12_app_platform_staging_adoption.md) · Next:
 [M14](018_M14_former_project_residual_audit_and_cleanup.md)
 
-Status: **Planned — not implemented**
+Status: **In progress — M12 staging adoption is complete; production entry-gate review and
+selection are current. No production activation or qualification has run.**
 
 Scope: PR-018; QR-001–QR-015; ADR-031 through ADR-036; EVAL-21 production extension
 
@@ -19,7 +20,12 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
 
 ## Dependencies and entry gates
 
-- M12 Accepted Source live staging adoption is complete at exact Finance and platform revisions.
+- M12 Accepted Source live staging adoption is complete at exact Finance source
+  `1781e071ae32f67e479e8c46bc8bf4f1add4f61d`, accepted and qualified App Platform source
+  `1a1aa06204e70b9493821d07d6d94bd64f553696`, and registration generation 32. Release
+  `20261208T220513Z-1781e071ae32-r44` passed all 20 owner-only live staging outcomes and cleanup at
+  `2026-12-08T22:19:42.928943Z` with no failures, warnings, or skips. This exact staging result is
+  the M13 entry record, not production qualification.
 - The selected production runtime lineage has successful immutable Candidate baselines for both
   the one-time credential-free profile and the complete live-provider profile. Each baseline keeps
   its own exact source and record identity; source equality is not required.
@@ -33,6 +39,11 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
 
 Staging evidence never qualifies production. M13 stops when any production-hardening decision
 required for the claimed release posture is absent.
+
+The current work is therefore bounded to production selection and readiness review. No numbered
+M13 Work-Item is approved by the M12 completion record, and no production project, infrastructure,
+provider capability, registration, DNS/TLS record, or user access may be created or changed until
+the required production decisions and operator approval boundaries are documented.
 
 Production is the first deployment gate that rigidly pins the selected runtime, artifacts, Live
 Provider Capability, registration, and successful qualification-record digests. Production uses

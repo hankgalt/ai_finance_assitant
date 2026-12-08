@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.33 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
+Version 3.34 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-08
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.

@@ -13,43 +13,27 @@ acceptance gates, or delivery records.
 
 ## Current repository work status
 
-Status snapshot: 2026-12-07
+Status snapshot: 2026-12-08
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W5
-  are complete; M12-W6 is current. Candidate r35
-  (`20261205T070416Z-ab52a1bfca82-r35`, source
-  `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
-  against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
-  records all 14 registration, attachment, identity, origin-denial, credential-free runtime,
-  knowledge/schema, owner, routing, product, accessibility, cleanup, and evidence outcomes as
-  passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
-  reread the original active owner and consumed bootstrap singleton unchanged, removed the
-  temporary IAM database user, and left the Cloud SQL Data API disabled. Candidate r42
-  (`20261208T012152Z-8b6a26586457-r42`, source
-  `8b6a2658645700f6825c9b744464c1c71c3db680`) then passed the owner-only live-provider staging
-  gate against the same active generation. Its immutable result records all 20 source,
-  registration, attachment, identity, origin-denial, capability, provider, privacy,
-  knowledge/schema, routing, product, accessibility, and cleanup outcomes as passed with no
-  failures, warnings, or skips. Live remains the desired staging profile.
-- **Current Work-Item:** M12-W6 — the qualified live-provider changes and successor deployment
-  manifests have passed the protected integration workflow and merged to Finance `main`. The exact
-  live-enabled Finance `main` revision must still pass one staging Release; it inherits no r42
-  qualification. App Platform whole-generation rollback/restoration qualification is a separate
-  M14 gate, not an M12-W6 prerequisite. The current branch adds the distinct
-  `app-platform-release-qualify` operator and immutable Release result without weakening the
-  Candidate/dirty boundary or mutating App Platform; the local infrastructure and repository-wide
-  deterministic gates pass, while protected review and checks remain pending.
-- **Immediate next step:** Complete protected review and checks for the M12-W6 Release operator.
-  Merge the r42-tested App Platform operator fixes from
-  `docs/edge-hardening-backlog` (`a2b789ad52db18caf034db569e88cae36c20e824`) into App Platform
-  `main`. Then select clean current `main` revisions in both repositories, create and register the
-  Finance live Release transaction, and run the new Finance gate. No Accepted Source staging
-  qualification has run yet. The App Platform fixes remain Release-relevant because they correct
-  target-audience readback and the required project IAM grant, independently of the deferred
-  rollback exercise.
-- **Next milestone:** M13 — after M12-W6 completes M12, activate and separately qualify App Platform
-  production.
-- **Following milestone:** M14 begins only after M13 completes, separately qualifies App Platform
+- **Completed milestone:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W6
+  are complete. Candidate r35 remains the exact one-time credential-free baseline and Candidate r42
+  remains the exact live-provider baseline. Release
+  `20261208T220513Z-1781e071ae32-r44` independently qualified exact accepted Finance `main` source
+  `1781e071ae32f67e479e8c46bc8bf4f1add4f61d` against accepted and qualified App Platform source
+  `1a1aa06204e70b9493821d07d6d94bd64f553696` and registration generation 32. All 20 required
+  Release outcomes and cleanup passed with no failures, warnings, or skips. Live remains the
+  desired staging profile; the result qualifies neither production nor App Platform
+  whole-generation rollback/restoration.
+- **Milestone in progress:** M13 — App Platform production activation. M12 now satisfies the exact
+  staging entry gate, but no production project, state, route, registration, DNS/TLS publication,
+  Candidate, or Release has been selected, changed, or qualified by this documentation update.
+- **Current work:** Review and select the M13 production project, state, database, knowledge,
+  secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
+  Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been
+  approved; do not infer one from the milestone transition.
+- **Immediate next step:** Resolve every M13 dependency and entry decision before authorizing any
+  production mutation. Staging evidence is input only and cannot qualify production.
+- **Next milestone:** M14 begins only after M13 completes, separately qualifies App Platform
   whole-generation rollback/restoration, refreshes the preliminary former-project inventory, and
   may clean only a newly validated and separately approved exact manifest.
 - **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
@@ -133,8 +117,8 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — M12-W0–M12-W5 complete; M12-W6 current | **Current** | Candidates r35 and r42 are the exact credential-free and live-provider baselines; merge the distinct Release-result producer, then qualify the accepted `main` live staging Release without inheriting either Candidate result. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
-| 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
+| 016 | M12 | Complete — M12-W0–M12-W6 and exact accepted-main live staging Release qualified | Closed | Candidates r35/r42 remain the exact credential-free/live baselines; Release r44 qualified Finance `1781e071ae32` against App Platform `1a1aa06204e7`, generation 32, with all 20 outcomes and cleanup passed. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 017 | M13 | In progress — production entry-gate review and selection current; no production activation has run | **Current** | Select and review the complete production posture before any mutation, then separately qualify production Candidate and accepted-main Release publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; rollback/restoration and cleanup remain pending | After M13 | Separately qualify App Platform whole-generation rollback/restoration, then refresh former-project state and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
 ## Adopted App Platform migration authority
