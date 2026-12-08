@@ -119,6 +119,32 @@ owner creation, rollback, restoration, detachment, or destruction. Do not use
 or failed run has no success record and may be rerun after resolving the bounded failure. A
 successful exact rerun reports `unchanged` without opening another browser.
 
+## App Platform accepted-main live staging Release qualification
+
+After the exact clean Finance `main` source is deployed with `QUALIFICATION_KIND=release`, require
+an accepted and qualified App Platform Integration Bundle, register the complete handoff, and run
+`app-platform-registration-verify` for that same Release transaction. Then run:
+
+```bash
+make app-platform-release-qualify \
+  DEPLOYMENT_ID=<release-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+The operator accepts only the immutable `release` transaction with the complete
+`live/openai_live` profile. Confirm the displayed Finance source, accepted App Platform source,
+bundle digest, attachment revision, provider selections, budgets, quota effects, and immutable
+Release persistence. Complete the owner-authenticated Chrome journey. The operator freshly
+rebinds registration, both targets, the Live Provider Capability, exact secret versions and IAM,
+rights and budgets, knowledge/schema evidence, product parity, privacy/redaction, accessibility,
+and synthetic-state cleanup before writing owner-private
+`qualification/release-result.v1.json`. It never consumes a Candidate result as Release evidence.
+
+This command does not invoke App Platform `platform-qualify`, change the active Registration
+Generation, or prove rollback/restoration. Those lifecycle operations are separately gated by
+M14. A failed or interrupted run writes no Release result; an exact successful replay returns the
+existing immutable result as `unchanged`.
+
 ## Failure triage
 
 - **Qdrant unavailable or incompatible:** keep runtime retrieval unavailable; never regenerate or

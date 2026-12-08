@@ -502,8 +502,27 @@ memory and may be rerun.
 This Finance-owned target runs no App Platform command, Terraform plan/apply, provider-profile
 transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
 Candidate result is neither Accepted Source staging evidence nor production qualification.
-Successful live qualification leaves the deployed live profile unchanged; rollback/restoration and
-Accepted Source Release qualification remain M12-W6 work.
+Successful live qualification leaves the deployed live profile unchanged. Accepted Source Release
+qualification remains M12-W6 work; App Platform whole-generation rollback/restoration is a
+separate M14 gate. Candidate/dirty and Release use distinct entry points and immutable results; no
+Candidate result is relabeled or inherited by a Release.
+
+After an exact clean Finance `main` Release is deployed, registered, and validated against an
+accepted and qualified App Platform source, run:
+
+```bash
+make app-platform-release-qualify \
+  DEPLOYMENT_ID=<release-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+The Release operator accepts only `release` with `live/openai_live`. Before approval it displays
+the exact Finance and accepted App Platform source revisions, Platform Integration Bundle digest,
+profile, providers, budgets, quota effects, persistence, and non-mutation boundary. It then reuses
+the same registration, readback, denial, provider, product, privacy, accessibility, and cleanup
+journey and writes mode-0600 `qualification/release-result.v1.json`. An exact rerun returns that
+result as `unchanged`. The command never calls `platform-qualify`, changes the active generation,
+or proves rollback/restoration; that lifecycle qualification remains M14.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 

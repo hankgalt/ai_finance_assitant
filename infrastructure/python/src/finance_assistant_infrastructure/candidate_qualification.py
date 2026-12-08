@@ -84,6 +84,7 @@ from finance_assistant_infrastructure.operator_records import (
     KNOWLEDGE_OPERATION_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
     QUALIFICATION_RESULT_RELATIVE_PATH,
+    RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH,
     REPO_ROOT,
     CandidateQualificationOutcome,
     CandidateQualificationResult,
@@ -92,6 +93,7 @@ from finance_assistant_infrastructure.operator_records import (
     LiveProviderCapabilityActivationRecord,
     OperatorRecordError,
     OperatorRecordStore,
+    ReleaseQualificationResult,
     RuntimeProfile,
     file_digest,
     read_attachment_resolution,
@@ -113,12 +115,18 @@ RELEASE_SECRET_ID = "finance-staging-qdrant-release-api-key"
 CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS = (
     "owner-only Candidate qualification; ordinary-user admission remains unqualified",
     "live providers are not enabled or called by this credential-free result",
-    "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+    "App Platform whole-generation rollback and restoration are deferred to M14",
 )
 LIVE_QUALIFICATION_LIMITATIONS = (
     "owner-only Candidate qualification; ordinary-user admission remains unqualified",
     "future market-data Feature Entitlement is not implemented or qualified",
-    "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
+    "App Platform whole-generation rollback and restoration are deferred to M14",
+)
+RELEASE_QUALIFICATION_LIMITATIONS = (
+    "owner-only Release qualification; ordinary-user admission remains unqualified",
+    "future market-data Feature Entitlement is not implemented or qualified",
+    "App Platform whole-generation rollback and restoration are deferred to M14",
+    "staging Release qualification does not qualify production activation",
 )
 QUALIFICATION_LIMITATIONS = CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS
 APPLICATION_ACTIVATION_RELATIVE_PATH = Path("records/application-activation.v1.json")
@@ -134,7 +142,7 @@ _LIVE_PROVIDER_CREDENTIAL_ENVIRONMENT_NAMES = frozenset(
 
 
 class CandidateQualificationError(RuntimeError):
-    """Raised when an exact Candidate cannot produce complete secret-free EVAL-21 evidence."""
+    """Raised when an exact transaction cannot produce complete secret-free EVAL-21 evidence."""
 
 
 class _ClosedModel(BaseModel):
@@ -266,6 +274,14 @@ class CandidateQualificationExecution:
 
     result: CandidateQualificationResult | DirtyQualificationResult
     persistence: Literal["created", "unchanged", "not_persisted"]
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseQualificationExecution:
+    """Terminal staging Release result plus its immutable persistence disposition."""
+
+    result: ReleaseQualificationResult
+    persistence: Literal["created", "unchanged"]
 
 
 class HttpDenialProbe(Protocol):
@@ -617,6 +633,7 @@ def _run_browser(
     runner: BrowserQualificationRunner,
     *,
     directory: Path,
+    qualification_kind: Literal["candidate", "release", "dirty"],
     revision: str,
     backend_image: str,
     frontend_image: str,
@@ -624,11 +641,13 @@ def _run_browser(
     model_mode: Literal["credential_free", "openai_live"],
     market_provider: Literal["alpha_vantage", "massive"] | None,
 ) -> BrowserQualificationResult:
-    """Run, validate, and always remove the ephemeral browser result."""
+    """Run, validate, and always remove one transaction-bound browser result."""
 
     qualification_directory = directory / "qualification"
     descriptor, raw_path = tempfile.mkstemp(
-        prefix=".candidate-browser.", suffix=".json", dir=qualification_directory
+        prefix=f".{qualification_kind}-browser.",
+        suffix=".json",
+        dir=qualification_directory,
     )
     os.close(descriptor)
     result_path = Path(raw_path)
@@ -655,7 +674,7 @@ def _run_browser(
         or result.provider_boundary.model_mode != model_mode
         or result.provider_boundary.market_provider != market_provider
     ):
-        raise CandidateQualificationError("browser qualification result disagrees with Candidate")
+        raise CandidateQualificationError("browser qualification result disagrees with transaction")
     return result
 
 
@@ -752,7 +771,7 @@ def _registration_unchanged(
         )
 
 
-def _require_candidate_activation(
+def _require_application_activation(
     *,
     directory: Path,
     intent: DeploymentIntent,
@@ -760,13 +779,13 @@ def _require_candidate_activation(
     readback: FinanceAttachmentReadback,
     registration: RegistrationVerification,
 ) -> ApplicationActivationRecord:
-    """Require the Candidate's own successful registration and target-validation record.
+    """Require the transaction's own successful registration and target-validation record.
 
     The closed owner-private record is rebound to the immutable intent, runtime profile, stored
     attachment readback, and freshly verified active App Platform generation. The operation reads
     no Platform artifact directly, creates no missing record, and accepts no dirty transaction or
     provider payload. Registration verification remains fresh; this local record proves that the
-    separately approved Stage 5 activation step completed for this same Candidate.
+    separately approved Stage 5 activation step completed for this exact Candidate or Release.
     """
 
     document = read_private_json(
@@ -780,7 +799,10 @@ def _require_candidate_activation(
     bindings = {
         "deployment": activation.deployment_id == intent.deployment_id,
         "source": activation.application_source_revision == intent.application_source_revision,
-        "Candidate": activation.qualification_kind == intent.qualification_kind == "candidate",
+        "qualification kind": (
+            activation.qualification_kind == intent.qualification_kind
+            and intent.qualification_kind in {"candidate", "release"}
+        ),
         "project": activation.project_id == intent.project_id,
         "project number": activation.project_number == intent.project_number,
         "provider mode": activation.provider_mode
@@ -934,8 +956,9 @@ def _qualification_outcome_names(provider_mode: str) -> tuple[str, ...]:
     )
 
 
-def qualify_candidate(
+def _qualify_transaction(
     *,
+    operator_kind: Literal["candidate", "release"],
     store: OperatorRecordStore,
     deployment_id: str,
     apps_platform_repository: Path,
@@ -947,31 +970,39 @@ def qualify_candidate(
     browser: BrowserQualificationRunner | None = None,
     repository_root: Path = REPO_ROOT,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-) -> CandidateQualificationExecution:
-    """Run the complete read-only/provider-safe Candidate or dirty transaction journey.
+) -> CandidateQualificationExecution | ReleaseQualificationExecution:
+    """Run the shared read-only/provider-safe qualification journey.
 
-    Inputs select one immutable Candidate or dirty transaction and one absolute App Platform
-    checkout. An existing valid Candidate result is returned unchanged. A new Candidate run
-    requires exact clean/pushed source and its own successful Application Activation Record; dirty
-    source is rebound to its immutable snapshot and may run without creating that record. Both
-    require explicit approval, stable active registration, fresh complete target posture before and
-    after the browser journey, anonymous/direct-origin denial, current runtime cleanup and
-    key/migration readbacks, and a complete owner-authenticated Playwright result. Live mode also
-    rebinds current rights/budgets, capability evidence, runtime selectors/grants, enabled secret
-    versions, readiness, measured model usage, market provenance, news attribution, and redaction.
-    Only Candidate success writes one mode-0600 immutable result. Dirty success returns an
-    explicitly non-persisted diagnostic summary and satisfies no baseline. External calls are
-    read-only except for qualification-created application data, which the browser journey must
-    delete before it can report success.
+    ``operator_kind=candidate`` accepts Candidate or dirty transactions and preserves the existing
+    non-persistent dirty diagnostic. ``operator_kind=release`` accepts only one live Release and
+    writes its distinct immutable result. Both paths require explicit approval, stable active
+    registration, fresh complete target posture before and after the browser journey,
+    anonymous/direct-origin denial, current runtime cleanup and key/migration readbacks, and a
+    complete owner-authenticated Playwright result. Candidate and Release require their own
+    successful Application Activation Record. Live mode also rebinds current rights/budgets,
+    capability evidence, runtime selectors/grants, enabled secret versions, readiness, measured
+    model usage, market provenance, news attribution, and redaction. External calls are read-only
+    except for qualification-created application data, which the browser journey must delete
+    before it can report success. Neither path mutates App Platform or exercises rollback.
     """
 
     directory = store.find_deployment(deployment_id)
-    result_path = directory / QUALIFICATION_RESULT_RELATIVE_PATH
+    result_path = directory / (
+        RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH
+        if operator_kind == "release"
+        else QUALIFICATION_RESULT_RELATIVE_PATH
+    )
     if result_path.exists() or result_path.is_symlink():
         intent = store.load_intent(directory)
-        if intent.qualification_kind != "candidate":
+        if intent.qualification_kind != operator_kind:
             raise CandidateQualificationError(
-                "dirty or Release transaction contains a forbidden Candidate qualification record"
+                f"{intent.qualification_kind} transaction contains a forbidden "
+                f"{operator_kind} qualification record"
+            )
+        if operator_kind == "release":
+            return ReleaseQualificationExecution(
+                result=store.load_release_qualification(directory),
+                persistence="unchanged",
             )
         return CandidateQualificationExecution(
             result=store.load_candidate_qualification(directory),
@@ -980,19 +1011,25 @@ def qualify_candidate(
     if not approved:
         raise CandidateQualificationError("App Platform qualification journey was not approved")
     intent = store.load_intent(directory)
-    if intent.qualification_kind not in {"candidate", "dirty"}:
+    allowed_kinds = {"release"} if operator_kind == "release" else {"candidate", "dirty"}
+    if intent.qualification_kind not in allowed_kinds:
         raise CandidateQualificationError(
-            "qualification requires a Candidate or dirty transaction; Release is owned by M12-W6"
+            f"{operator_kind} qualification does not accept a "
+            f"{intent.qualification_kind} transaction"
         )
     source = verify_repository_source(intent, repository_root=repository_root)
-    if intent.qualification_kind == "candidate" and (not source.clean or not source.pushed):
-        raise CandidateQualificationError("Candidate source must be clean and pushed")
+    if intent.qualification_kind != "dirty" and (not source.clean or not source.pushed):
+        raise CandidateQualificationError(
+            f"{intent.qualification_kind.title()} source must be clean and pushed"
+        )
     profile = store.load_runtime_profile(directory)
     if (profile.provider_mode, profile.model_mode) not in {
         ("credential_free", "credential_free"),
         ("live", "openai_live"),
     }:
         raise CandidateQualificationError("runtime profile is not supported for qualification")
+    if operator_kind == "release" and profile.provider_mode != "live":
+        raise CandidateQualificationError("M12-W6 Release qualification requires the live profile")
     images = store.load_image_publication(directory)
     resolution = read_attachment_resolution(directory)
     rebuilt_resolution = build_resolution(
@@ -1031,15 +1068,15 @@ def qualify_candidate(
     )
     if not _same_posture(initial_posture.readback, stored_readback):
         raise CandidateQualificationError("current Cloud Run targets drifted from handoff readback")
-    candidate_activation = (
-        _require_candidate_activation(
+    application_activation = (
+        _require_application_activation(
             directory=directory,
             intent=intent,
             profile=profile,
             readback=stored_readback,
             registration=registration_before,
         )
-        if intent.qualification_kind == "candidate"
+        if intent.qualification_kind in {"candidate", "release"}
         else None
     )
     selected_gcloud = gcloud or GcloudCommandRunner(diagnostics=diagnostics)
@@ -1077,6 +1114,7 @@ def qualify_candidate(
     _run_browser(
         browser or PlaywrightQualificationRunner(diagnostics, repository_root=repository_root),
         directory=directory,
+        qualification_kind=intent.qualification_kind,
         revision=intent.application_source_revision,
         backend_image=images.backend_image,
         frontend_image=images.frontend_image,
@@ -1142,7 +1180,7 @@ def qualify_candidate(
             persistence="not_persisted",
         )
 
-    result = CandidateQualificationResult(
+    result_values: dict[str, Any] = dict(
         deployment_id=intent.deployment_id,
         application_source_revision=intent.application_source_revision,
         attachment_revision=intent.attachment_revision,
@@ -1163,7 +1201,7 @@ def qualify_candidate(
             )
         ),
         application_activation_digest=(
-            document_digest(candidate_activation) if candidate_activation is not None else None
+            document_digest(application_activation) if application_activation is not None else None
         ),
         attachment_readback_digest=file_digest(
             directory / ATTACHMENT_READBACK_RELATIVE_PATH,
@@ -1198,15 +1236,106 @@ def qualify_candidate(
         provider_mode=profile.provider_mode,
         model_mode=profile.model_mode,
         outcomes=outcomes,
+        qualified_at=clock(),
+    )
+    if operator_kind == "release":
+        release_result = ReleaseQualificationResult(
+            **result_values,
+            limitations=RELEASE_QUALIFICATION_LIMITATIONS,
+        )
+        store.write_release_qualification(directory, release_result)
+        return ReleaseQualificationExecution(result=release_result, persistence="created")
+    result = CandidateQualificationResult(
+        **result_values,
         limitations=(
             CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS
             if profile.provider_mode == "credential_free"
             else LIVE_QUALIFICATION_LIMITATIONS
         ),
-        qualified_at=clock(),
     )
     store.write_candidate_qualification(directory, result)
     return CandidateQualificationExecution(result=result, persistence="created")
+
+
+def qualify_candidate(
+    *,
+    store: OperatorRecordStore,
+    deployment_id: str,
+    apps_platform_repository: Path,
+    approved: bool,
+    diagnostics: OperatorDiagnostics,
+    cloud_run_provider: GcloudCloudRunProvider | None = None,
+    gcloud: GcloudCommandRunner | None = None,
+    http_probe: HttpDenialProbe | None = None,
+    browser: BrowserQualificationRunner | None = None,
+    repository_root: Path = REPO_ROOT,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> CandidateQualificationExecution:
+    """Qualify one Candidate or run one non-persisted dirty diagnostic.
+
+    This compatibility interface preserves the original Candidate/dirty authority and delegates
+    to the shared journey. It never accepts or persists a Release transaction.
+    """
+
+    execution = _qualify_transaction(
+        operator_kind="candidate",
+        store=store,
+        deployment_id=deployment_id,
+        apps_platform_repository=apps_platform_repository,
+        approved=approved,
+        diagnostics=diagnostics,
+        cloud_run_provider=cloud_run_provider,
+        gcloud=gcloud,
+        http_probe=http_probe,
+        browser=browser,
+        repository_root=repository_root,
+        clock=clock,
+    )
+    if not isinstance(execution, CandidateQualificationExecution):
+        raise CandidateQualificationError("Candidate qualification returned a Release result")
+    return execution
+
+
+def qualify_release(
+    *,
+    store: OperatorRecordStore,
+    deployment_id: str,
+    apps_platform_repository: Path,
+    approved: bool,
+    diagnostics: OperatorDiagnostics,
+    cloud_run_provider: GcloudCloudRunProvider | None = None,
+    gcloud: GcloudCommandRunner | None = None,
+    http_probe: HttpDenialProbe | None = None,
+    browser: BrowserQualificationRunner | None = None,
+    repository_root: Path = REPO_ROOT,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> ReleaseQualificationExecution:
+    """Qualify one exact accepted-main live staging Release without Platform mutation.
+
+    The operation reuses the Candidate journey's stable registration, target, provider, product,
+    privacy, and cleanup checks but requires a Release intent, clean pushed source, live profile,
+    accepted qualified Platform bundle, and the Release's own Application Activation Record. It
+    writes or replays only `release-result.v1.json`; it neither reads Candidate evidence as a
+    Release result nor invokes App Platform rollback/restoration.
+    """
+
+    execution = _qualify_transaction(
+        operator_kind="release",
+        store=store,
+        deployment_id=deployment_id,
+        apps_platform_repository=apps_platform_repository,
+        approved=approved,
+        diagnostics=diagnostics,
+        cloud_run_provider=cloud_run_provider,
+        gcloud=gcloud,
+        http_probe=http_probe,
+        browser=browser,
+        repository_root=repository_root,
+        clock=clock,
+    )
+    if not isinstance(execution, ReleaseQualificationExecution):
+        raise CandidateQualificationError("Release qualification returned a Candidate result")
+    return execution
 
 
 def _confirm(
@@ -1284,7 +1413,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         if intent.qualification_kind not in {"candidate", "dirty"}:
             raise CandidateQualificationError(
                 "qualification requires a Candidate or dirty transaction; "
-                "Release is owned by M12-W6"
+                "use app-platform-release-qualify for a Release"
             )
         profile = store.load_runtime_profile(directory)
         live_requirements = (

@@ -18,7 +18,8 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
-	app-platform-registration-verify app-platform-candidate-qualify bootstrap-owner \
+	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-release-qualify bootstrap-owner \
 	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 
@@ -47,6 +48,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-live-provider-capability-activate \
 	app-platform-handoff-create \
 	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-release-qualify \
 	deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate \
 	mirror-merged-main-images set-deployment-image-variables knowledge-release-staging \
@@ -410,6 +412,15 @@ app-platform-candidate-qualify:
 	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
 	@test -d "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY must identify a directory" >&2; exit 2)
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_qualification \
+		--deployment-id "$(DEPLOYMENT_ID)" \
+		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
+
+## Qualify one exact accepted-main owner-only live staging Release without Platform mutation.
+app-platform-release-qualify:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
+	@test -d "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY must identify a directory" >&2; exit 2)
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.release_qualification \
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 

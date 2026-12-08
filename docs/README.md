@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.31 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
+Version 3.33 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -112,6 +112,9 @@ authority or select current work.
 - **App Platform production activation:** the separately qualified M13 publication through App
   Platform production. M12 staging evidence does not establish production readiness or authorize
   production DNS.
+- **App Platform rollback/restoration qualification:** the separate M14 lifecycle exercise for an
+  exact accepted Platform source and Registration Generation. It is not an M12 staging or M13
+  production Application Release condition and does not retroactively qualify either release.
 - **Production hardening:** controls beyond the private-demo MVP that are required before claiming
   production readiness or broader availability, including tested backup/recovery, availability,
   capacity/SLO, alerting, and incident-response objectives. Proposed or documented controls are not

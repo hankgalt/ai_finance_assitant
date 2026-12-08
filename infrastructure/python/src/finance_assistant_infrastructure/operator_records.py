@@ -83,6 +83,7 @@ KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
 ATTACHMENT_READBACK_RELATIVE_PATH = Path("attachments/readback.v1.json")
 QUALIFICATION_RESULT_RELATIVE_PATH = Path("qualification/candidate-result.v1.json")
+RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH = Path("qualification/release-result.v1.json")
 IMAGE_PUBLICATION_RELATIVE_PATH = Path("records/image-publication.v1.json")
 OWNER_BOOTSTRAP_ROOT_RELATIVE_PATH = Path("staging/owner-bootstrap")
 OWNER_BOOTSTRAP_OPERATION_RELATIVE_PATH = Path("operation.v1.json")
@@ -545,6 +546,7 @@ class CandidateQualificationResult(_ClosedModel):
             "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
             "future market-data Feature Entitlement is not implemented or qualified",
             "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
+            "App Platform whole-generation rollback and restoration are deferred to M14",
         ],
         ...,
     ]
@@ -612,6 +614,9 @@ class CandidateQualificationResult(_ClosedModel):
             expected_limitations = (
                 "owner-only Candidate qualification; ordinary-user admission remains unqualified",
                 "live providers are not enabled or called by this credential-free result",
+            )
+            legacy_limitations = (
+                *expected_limitations,
                 "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
             )
         else:
@@ -628,10 +633,123 @@ class CandidateQualificationResult(_ClosedModel):
             expected_limitations = (
                 "owner-only Candidate qualification; ordinary-user admission remains unqualified",
                 "future market-data Feature Entitlement is not implemented or qualified",
+            )
+            legacy_limitations = (
+                *expected_limitations,
                 "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
             )
-        if self.limitations != expected_limitations:
+        current_limitations = (
+            *expected_limitations,
+            "App Platform whole-generation rollback and restoration are deferred to M14",
+        )
+        if self.limitations not in {legacy_limitations, current_limitations}:
             raise ValueError("Candidate qualification limitations are incomplete or unordered")
+        return self
+
+
+class ReleaseQualificationResult(_ClosedModel):
+    """Immutable least-data result for one exact owner-only live staging Release.
+
+    The result binds the accepted Finance source, accepted and qualified App Platform source,
+    complete live-provider capability, active Registration Generation, deployed product journey,
+    and cleanup evidence. It records no provider payload, identity value, browser state, prompt,
+    application value, or secret payload. It proves no App Platform generation rollback or
+    restoration and grants no production qualification.
+    """
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-app-platform-release-qualification"] = (
+        "finance-app-platform-release-qualification"
+    )
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    attachment_revision: StrictInt = Field(ge=1, le=2_147_483_647)
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: Literal["release"] = "release"
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    platform_source_revision: SourceRevision
+    integration_bundle_digest: Digest
+    route_intent: Literal["/finance_assistant"] = "/finance_assistant"
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    image_publication_digest: Digest
+    backend_image: ImageReference
+    frontend_image: ImageReference
+    handoff_digest: Digest
+    handoff_request_digest: Digest
+    application_activation_digest: Digest
+    attachment_readback_digest: Digest
+    live_provider_capability_activation_digest: Digest
+    provider_policy_digest: Digest
+    live_provider_configuration_digest: Digest
+    knowledge_release_evidence_digest: Digest
+    migration_readback_digest: Digest
+    database_privilege_result_digest: Digest
+    registration_generation: StrictInt = Field(ge=1, le=2_147_483_647)
+    registration_generation_digest: Digest
+    active_revision_name: str = Field(pattern=r"^app-platform-edge-g[1-9][0-9]*-[0-9a-f]{12}$")
+    provider_mode: Literal["live"] = "live"
+    model_mode: Literal["openai_live"] = "openai_live"
+    outcomes: tuple[CandidateQualificationOutcome, ...]
+    cleanup: Literal["passed"] = "passed"
+    failures: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+    skips: tuple[str, ...] = ()
+    limitations: tuple[
+        Literal[
+            "owner-only Release qualification; ordinary-user admission remains unqualified",
+            "future market-data Feature Entitlement is not implemented or qualified",
+            "App Platform whole-generation rollback and restoration are deferred to M14",
+            "staging Release qualification does not qualify production activation",
+        ],
+        ...,
+    ]
+    qualified_at: AwareDatetime
+    status: Literal["qualified"] = "qualified"
+    secret_payloads_recorded: Literal[False] = False
+    identity_values_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+    browser_state_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_complete_result(self) -> ReleaseQualificationResult:
+        """Require complete ordered live evidence and the bounded Release limitations."""
+
+        expected_outcomes = (
+            "source_and_transaction",
+            "active_registration",
+            "attachment_posture",
+            "anonymous_and_direct_origin_denial",
+            "detachment_refusal",
+            "live_provider_capability",
+            "live_provider_rights_and_budgets",
+            "live_provider_readiness",
+            "live_model_usage",
+            "live_market_provenance",
+            "live_news_attribution",
+            "log_and_trace_redaction",
+            "knowledge_and_schema",
+            "temporary_capability_cleanup",
+            "owner_app_platform_identity",
+            "longest_mount_routing",
+            "assistant_rag_and_sse",
+            "portfolio_market_goals_history_inspector",
+            "accessibility",
+            "synthetic_state_cleanup",
+        )
+        if tuple(outcome.name for outcome in self.outcomes) != expected_outcomes:
+            raise ValueError("Release qualification outcomes are incomplete or unordered")
+        if self.failures or self.warnings or self.skips:
+            raise ValueError("qualified Release result cannot contain unresolved findings")
+        expected_limitations = (
+            "owner-only Release qualification; ordinary-user admission remains unqualified",
+            "future market-data Feature Entitlement is not implemented or qualified",
+            "App Platform whole-generation rollback and restoration are deferred to M14",
+            "staging Release qualification does not qualify production activation",
+        )
+        if self.limitations != expected_limitations:
+            raise ValueError("Release qualification limitations are incomplete or unordered")
         return self
 
 
@@ -1880,18 +1998,21 @@ class OperatorRecordStore:
             raise OperatorRecordError("platform integration disagrees with transaction")
         return record
 
-    def _candidate_qualification_bindings(
+    def _qualification_bindings(
         self,
         directory: Path,
-        record: CandidateQualificationResult,
+        record: CandidateQualificationResult | ReleaseQualificationResult,
+        *,
+        qualification_kind: Literal["candidate", "release"],
     ) -> dict[str, bool]:
-        """Return every local immutable binding required by a Candidate result.
+        """Return every local immutable binding required by one qualification result.
 
         Both profile families bind the same source, images, Platform integration, handoff,
-        attachment, knowledge, migration, and cleanup records. New results also bind the release's
-        own Application Activation Record. Live results additionally bind the transaction-copied
-        policy/configuration and successful capability activation; historical credential-free
-        results without the later activation digest remain readable.
+        attachment, knowledge, migration, and cleanup records. Candidate results preserve
+        historical credential-free compatibility; Release results require the complete live
+        capability and accepted Platform source. Every new persisted result binds the
+        transaction's own Application Activation Record. This method reads only local immutable
+        records and performs no provider or Platform operation.
         """
 
         intent = self.load_intent(directory)
@@ -1899,7 +2020,9 @@ class OperatorRecordStore:
         images = self.load_image_publication(directory)
         integration = self.load_platform_integration(directory)
         bindings = {
-            "Candidate": intent.qualification_kind == "candidate",
+            "qualification kind": (
+                intent.qualification_kind == record.qualification_kind == qualification_kind
+            ),
             "deployment": record.deployment_id == intent.deployment_id,
             "source revision": record.application_source_revision
             == intent.application_source_revision,
@@ -1965,7 +2088,9 @@ class OperatorRecordStore:
                     "activation source": (
                         activation.application_source_revision == intent.application_source_revision
                     ),
-                    "activation Candidate": activation.qualification_kind == "candidate",
+                    "activation qualification kind": (
+                        activation.qualification_kind == qualification_kind
+                    ),
                     "activation project": activation.project_id == intent.project_id,
                     "activation project number": (
                         activation.project_number == intent.project_number
@@ -1987,6 +2112,15 @@ class OperatorRecordStore:
                         activation.registration_generation_digest
                         == record.registration_generation_digest
                     ),
+                }
+            )
+        if qualification_kind == "release":
+            bindings.update(
+                {
+                    "accepted Platform source": (
+                        integration.platform_source_authority == "accepted"
+                    ),
+                    "qualified Platform source": integration.qualification_status == "qualified",
                 }
             )
         if record.provider_mode == "live":
@@ -2011,6 +2145,19 @@ class OperatorRecordStore:
                 }
             )
         return bindings
+
+    def _candidate_qualification_bindings(
+        self,
+        directory: Path,
+        record: CandidateQualificationResult,
+    ) -> dict[str, bool]:
+        """Return local bindings for one historical or current Candidate result."""
+
+        return self._qualification_bindings(
+            directory,
+            record,
+            qualification_kind="candidate",
+        )
 
     def write_candidate_qualification(
         self,
@@ -2052,6 +2199,57 @@ class OperatorRecordStore:
         if failures:
             raise OperatorRecordError(
                 f"Candidate qualification result disagrees: {', '.join(failures)}"
+            )
+        return record
+
+    def write_release_qualification(
+        self,
+        deployment_directory: Path,
+        record: ReleaseQualificationResult,
+    ) -> Path:
+        """Append one complete owner-private staging Release qualification result.
+
+        The persistence seam rebinds every local transaction digest, the Release's own activation,
+        complete live-provider evidence, and accepted qualified Platform source. It performs no
+        external read, App Platform mutation, provider call, rollback, or restoration.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        bindings = self._qualification_bindings(
+            directory,
+            record,
+            qualification_kind="release",
+        )
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Release qualification result disagrees: {', '.join(failures)}"
+            )
+        path = directory / RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_release_qualification(
+        self,
+        deployment_directory: Path,
+    ) -> ReleaseQualificationResult:
+        """Load and rebind one immutable staging Release qualification result."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH,
+            ReleaseQualificationResult,
+            "Release qualification result",
+        )
+        bindings = self._qualification_bindings(
+            directory,
+            record,
+            qualification_kind="release",
+        )
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                f"Release qualification result disagrees: {', '.join(failures)}"
             )
         return record
 

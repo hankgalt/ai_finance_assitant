@@ -1,6 +1,6 @@
 # AI Finance Assistant — System design
 
-Version 1.47 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
+Version 1.49 | Status: Product baseline, historical M11 qualification, and partially implemented M12 App Platform design | 2026-12-07
 
 ## 1. Architecture principles
 
@@ -834,19 +834,34 @@ kind when it performs source/project preflight and creates the immutable Deploym
 import then derives its admissible Platform posture from that intent; an operator parameter cannot
 create or promote Release authority.
 
-Registration is not rollback evidence. Candidate qualification requires exact complete-generation
-activation and failure isolation, but neither the credential-free nor live-provider Candidate gate
-mutates the active generation to prove rollback. Before M12-W6 may begin Accepted Source staging
-qualification, Finance requires the canonical App Platform operator interface to roll back the
-active complete generation, read it back, and restore it with exact Platform source and generation
-digests. Finance stops M12-W6 if that interface is unavailable; it does not import or call App
-Platform internal modules to bypass the public ownership boundary, and it does not accept an
-arbitrary operator-supplied file as rollback evidence. Finance retains the exact prerequisite
-Platform Integration Bundle and its independently returned digest as transaction input. Platform
-handoff, registration, and active-generation results remain authoritative in the App Platform
-repository; Finance reads them in place through the separate registration-verification surface
-when that gate is required. The bundle digest must match the received bytes before Finance projects
-or imports the document.
+Registration and Application Release qualification are not rollback evidence. Candidate
+qualification requires exact complete-generation activation and failure isolation, but neither
+Candidate qualification nor M12/M13 Release qualification mutates the active generation to prove
+rollback. M12-W6 may qualify the distinct accepted-main live staging Release without an App
+Platform rollback/restoration result. M13 may separately qualify production activation without
+claiming that lifecycle result.
+
+After M13, M14 uses App Platform's canonical `platform-qualify` operator command as a separate
+whole-generation rollback/restoration gate. That command binds the exact accepted Platform source
+and active Registration Generation digest, activates the reviewed live-enabled predecessor only
+after exact confirmation, exercises it, requires a second exact confirmation to restore the
+selected generation, and verifies restoration through provider readback. Its accepted result must
+validate as `qualification-evidence.v1`, name `source_authority=accepted`, bind the exact
+`source_revision` and `registration_generation_digest`, record a provider-verified passing
+`lifecycle-rollback` check, and return `verdict=qualified`. Finance accepts schema digest
+`sha256:d011f1442b426d3728aa8c2e674667252fe8b3aa635af9b21f53805aa8fb24dd`
+for that M14 boundary. Passing it does not retroactively qualify the staging or production
+Application Release.
+
+Finance does not import or call App Platform internal modules to bypass the public ownership
+boundary, and it does not accept an arbitrary operator-supplied file as rollback evidence. The
+evidence remains in App Platform's private operator root under the accepted staging qualification
+family and is referenced by canonical digest. Finance retains the exact prerequisite Platform
+Integration Bundle and its independently returned digest as transaction input. Platform handoff,
+registration, active-generation, and platform-qualification results remain authoritative in the
+App Platform repository; Finance reads them in place through the documented operator surfaces
+when the M14 lifecycle gate is required. The bundle digest must match the received bytes before
+Finance projects or imports the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
 billing account, and bounded monthly budget from strict `.env/.gcp.env` data (with explicit process
@@ -879,6 +894,13 @@ source equality are not required. Live capability holds reviewed accounts, posit
 versions, IAM, rights, budgets, and readiness inputs without becoming source qualification. An
 explicit later credential-free profile may detach live bindings and runtime IAM but never
 implicitly destroys that capability; destruction is a separately approved operation.
+
+Profile support does not create qualification inheritance. A successful credential-free Candidate
+or Release registration may create the `application-activation.v1.json` selected by a later live
+transaction, but only that activation record—not its qualification result—is a live predecessor
+input. M12-W6 therefore reuses the valid r35 credential-free activation and deploys the accepted
+Finance source directly with the `live` profile. It does not insert another credential-free Release
+qualification before the independent live Release gate.
 
 M12-W5 extends the existing credential-free execution rather than adding a parallel deployment
 workflow or an intermediate top-level stage. Its changes have these exact positions:
@@ -1037,7 +1059,12 @@ M12-W5 may select a successor revision, validates its credential-free predecesso
 creates the separate durable Live Provider Capability, registers and validates the live-enabled
 successor, and then qualifies it. A dirty execution may run that journey diagnostically but writes
 no qualification result. M12-W6 runs one live-enabled Release gate for the distinct accepted
-`main` revision.
+`main` revision. That gate requires its own owner-approved operator entry point and immutable
+Release result while reusing the Candidate journey's readback, provider, product, privacy, and
+cleanup behavior. `app-platform-release-qualify` accepts only the exact live Release and writes
+`qualification/release-result.v1.json`; the Candidate operator and result contract continue to
+accept only `candidate|dirty` and are never relabeled. The Release operator does not invoke App
+Platform rollback/restoration or mutate the active generation.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an
@@ -1066,10 +1093,9 @@ journey to diagnose issues but persists no qualification result and satisfies no
 production baseline. Successful live qualification leaves the durable capability installed and
 `live` as the desired staging profile. A post-qualification Qualification-neutral Documentation
 Change may record the observed result, but its descendant revision neither runs nor inherits the
-result. After the Candidate source merges, M12-W6 first requires and exercises whole-generation
-rollback and restoration between live-enabled generations, binds the distinct accepted `main`
-revision, reconciles it to staging, and runs one live Release gate. Candidate evidence does not
-qualify the Accepted Source.
+result. After the Candidate source merges, M12-W6 binds the distinct accepted `main` revision,
+reconciles it to staging, and runs one live Release gate. Candidate evidence does not qualify the
+Accepted Source, and the Release gate does not claim App Platform rollback/restoration.
 
 M13 begins only after M12 Accepted Source staging adoption completes and separately gates greenfield
 production activation. Non-`main` M13 revisions can produce only production Candidate evidence;
@@ -1077,6 +1103,7 @@ production Release Qualification binds an exact Finance `main` revision and its 
 capability, registration, and qualification-record digests. Before production activation, that
 selected runtime lineage must have successful credential-free and live Candidate baselines.
 Staging or Candidate evidence never by itself qualifies production or authorizes production DNS.
-M14 begins only after M13 completes, refreshes any preliminary former-project inventory recorded
-during M12, and permits deletion only from an exact owner-approved manifest. A preliminary inventory
-or M13 completion does not itself authorize cleanup.
+M14 begins only after M13 completes. It separately qualifies App Platform whole-generation
+rollback/restoration, then refreshes any preliminary former-project inventory recorded during M12
+and permits deletion only from an exact owner-approved manifest. Neither M12/M13 Release evidence
+nor M14 lifecycle evidence authorizes cleanup.

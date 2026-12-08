@@ -26,8 +26,10 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
 - App Platform has accepted and qualified its production ownership/readiness authority.
 - Production project, state, database, knowledge, secrets, provider rights, budget, retention,
   backup/recovery, availability, and incident objectives are separately selected.
-- Production Platform Integration Bundle, target posture, rollback/restoration, and DNS publication
-  gates are current and independently reviewed.
+- Production Platform Integration Bundle, target posture, suspension/recovery procedure, and DNS
+  publication gates are current and independently reviewed. Passing App Platform
+  whole-generation rollback/restoration is deliberately deferred to M14 and is not a production
+  Application Release qualification condition.
 
 Staging evidence never qualifies production. M13 stops when any production-hardening decision
 required for the claimed release posture is absent.
@@ -55,15 +57,17 @@ completed main-revision result, but its own SHA is not production-qualified.
   observability, and direct-origin qualification;
 - production DNS/TLS creation by App Platform only after the route passes pre-publication readback;
   and
-- complete-generation rollback or Finance suspension with exact restoration evidence.
+- an exact Finance suspension/recovery procedure that remains available until M14 separately
+  qualifies App Platform whole-generation rollback/restoration.
 
 ## Acceptance and evidence
 
 Record separate Candidate and Release Qualification evidence. Production release evidence must bind
 the exact accepted Finance `main` revision and platform revision, production
 bundle/request/target/image/capability/qualification-record digests, generation, DNS/TLS and route
-readback, identity and product results, failures, warnings, skips, limitations, and
-rollback/restoration. It must also reference the successful credential-free and live Candidate
-baselines for the selected runtime lineage. Anonymous or broader
-availability remains prohibited unless a separate release accepts it. M13 completion opens the M14
-entry gate but does not itself authorize cleanup or any external mutation.
+readback, identity and product results, failures, warnings, skips, limitations, and the retained
+suspension/recovery posture. It must also reference the successful credential-free and live
+Candidate baselines for the selected runtime lineage. Anonymous or broader availability remains
+prohibited unless a separate release accepts it. M13 completion opens the M14 lifecycle and audit
+entry gate, but it does not claim rollback/restoration qualification or authorize cleanup or any
+external mutation.
