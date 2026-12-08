@@ -15,8 +15,8 @@ acceptance gates, or delivery records.
 
 Status snapshot: 2026-12-07
 
-- **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W4
-  are complete; M12-W5 is current. Candidate r35
+- **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W5
+  are complete; M12-W6 is current. Candidate r35
   (`20261205T070416Z-ab52a1bfca82-r35`, source
   `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
   against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
@@ -24,33 +24,29 @@ Status snapshot: 2026-12-07
   knowledge/schema, owner, routing, product, accessibility, cleanup, and evidence outcomes as
   passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
   reread the original active owner and consumed bootstrap singleton unchanged, removed the
-  temporary IAM database user, and left the Cloud SQL Data API disabled.
-- **Current Work-Item:** Complete [M12-W5](work-items/M12_W5_owner_only_live_provider_staging_candidate.md)
-  from the successful credential-free predecessor
-  baseline. Select and validate a clean successor when needed, install the durable Live Provider
-  Capability, activate and qualify the complete owner-only `live` staging profile, and retain
-  least-data provider evidence. Dirty executions may diagnose the journey but persist no
-  qualification.
-- **Immediate next step:** On `feat/platform-adoption-qualification`, review and commit the complete
-  seven-phase M12-W5 implementation, then use a clean pushed successor to run the live Candidate
-  chain one granular stage at a time, following the consolidated
-  [M12-W5 implementation plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
-  The operator reports that dirty r40 produced and registered a handoff and passed an owner
-  staging-route smoke observation, but registration verification and qualification were not run;
-  it remains diagnostic only.
-  Candidate qualification requires the release's own live Application Activation Record and
-  records bounded provider outcomes; dirty execution may run the same journey but persists no
-  result. The code and deterministic contracts do not satisfy the exit gate: only the complete
-  external owner-only live-provider staging Candidate deployment, registration, target validation,
-  and successful qualification can do so. Every operation remains bound to its own exact source; a
-  successor inherits no earlier qualification. Whole-generation rollback/restoration remains the
-  mandatory M12-W6 entry gate.
-- **Next Work-Item:** M12-W6 — after M12-W5, qualify the distinct exact accepted
-  `main` revision as one live-enabled staging Release, beginning with the required
-  whole-generation rollback/restoration interface and evidence contract.
-- **Following milestones:** M13 activates a separately qualified production environment after M12.
-  M14 begins only after M13 completes, refreshes the preliminary former-project inventory, and may
-  clean only a newly validated and separately approved exact manifest.
+  temporary IAM database user, and left the Cloud SQL Data API disabled. Candidate r42
+  (`20261208T012152Z-8b6a26586457-r42`, source
+  `8b6a2658645700f6825c9b744464c1c71c3db680`) then passed the owner-only live-provider staging
+  gate against the same active generation. Its immutable result records all 20 source,
+  registration, attachment, identity, origin-denial, capability, provider, privacy,
+  knowledge/schema, routing, product, accessibility, and cleanup outcomes as passed with no
+  failures, warnings, or skips. Live remains the desired staging profile.
+- **Current Work-Item:** M12-W6 — carry the qualified live-provider changes through the protected
+  integration branch and then the distinct accepted `main` source on staging. Refresh the active
+  deployment manifests as separately qualified successor inputs, require the canonical App
+  Platform whole-generation rollback/restoration interface and evidence contract, and qualify the
+  exact live-enabled `main` revision as one staging Release. Neither the integration successor nor
+  the accepted source inherits r42 qualification.
+- **Immediate next step:** Merge the qualification-neutral M12-W5 completion record through the
+  protected integration workflow, then define and execute the M12-W6 integration/main staging
+  sequence. Contract modernization belongs to that new successor transaction and therefore must
+  be qualified with its exact source. Whole-generation rollback/restoration remains the mandatory
+  gate before the accepted-main Release qualification can pass.
+- **Next milestone:** M13 — after M12-W6 completes M12, activate and separately qualify App Platform
+  production.
+- **Following milestone:** M14 begins only after M13 completes, refreshes the preliminary
+  former-project inventory, and may clean only a newly validated and separately approved exact
+  manifest.
 - **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
   milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
   v1 contract/parser/fixture foundation.
@@ -132,7 +128,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — M12-W0–M12-W4 complete; M12-W5 current | **Current** | Candidate r35 is the historical credential-free baseline; validate an eligible predecessor activation, then activate and qualify a complete live successor while leaving live as the desired staging profile. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — M12-W0–M12-W5 complete; M12-W6 current | **Current** | Candidates r35 and r42 are the exact credential-free and live-provider baselines; carry the live changes through integration and qualify the distinct accepted `main` staging Release with whole-generation rollback/restoration evidence. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

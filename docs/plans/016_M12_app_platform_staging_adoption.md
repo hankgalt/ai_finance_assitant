@@ -6,17 +6,20 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Work-Items M12-W0 through M12-W4 are complete; M12-W5 is current. Candidate r35
+Status: **In progress — Work-Items M12-W0 through M12-W5 are complete; M12-W6 is current. Candidate r35
 (`20261205T070416Z-ab52a1bfca82-r35`, source
 `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed owner-only credential-free staging
 qualification at `https://apps-staging.comfforts.com/finance_assistant` against App Platform
 generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result records all 14 required
 outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
 owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
-proving temporary IAM database-user removal and a disabled Cloud SQL Data API. M12-W5 uses the
-successful r35 credential-free Candidate as historical baseline evidence, but its live-provider
-Application Release may select a successor source after validating a successful registered and
-validated credential-free predecessor activation.**
+proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Candidate r42
+(`20261208T012152Z-8b6a26586457-r42`, source
+`8b6a2658645700f6825c9b744464c1c71c3db680`) then passed owner-only live-provider staging
+qualification against the same active generation. Its immutable result records all 20 required
+outcomes plus cleanup as passed with no failures, warnings, or skips, and leaves the durable Live
+Provider Capability installed with `live` as the desired staging profile. M12-W6 now owns the
+separately qualified integration-branch and accepted-main staging progression.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035, ADR-036; EVAL-21
@@ -581,13 +584,12 @@ Handoff Request. It stops before every App Platform repository operation, regist
 verification, owner bootstrap, and product qualification.
 
 The original six ordered M12-W5 implementation phases and the later approved Phase 7
-durable-schema-reuse addition are implemented and deterministically tested for the granular
+durable-schema-reuse addition were implemented and deterministically tested for the granular
 operator flow. Phase 7 changes the existing migration/evidence seam without moving it in the
-deployment sequence. Their detailed order, produced dependencies, current status, and exit gate are
+deployment sequence. Candidate r42 then executed that complete flow and satisfied the M12-W5 exit
+gate. The detailed order, produced dependencies, completed phase status, and exit record are
 consolidated in the
-[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md). This
-implementation status does not claim that a live Candidate has been deployed or qualified; the
-M12-W5 exit gate still requires the external stepwise staging run.
+[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
 
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying
@@ -703,7 +705,8 @@ issuer, subject, email, browser state, provider payload, prompt, application val
 state enters review artifacts. Direct origins remain non-public, both attachments verify Platform
 Identity independently, and diagnostic output follows the repository redaction standard.
 
-Current limitations: the qualified route is owner-only; live providers are not activated;
+M12-W4 limitations at completion: the qualified route was owner-only; live providers were not
+activated;
 ordinary-user Finance access is not qualified; initial shell loading required one operator browser
 refresh during the successful journey; App Platform whole-generation rollback/restoration is
 intentionally deferred to the M12-W6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting,
@@ -714,7 +717,7 @@ incident rehearsal, production activation, and former-project cleanup remain out
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current**.
+Status: **complete — Candidate r42 passed the owner-only live-provider staging gate**.
 
 Retain r35 as the historical one-time credential-free Candidate baseline and the owner Principal.
 M12-W5 may select a successor source. Require an immutable successful credential-free predecessor
@@ -744,15 +747,97 @@ operation.
 
 #### Implementation plan
 
-The detailed phase order, current implementation status, operational dependencies, and exit
-gate are owned by the
+The detailed phase order, completed implementation status, operational dependencies, and satisfied
+exit gate are owned by the
 [M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+
+#### Consolidated delivery record
+
+Candidate `20261208T012152Z-8b6a26586457-r42` completed M12-W5 on the exact Finance source
+`8b6a2658645700f6825c9b744464c1c71c3db680` and App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824`. Finance validated registration generation 30 and
+active revision `app-platform-edge-g30-a4eac891e397` at the staging route. The immutable private
+qualification result was written at
+`.operator-records/staging/candidate/20261208T012152Z-8b6a26586457-r42/qualification/candidate-result.v1.json`
+with file digest `sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80`
+and qualification time `2026-12-08T01:41:44.484250Z`.
+
+The operator executed the documented granular Finance sequence rather than the convenience wizard:
+
+```sh
+make app-platform-candidate-runs-preflight QUALIFICATION_KIND=candidate
+make app-platform-deployment-intent QUALIFICATION_KIND=candidate
+make app-platform-bundle-import DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+make app-platform-source-images-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=bootstrap
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=delivery
+make app-platform-images-publish DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=foundation
+make finance-knowledge-release DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-database-privileges DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-migrate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-live-provider-capability-activate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-attachment-resolution DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=attachments
+make app-platform-attachments-readback DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-handoff-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-registration-verify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+make app-platform-candidate-qualify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+```
+
+The omitted bundle/check-out arguments remain operator-private; the result binds the imported
+bundle digest `sha256:a56f272643010e9dc9441e06238d64f03b474f72e214f6528f9821c464d93218`
+and handoff-request digest
+`sha256:346df58a3422710645f7b283939f7894797333d583319afd961f2b3bc4621980`.
+App Platform separately compiled and registered the complete handoff before Finance registration
+verification and qualification.
+
+Actual qualification results:
+
+- `provider_mode=live` and `model_mode=openai_live` remained active with no synthetic fallback.
+- All 20 source/transaction, registration, attachment, origin-denial, detachment-refusal,
+  live-capability, provider-rights/budget/readiness, model-usage, market-provenance,
+  news-attribution, redaction, knowledge/schema, temporary-capability-cleanup, owner-identity,
+  routing, product, accessibility, and synthetic-cleanup outcomes passed.
+- Failures, warnings, and skips were empty; cleanup passed.
+- Schema version 6 was reused only after the r42 current backend image completed the approved
+  read-only verifier against the durable database. The transaction-local v2 migration result binds
+  digest `sha256:c7bd2a96ca6f7b0a39c9a0ea0830dbd85a0a95ed3604b41a5328dbd5aa5fe955`
+  and identifies dirty r40 only as prior readback provenance, not inherited qualification.
+- The result binds intent digest
+  `sha256:a0490cbebd29d76b7a177b990f2d948b9033e27c3d5b8c3d51755eaa40d0d0e0`,
+  attachment-readback digest
+  `sha256:eaac1e68ac9c5f929479aa948424866ccf6b5af10bfabfed38040462afabdea3`,
+  live-capability-activation digest
+  `sha256:357e889b2d239da8c3ad812c8b32c8a9c55df746ad2ea98cd825cfcc4fae383c`,
+  application-activation digest
+  `sha256:04a594bfc6df667f77f4701b15728baf8de70f078d45e9f994a9c6535ec1d998`,
+  and active-generation digest
+  `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`.
+
+Security and privacy impact: the result records no provider or secret payload, identity value,
+browser state, prompt, application value, or Terraform state. Runtime secret values remain in
+Finance Secret Manager; exact positive versions and private provider metadata remain only in
+mode-0600 ignored operator records. Both targets remain restricted behind App Platform Identity,
+direct origins remain denied, and temporary database/provider qualification capability plus all
+qualification-created product state passed cleanup.
+
+Known limitations are explicit: r42 qualifies only the owner; ordinary-user admission remains
+unqualified; the future market-data Feature Entitlement is neither implemented nor qualified; and
+whole-generation rollback/restoration remains the M12-W6 entry gate. Backup/PITR, HA, load/soak,
+SLO/alerting, incident rehearsal, production activation, and former-project cleanup remain outside
+M12-W5. The qualification-neutral documentation revision that records this result does not inherit
+it and changes no machine contract. M12-W6 is the next permitted Work-Item.
 
 ### M12-W6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-Before Accepted Source qualification runs, require the canonical App Platform whole-generation
+Status: **current — integration-branch and accepted-main staging progression pending**.
+
+First carry the completed live-provider changes through the protected integration branch. Any
+contract modernization or integration staging transaction is a distinct successor and inherits no
+r42 qualification. Before Accepted Source qualification runs, require the canonical App Platform whole-generation
 rollback/restoration operator interface and accepted evidence contract. From the distinct exact
 accepted Finance `main` revision, require the qualified Live Provider Capability, reconcile the
 targets to `environment=staging`, publish a new monotonic complete request, exercise and read back

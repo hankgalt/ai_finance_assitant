@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.9 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-07
+Version 2.10 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-07
 
 ## 1. Evaluation principles
 
@@ -215,6 +215,16 @@ diagnostically but writes no qualification result and satisfies no baseline. The
 no App Platform command, infrastructure apply, provider transition, owner creation, detachment,
 destruction, generation rollback, or restoration. The historical `make qualify-private-demo`
 remains EVAL-20/M11 evidence and cannot satisfy EVAL-21.
+
+M12-W5 Candidate result: deployment `20261208T012152Z-8b6a26586457-r42`, exact Finance source
+`8b6a2658645700f6825c9b744464c1c71c3db680`, and App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824` passed the owner-only live-provider Candidate layer at
+`2026-12-08T01:41:44.484250Z`. Registration generation 30 remained stable; all 20 required outcomes
+and cleanup passed; failures, warnings, and skips were empty; and no secret/provider payload,
+identity value, or browser state was recorded. This satisfies the separate live Candidate baseline,
+not Accepted Source staging Release Qualification. EVAL-21 remains open for M12-W6 integration and
+exact-main progression, whole-generation rollback/restoration, and the live Release record. This
+qualification-neutral documentation revision records but does not inherit or alter the r42 result.
 
 M13 begins after M12 completes and extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce

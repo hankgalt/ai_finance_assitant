@@ -4,9 +4,8 @@ Parent milestone: [M12 — App Platform staging adoption](../016_M12_app_platfor
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current — the original six implementation phases and Phase 7 schema-reuse addition are
-implemented and deterministically tested; clean live Candidate deployment and qualification
-pending**.
+Status: **complete — Candidate r42 qualified the seven-phase owner-only live-provider staging
+chain on exact source `8b6a2658645700f6825c9b744464c1c71c3db680`**.
 
 This file owns the detailed implementation phase order, phase status, operational dependencies, and
 exit gate for M12-W5. The parent M12 plan owns the Work-Item outcome, scope, dependencies,
@@ -23,21 +22,22 @@ does not reorder Phases 1–6. Their consolidated status on 2026-12-07 is:
 
 | Phase | Execution position | Status | Required output for the next phase |
 |---:|---|---|---|
-| 1 | Stage 1 profile resolution and preflight | Implemented and deterministically tested | Approved durable `preflight-result.json` |
-| 2 | Stage 3.1 live intent/profile | Implemented and deterministically tested | Immutable intent/profile with copied preflight input and digest |
-| 3 | Stage 3.4 foundation apply | Implemented and deterministically tested | Durable provider secret metadata and non-secret foundation readback |
-| 4 | After migration, before attachment resolution | Implemented and deterministically tested | Immutable Live Provider Capability activation record |
-| 5 | Stage 3.4.8 resolution, attachment apply, and readback | Implemented and deterministically tested | Activation-bound runtime projection and complete target readback |
-| 6 | Stage 7 qualification | Implemented and deterministically tested | Non-persistent dirty diagnostic or immutable Candidate qualification result |
-| 7 | Existing migration step plus Stage 7 evidence consumption | Implemented and deterministically tested | Immutable v2 schema evidence proving an executed migration or approved fresh verified reuse |
+| 1 | Stage 1 profile resolution and preflight | Completed by qualified r42 | Approved durable `preflight-result.json` |
+| 2 | Stage 3.1 live intent/profile | Completed by qualified r42 | Immutable intent/profile with copied preflight input and digest |
+| 3 | Stage 3.4 foundation apply | Completed by qualified r42 | Durable provider secret metadata and non-secret foundation readback |
+| 4 | After migration, before attachment resolution | Completed by qualified r42 | Immutable Live Provider Capability activation record |
+| 5 | Stage 3.4.8 resolution, attachment apply, and readback | Completed by qualified r42 | Activation-bound runtime projection and complete target readback |
+| 6 | Stage 7 qualification | Completed by qualified r42 | Non-persistent dirty diagnostic or immutable Candidate qualification result |
+| 7 | Existing migration step plus Stage 7 evidence consumption | Completed by qualified r42 | Immutable v2 schema evidence proving an executed migration or approved fresh verified reuse |
 
-No successful live Candidate is yet claimed because the external clean stepwise deployment and
-qualification run remains pending. The operator reports that dirty transaction
-`20261207T231016Z-2a74f51c7816-r40` produced the Finance Application Handoff Request, was compiled
-and registered through App Platform, and passed an owner smoke observation at the staging route.
-Registration verification and Candidate qualification were not run, so r40 is diagnostic progress
-only and supplies no Candidate baseline. A clean successor must create its own exact transaction,
-registration verification, and qualification evidence.
+Dirty transaction `20261207T231016Z-2a74f51c7816-r40` remains diagnostic history only. Clean
+Candidate `20261208T012152Z-8b6a26586457-r42` independently created its exact transaction,
+registration verification, Application Activation Record, live capability activation, complete
+target readback, and immutable qualification result. At `2026-12-08T01:41:44.484250Z`, r42 passed
+all 20 required outcomes plus cleanup with no failures, warnings, or skips. Its private result is
+bound to Finance source `8b6a2658645700f6825c9b744464c1c71c3db680`, App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824`, registration generation 30, and active revision
+`app-platform-edge-g30-a4eac891e397`. The parent M12 plan owns the consolidated delivery record.
 
 ### 1. **Phase 1 — Stage 1 profile resolution and preflight additions.**
 - At the start of deployment execution, resolve the profile before running any profile-specific preflight check.
@@ -171,6 +171,8 @@ execution.
 
 ## Exit gate
 
-M12-W5 exits only after the complete owner-only staging live-provider Candidate has been prepared,
-registered, target-validated, and successfully qualified through this chain, with the durable
-capability retained and `live` left as the desired staging profile.
+**Satisfied by r42.** The complete owner-only staging live-provider Candidate was prepared,
+registered, target-validated, and qualified through this chain. The durable capability remains
+installed and `live` remains the desired staging profile. This qualification-neutral documentation
+revision records, but does not inherit, the exact r42 result. M12-W6 owns the separately qualified
+integration-branch and accepted-main staging progression.
