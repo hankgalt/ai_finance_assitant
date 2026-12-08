@@ -292,6 +292,7 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     normalized_assets = " ".join(assets.split())
     normalized_prompt = " ".join(starting_prompt.split())
     normalized_m12_plan = " ".join(m12_plan.split())
+    normalized_m13_plan = " ".join(m13_plan.split())
 
     assert (
         "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
@@ -319,11 +320,10 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert (
-        "Status: **In progress — Work-Items M12-W0 through M12-W5 are complete"
-        in normalized_m12_plan
-    )
-    assert "M12-W6 is current" in normalized_m12_plan
+    assert "Status: **Complete — Work-Items M12-W0 through M12-W6 passed" in normalized_m12_plan
+    assert "20261208T220513Z-1781e071ae32-r44" in m12_plan
+    assert "1781e071ae32f67e479e8c46bc8bf4f1add4f61d" in m12_plan
+    assert "1a1aa06204e70b9493821d07d6d94bd64f553696" in m12_plan
     assert "Before M12-W1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan
@@ -341,6 +341,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "no Terraform apply is required" in normalized_m12_plan
     assert "no Cloud Run attachment is deployed" in normalized_m12_plan
     assert "no App Platform registration exists" in normalized_m12_plan
+    assert "Status: **In progress — M12 staging adoption is complete" in normalized_m13_plan
+    assert "No production activation or qualification has run" in normalized_m13_plan
     assert "production Release Qualification" in " ".join(m13_plan.split())
     assert "Required predecessor:" in m14_plan
     assert "M13" in m14_plan

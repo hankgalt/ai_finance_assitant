@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.12 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-07
+Version 2.13 | Status: Product baseline, completed M12 staging gate, and active M13 production gate | 2026-12-08
 
 ## 1. Evaluation principles
 
@@ -242,12 +242,23 @@ M12-W5 Candidate result: deployment `20261208T012152Z-8b6a26586457-r42`, exact F
 `2026-12-08T01:41:44.484250Z`. Registration generation 30 remained stable; all 20 required outcomes
 and cleanup passed; failures, warnings, and skips were empty; and no secret/provider payload,
 identity value, or browser state was recorded. This satisfies the separate live Candidate baseline,
-not Accepted Source staging Release Qualification. EVAL-21 remains open for M12-W6 integration,
-exact-main progression, and the live Release record. Whole-generation rollback/restoration remains
-open as a distinct M14 result. This qualification-neutral documentation revision records but does
-not inherit or alter the r42 result.
+not Accepted Source staging Release Qualification. The qualification-neutral documentation revision
+that recorded r42 did not inherit or alter its result.
 
-M13 begins after M12 completes and extends these groups with separately selected production state,
+M12-W6 Release result: deployment `20261208T220513Z-1781e071ae32-r44`, exact accepted Finance
+`main` source `1781e071ae32f67e479e8c46bc8bf4f1add4f61d`, and accepted/qualified App Platform
+source `1a1aa06204e70b9493821d07d6d94bd64f553696` passed the owner-only live staging Release gate
+at `2026-12-08T22:19:42.928943Z`. Registration generation 32 and digest
+`sha256:f39a3b31a70b5573e5bc0ecc669baab8ce7880b5c537105d550e07db937a0554` remained stable; all
+20 required outcomes and cleanup passed; failures, warnings, and skips were empty; and no secret or
+provider payload, identity value, or browser state was recorded. This completes the M12 Accepted
+Source staging layer of EVAL-21 without inheriting either Candidate result or mutating the active
+generation. It does not qualify production. M13 is current and requires its own production
+decision and evidence; whole-generation rollback/restoration remains open as a distinct M14
+result. This qualification-neutral documentation revision records but does not inherit or alter
+the r44 result.
+
+With M12 complete, M13 extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and a retained suspension/recovery posture. Its non-`main`
 revisions may produce only Candidate evidence; production Release Qualification requires an exact
 accepted Finance `main` revision. M14 begins only after M13 completes, separately qualifies App
@@ -377,10 +388,10 @@ Block release for any open critical defect involving:
 
 Noncritical threshold exceptions require a named owner, impact, mitigation, approval, and expiry.
 M8 produced the initial product release recommendation; M9 separately completed the coursework
-acceptance and packaging audit. M11's qualified result remains historical. M12 requires a new
-Accepted Source staging recommendation and cannot inherit local, M11, Compatibility, or Candidate
-results; M13 requires its own production decision after M12, and M14 requires a fresh
-operation-specific decision after M13.
+acceptance and packaging audit. M11's qualified result remains historical. M12 passed its distinct
+Accepted Source staging recommendation without inheriting local, M11, Compatibility, or Candidate
+results. M13 now requires its own production decision, and M14 requires a fresh operation-specific
+decision after M13.
 
 ## 11. Evaluation risks
 

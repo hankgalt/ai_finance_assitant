@@ -1,6 +1,6 @@
 # AI Finance Assistant — Product requirements specification
 
-Version 1.16 | Status: Product baseline, independent M10, historical M11 qualification, and active M12 App Platform adoption | 2026-12-07
+Version 1.17 | Status: Product baseline, independent M10, completed M12 staging adoption, and active M13 production activation | 2026-12-08
 
 ## 1. Mission and product posture
 

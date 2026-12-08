@@ -114,7 +114,7 @@ Kubernetes control-plane requirement, so the review must determine whether opera
 solely for Terraform reconciliation is justified.
 
 This item does not authorize automatic apply, a Kubernetes cluster, a CRD, a network service, an
-MCP tool, App Platform mutation, or replacement of the current M12 operator gates.
+MCP tool, App Platform mutation, or replacement of the current Finance App Platform operator gates.
 
 ### Feasibility-review scope
 

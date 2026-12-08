@@ -22,13 +22,13 @@ the IAP-protected GCP deployment.
 ## Related project
 
 [Comfforts App Platform](https://github.com/comfforts/apps-platform) is a separately governed
-repository and is not a Finance Assistant module or runtime dependency. Its governance and inactive
-integration drafts do not change the Finance Assistant requirements, contracts, Terraform
-ownership, DNS, identity configuration, or deployment. Finance adopts a platform interface only
-through its own approved migration requirements and release process. The proposed
-[migration packet](docs/integrations/app_platform_migration_handoff.md) preserves the inactive
-source index, compatibility gaps, asset/ownership inventory, teardown safety requirements, and a
-future-chat starting prompt without authorizing adoption.
+repository and is not a Finance Assistant module or runtime dependency. Finance completed its
+owner-only M12 staging adoption through Finance-owned requirements, contracts, workloads, and
+qualification evidence; M13 production activation is separately gated and current. External
+Platform governance or documentation does not change Finance requirements, Terraform ownership,
+DNS, identity configuration, deployment, or release status until Finance adopts it through its own
+approved process. The [migration handoff](docs/integrations/app_platform_migration_handoff.md)
+remains supporting input rather than Finance execution authority.
 
 The planned initial release is a production-oriented private demonstration release for the owner and approved viewers, not a public launch. Live provider demonstrations must remain within approved API terms and configured quotas; a separately selected credential-free mode remains reproducible and clearly labeled synthetic.
 

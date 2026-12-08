@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.16 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
+Version 4.17 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-08
 
 ## 1. Delivery rules
 
@@ -88,9 +88,12 @@ durable-schema-reuse addition, their produced dependencies, and the satisfied Wo
 Candidate r42 (`20261208T012152Z-8b6a26586457-r42`, exact source
 `8b6a2658645700f6825c9b744464c1c71c3db680`) completed that gate with all 20 live Candidate
 outcomes and cleanup passed and no failures, warnings, or skips. This qualification-neutral
-documentation revision does not inherit that result. M12-W6 is now current and owns the separately
-qualified integration-branch and accepted-main staging progression; only its exact live Release
-result can complete M12.
+documentation revision does not inherit that result. M12-W6 subsequently completed M12 with live
+Release `20261208T220513Z-1781e071ae32-r44`, exact accepted Finance `main` source
+`1781e071ae32f67e479e8c46bc8bf4f1add4f61d`, accepted and qualified App Platform source
+`1a1aa06204e70b9493821d07d6d94bd64f553696`, and registration generation 32. All 20 Release
+outcomes and cleanup passed with no failures, warnings, or skips. M13 is now current and must
+separately select, activate, and qualify production; it inherits no staging qualification.
 
 ## 3. Dependency sequence
 
@@ -150,9 +153,10 @@ MCP under the stricter preserved rubric interpretation. Its acceptance baseline 
 are historical M9 evidence, not current work gates. M10 is the independent post-release cash-flow
 implementation and does not require a banking-data provider. M11 is the independent post-release
 private multi-user deployment track whose immediate release is the corrected owner-operated demo
-MVP and is now historical deployment truth. M12 is the current App Platform staging-adoption track;
-M13 is its separately gated production successor, and M14 follows completed M13 for App Platform
-whole-generation rollback/restoration qualification, former-project audit, and possible cleanup.
+MVP and is now historical deployment truth. M12 completed App Platform staging adoption at exact
+accepted Finance and Platform revisions. M13 is the current separately gated production successor,
+and M14 follows completed M13 for App Platform whole-generation rollback/restoration
+qualification, former-project audit, and possible cleanup.
 M10 remains independent of M11–M14. Anonymous public availability remains out of scope unless
 separately approved.
 

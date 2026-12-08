@@ -6,23 +6,19 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Work-Items M12-W0 through M12-W5 are complete; M12-W6 is current. Candidate r35
+Status: **Complete — Work-Items M12-W0 through M12-W6 passed. Candidate r35
 (`20261205T070416Z-ab52a1bfca82-r35`, source
-`ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed owner-only credential-free staging
-qualification at `https://apps-staging.comfforts.com/finance_assistant` against App Platform
-generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result records all 14 required
-outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
-owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
-proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Candidate r42
-(`20261208T012152Z-8b6a26586457-r42`, source
-`8b6a2658645700f6825c9b744464c1c71c3db680`) then passed owner-only live-provider staging
-qualification against the same active generation. Its immutable result records all 20 required
-outcomes plus cleanup as passed with no failures, warnings, or skips, and leaves the durable Live
-Provider Capability installed with `live` as the desired staging profile. M12-W6 now owns the
-accepted-main staging progression. Its successor manifests have merged to Finance `main`; the
-Finance Release-result producer, required App Platform operator corrections, and live staging
-Release remain pending. App Platform whole-generation rollback/restoration qualification is
-deferred to M14 and is not an M12-W6 exit condition.**
+`ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) remains the exact owner-only credential-free staging
+baseline, and Candidate r42 (`20261208T012152Z-8b6a26586457-r42`, source
+`8b6a2658645700f6825c9b744464c1c71c3db680`) remains the exact owner-only live-provider staging
+baseline. Release r44 (`20261208T220513Z-1781e071ae32-r44`) independently qualified accepted
+Finance `main` source `1781e071ae32f67e479e8c46bc8bf4f1add4f61d` against accepted and qualified
+App Platform source `1a1aa06204e70b9493821d07d6d94bd64f553696` and registration generation 32
+(`app-platform-edge-g32-f39a3b31a70b`). All 20 required live Release outcomes and cleanup passed
+with no failures, warnings, or skips. Live remains the desired staging profile. This
+qualification-neutral documentation descendant does not inherit the r35, r42, or r44 result.
+Production activation remains separately gated by M13, and App Platform whole-generation
+rollback/restoration remains separately gated by M14.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035, ADR-036; EVAL-21
@@ -727,80 +723,57 @@ Branch: `feat/platform-adoption-qualification`
 
 Status: **complete — Candidate r42 passed the owner-only live-provider staging gate**.
 
-Retain r35 as the historical one-time credential-free Candidate baseline and the owner Principal.
-M12-W5 may select a successor source. Require an immutable successful credential-free predecessor
-activation whose source revision exists and whose registration and validation passed; predecessor
-qualification and source equality are not required. Revalidate current account rights and budgets,
-create a separate immutable Live Provider Capability activation record, inject only positive
-numeric Finance Secret Manager versions, and require the complete live model, market, and news
-configuration. Reconcile/register and validate the complete live-enabled attachment successor
-before qualifying the owner-only provider and critical product journeys at the same staging route.
-The deployment executor—not Make—resolves provider and model modes from optional selectors in
-`.env/.finance.env` and then interactive prompts for missing selectors. Only a negative or
-empty-negative live-mode answer selects `credential_free`; after a live answer, an empty response
-to the displayed `openai_live` model-mode prompt accepts that current default, while any non-empty
-unsupported mode fails. Before approval, display the complete profile and terminal-safe binding,
-IAM, and cloud-asset effects. Provider account references, Secret Manager IDs, and exact numeric
-selectors remain in the mode-0600 private record and are redacted from terminal output.
-`AIFA_PROVIDER_MODE` accepts only
-`credential_free|live`; `AIFA_MODEL_MODE=credential_free` is required only with the credential-free
-provider mode, while a live selection requires one explicit supported live model mode and every
-model, market, and news provider value.
-Retain least-data live-provider Candidate evidence and leave `live` as the desired staging profile.
-A dirty execution may run the journey diagnostically but writes no qualification result. M12-W5
-does not restore credential-free, implement Feature Entitlements, or qualify staging Release. A
-later explicit credential-free deployment may detach live runtime bindings and IAM without
-destroying the durable capability; capability destruction remains a separate destructive
-operation.
+#### Settled scope and behavior
 
-#### Implementation plan
+The [M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md) owns
+the completed seven-phase implementation order, operational dependencies, deterministic checks,
+and exit gate. The parent record retains only these settled Work-Item semantics:
 
-The detailed phase order, completed implementation status, operational dependencies, and satisfied
-exit gate are owned by the
-[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+- r35 remains the historical one-time credential-free Candidate baseline and owner Principal.
+  M12-W5 could select a successor source after binding a successful credential-free predecessor
+  activation whose source exists and whose registration and target validation passed; it required
+  neither predecessor qualification nor source equality.
+- Deployment execution—not Make—resolved optional `AIFA_PROVIDER_MODE`, `AIFA_MODEL_PROVIDER`,
+  `AIFA_MODEL_MODE`, and `AIFA_MODEL` selectors from `.env/.finance.env`, then prompted for missing
+  mode selectors. `AIFA_PROVIDER_MODE` accepted only `credential_free|live`;
+  `AIFA_MODEL_MODE=credential_free` was required only for the credential-free profile. A negative
+  or empty-negative live answer selected `credential_free`, while an empty response to the
+  displayed `openai_live` prompt accepted that live default. Any unsupported or incomplete live
+  selection failed.
+- Before approval, the operator saw the complete resolved profile and terminal-safe binding, IAM,
+  cloud-asset, rights, budget, and cost effects. Provider account references, Secret Manager IDs,
+  and exact numeric versions remained only in mode-0600 private records.
+- Live activation required the complete model, market, and news configuration; current rights,
+  terms, display/retention and outbound-data policy; budgets and cost limits; durable provider
+  secret metadata; positive enabled Secret Manager versions; an immutable Live Provider Capability
+  activation; and complete attachment registration/readback before the owner journey could qualify.
+- Candidate success wrote least-data immutable evidence and left `live` as the desired staging
+  profile. Dirty execution could run the same journey diagnostically but wrote no qualification
+  result. Feature Entitlement, broader-user access, and staging Release Qualification were outside
+  M12-W5.
+- A later explicit credential-free deployment may remove live runtime bindings and IAM without
+  deleting the durable capability; capability destruction remains a distinct destructive action.
 
 #### Consolidated delivery record
 
-Candidate `20261208T012152Z-8b6a26586457-r42` completed M12-W5 on the exact Finance source
-`8b6a2658645700f6825c9b744464c1c71c3db680` and App Platform source
-`a2b789ad52db18caf034db569e88cae36c20e824`. Finance validated registration generation 30 and
-active revision `app-platform-edge-g30-a4eac891e397` at the staging route. The immutable private
-qualification result was written at
-`.operator-records/staging/candidate/20261208T012152Z-8b6a26586457-r42/qualification/candidate-result.v1.json`
-with file digest `sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80`
-and qualification time `2026-12-08T01:41:44.484250Z`.
+| Binding | Recorded value |
+|---|---|
+| Candidate | `20261208T012152Z-8b6a26586457-r42` |
+| Finance source | `8b6a2658645700f6825c9b744464c1c71c3db680` |
+| App Platform source | `a2b789ad52db18caf034db569e88cae36c20e824` |
+| Registration | generation 30; `app-platform-edge-g30-a4eac891e397` |
+| Qualification time | `2026-12-08T01:41:44.484250Z` |
+| Private result | `.operator-records/staging/candidate/20261208T012152Z-8b6a26586457-r42/qualification/candidate-result.v1.json` |
+| Result file digest | `sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80` |
 
-The operator executed the documented granular Finance sequence rather than the convenience wizard:
+The operator used the granular Finance path rather than the convenience wizard: preflight and
+intent; bundle import and exact images; bootstrap, delivery, publication, and foundation; knowledge,
+database privileges, and migration; live capability activation; attachment resolution, apply, and
+readback; handoff creation; registration verification; and Candidate qualification. App Platform
+separately compiled and registered the complete handoff before Finance validation. Operator-local
+bundle and checkout arguments remained private.
 
-```sh
-make app-platform-candidate-runs-preflight QUALIFICATION_KIND=candidate
-make app-platform-deployment-intent QUALIFICATION_KIND=candidate
-make app-platform-bundle-import DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
-make app-platform-source-images-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=bootstrap
-make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=delivery
-make app-platform-images-publish DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=foundation
-make finance-knowledge-release DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-database-privileges DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-migrate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-live-provider-capability-activate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-attachment-resolution DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=attachments
-make app-platform-attachments-readback DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-handoff-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
-make app-platform-registration-verify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
-make app-platform-candidate-qualify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
-```
-
-The omitted bundle/check-out arguments remain operator-private; the result binds the imported
-bundle digest `sha256:a56f272643010e9dc9441e06238d64f03b474f72e214f6528f9821c464d93218`
-and handoff-request digest
-`sha256:346df58a3422710645f7b283939f7894797333d583319afd961f2b3bc4621980`.
-App Platform separately compiled and registered the complete handoff before Finance registration
-verification and qualification.
-
-Actual qualification results:
+Qualification results:
 
 - `provider_mode=live` and `model_mode=openai_live` remained active with no synthetic fallback.
 - All 20 source/transaction, registration, attachment, origin-denial, detachment-refusal,
@@ -812,16 +785,16 @@ Actual qualification results:
   read-only verifier against the durable database. The transaction-local v2 migration result binds
   digest `sha256:c7bd2a96ca6f7b0a39c9a0ea0830dbd85a0a95ed3604b41a5328dbd5aa5fe955`
   and identifies dirty r40 only as prior readback provenance, not inherited qualification.
-- The result binds intent digest
-  `sha256:a0490cbebd29d76b7a177b990f2d948b9033e27c3d5b8c3d51755eaa40d0d0e0`,
-  attachment-readback digest
-  `sha256:eaac1e68ac9c5f929479aa948424866ccf6b5af10bfabfed38040462afabdea3`,
-  live-capability-activation digest
-  `sha256:357e889b2d239da8c3ad812c8b32c8a9c55df746ad2ea98cd825cfcc4fae383c`,
-  application-activation digest
-  `sha256:04a594bfc6df667f77f4701b15728baf8de70f078d45e9f994a9c6535ec1d998`,
-  and active-generation digest
-  `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`.
+
+| Evidence | Digest |
+|---|---|
+| Platform Integration Bundle | `sha256:a56f272643010e9dc9441e06238d64f03b474f72e214f6528f9821c464d93218` |
+| Handoff request | `sha256:346df58a3422710645f7b283939f7894797333d583319afd961f2b3bc4621980` |
+| Deployment Intent | `sha256:a0490cbebd29d76b7a177b990f2d948b9033e27c3d5b8c3d51755eaa40d0d0e0` |
+| Attachment readback | `sha256:eaac1e68ac9c5f929479aa948424866ccf6b5af10bfabfed38040462afabdea3` |
+| Live Provider Capability activation | `sha256:357e889b2d239da8c3ad812c8b32c8a9c55df746ad2ea98cd825cfcc4fae383c` |
+| Application Activation Record | `sha256:04a594bfc6df667f77f4701b15728baf8de70f078d45e9f994a9c6535ec1d998` |
+| Active generation | `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719` |
 
 Security and privacy impact: the result records no provider or secret payload, identity value,
 browser state, prompt, application value, or Terraform state. Runtime secret values remain in
@@ -834,68 +807,110 @@ Known limitations are explicit: r42 qualifies only the owner; ordinary-user admi
 unqualified; the future market-data Feature Entitlement is neither implemented nor qualified; and
 whole-generation rollback/restoration remains a separate M14 gate. Backup/PITR, HA, load/soak,
 SLO/alerting, incident rehearsal, production activation, and former-project cleanup remain outside
-M12-W5. The qualification-neutral documentation revision that records this result does not inherit
-it and changes no machine contract. M12-W6 is the next permitted Work-Item.
+M12-W5. The qualification-neutral documentation revision that first recorded this result did not
+inherit it or change a machine contract. At M12-W5 completion, M12-W6 became the next permitted
+Work-Item and later produced the separately qualified accepted-main Release recorded below.
 
 ### M12-W6 — Accepted Source staging evidence
 
-Current documentation branch: `docs/m12-w6-release-qualification`
+Implementation branch: `docs/m12-w6-release-qualification`
 
-Completion-record branch after the exact `main` run: `evidence/platform-staging-release`
+Qualification-neutral completion branch: `docs/m12-completion-evidence`
 
-Status: **current — the Finance Release-result producer is implemented on the current branch;
-the local infrastructure and repository-wide deterministic gates pass, while protected checks,
-App Platform accepted-source synchronization, merge, and the accepted-main staging Release remain
-pending**.
+Status: **complete — Release r44 passed the exact accepted-main owner-only live staging gate**.
 
-The M12-W6 manifest refresh records r42 as the exact historical live Candidate baseline and updates
-the active Finance schema and policy inputs used by successor transactions. It is a contract change,
-so neither this branch nor a later accepted source inherits r42 qualification; each remains subject
-to the M12-W6 qualification sequence below.
+#### Settled scope and behavior
 
-The completed live-provider changes and successor manifests have passed the protected integration
-workflow and merged to Finance `main`. That distinct successor inherits no r42 qualification.
-M12-W6 creates, registers, validates, and independently qualifies that accepted-main live Release.
-It does not invoke App Platform whole-generation rollback/restoration. The canonical App Platform
-lifecycle command and evidence contract remain available for the separate M14 gate.
+- The manifest refresh recorded r42 as the exact historical live Candidate baseline and updated
+  the active Finance schema and policy inputs. Because that refresh changed a contract, neither its
+  revision nor the later accepted source inherited r42 qualification. M12-W6 independently created,
+  registered, validated, and qualified an accepted-main live Release.
+- `QUALIFICATION_KIND=release` required clean pushed Finance `main`, a prior local Candidate
+  transaction for intent creation, and an accepted and qualified App Platform source for bundle
+  import. The distinct `app-platform-release-qualify` entry point accepted only a complete
+  `live/openai_live` Release transaction, displayed exact source, bundle, provider, and budget
+  bindings for approval, and wrote a mode-0600 `qualification/release-result.v1.json`.
+- Candidate and dirty qualification retained their existing entry point and result. The Release
+  journey could reuse Candidate behavior but inherited no Candidate result. Historical r35 and r42
+  records remained readable.
+- Profile selection supported either `credential_free` or `live` for Candidate and Release
+  transactions without making their qualifications transferable. M12-W6 reused the valid r35
+  credential-free Application Activation Record and kept `live` as the desired profile; it did not
+  create an unnecessary credential-free Release. A future registered and validated credential-free
+  Release could provide a predecessor Application Activation Record, but its qualification would
+  not be an input to or inherited by a later live Release.
+- The Release operator neither called `platform-qualify` nor mutated the active generation.
+  Whole-generation rollback/restoration and its positive evidence remain a separate M14 gate.
 
-The deployment path accepts `QUALIFICATION_KIND=release`: preflight requires clean pushed `main`,
-intent requires a prior local Candidate transaction, and bundle import requires an accepted and
-qualified Platform source. The current branch adds `app-platform-release-qualify`, which accepts
-only the complete `live/openai_live` Release transaction, displays exact Finance/Platform source
-and bundle bindings plus providers/budgets before approval, reuses the Candidate journey without
-inheriting its result, and writes distinct mode-0600
-`qualification/release-result.v1.json`. Candidate/dirty remains on its existing entry point and
-result. New Candidate limitations name the M14 lifecycle gate while historical r35/r42 records
-remain readable. The Release operator does not call `platform-qualify` or mutate the active
-generation; M14 owns that operation.
+The initial interface review correctly produced no staging evidence and left M12-W6 open. The
+required App Platform target-audience and project-IAM fixes later merged to App Platform `main`.
+The Finance Release operator fix passed the protected workflow and merged unchanged to Finance
+`main`; reviewed fix `d89f7eca8a19f7ae67057292768dca70eb4aba07` and accepted source
+`1781e071ae32f67e479e8c46bc8bf4f1add4f61d` share tree
+`45508f04cddd903d9a30705a88901e7d8ccdb922`.
 
-The deployment execution remains capable of selecting either `credential_free` or `live` for a
-Candidate or Release transaction, but that mechanism does not make qualifications transferable. A
-new credential-free Release could create a valid Application Activation Record after successful
-registration and validation, and that record could serve as a later live predecessor. Its
-credential-free qualification would not be an input to, or inherited by, the live Release. M12-W6
-does not perform that unnecessary transition: it reuses the valid r35 credential-free activation,
-keeps `live` as the desired profile, and independently deploys and qualifies the accepted-main live
-Release.
+#### Consolidated delivery record
 
-The interface review ran no provider command and produced no staging evidence. App Platform remote
-`main` remains `b408bdfbc496de9d992c75b1e3f983748b7d573f`, while the r42-tested operator fixes remain
-at `a2b789ad52db18caf034db569e88cae36c20e824`. Merge those fixes or an equivalent reviewed
-successor into App Platform `main`, then select clean current Accepted Source revisions in both
-repositories. From the distinct exact accepted Finance `main` revision, require the qualified Live
-Provider Capability, reconcile the targets to `environment=staging`, publish a new monotonic
-complete request, and run the newly implemented owner-only live Finance Release gate. Create the
-evidence branch only after that main-revision run completes.
-Record the exact Finance and platform revisions, bundle, request, target, image, capability,
-generation, and Finance qualification digests; results; failures; warnings; skips; and limitations.
-The evidence-branch SHA is not release-qualified and cannot substitute for the
-recorded `main` source. M12-W6 cannot exit without the live Release record. It does not repeat
-credential-free or change implementation during qualification.
+| Binding | Recorded value |
+|---|---|
+| Release | `20261208T220513Z-1781e071ae32-r44` |
+| Finance source | `1781e071ae32f67e479e8c46bc8bf4f1add4f61d` |
+| App Platform source | `1a1aa06204e70b9493821d07d6d94bd64f553696` |
+| Platform Integration Bundle | `sha256:afa0ecaa4feb4c13f7278cb7e40d7fad7238af3dcdfae441d3bf36c18d3a3b2e` |
+| Registration | generation 32; `app-platform-edge-g32-f39a3b31a70b` |
+| Qualification time | `2026-12-08T22:19:42.928943Z` |
+| Private result | `.operator-records/staging/release/20261208T220513Z-1781e071ae32-r44/qualification/release-result.v1.json` |
+| Result file digest | `sha256:8a6fbfeafed03b6cfa2224b0456ad0141739f3040905c38d64c86ff49e9b7064` |
+
+The owner ran `app-platform-release-qualify` against the registered r44 transaction with the
+deployment ID and an absolute operator-local App Platform checkout. That private checkout path
+remained outside review artifacts. The immutable result recorded `status=qualified`,
+`provider_mode=live`, `model_mode=openai_live`, and `cleanup=passed`.
+
+All 20 source/transaction, registration, attachment, origin-denial, detachment-refusal,
+live-capability, provider-rights/budget/readiness, model-usage, market-provenance, news-attribution,
+redaction, knowledge/schema, temporary-capability-cleanup, owner-identity, routing, product,
+accessibility, and synthetic-cleanup outcomes passed. Failures, warnings, and skips were empty.
+
+| Evidence | Digest |
+|---|---|
+| Deployment Intent | `sha256:24ec0a8aac5927fe07203782501d9a02f7a26e17b051aec2e71227d14d86da14` |
+| Runtime profile | `sha256:50e0eff50889e078f45881dc2b52e0e0c11f96cc08be4872fc5f3ab0854af029` |
+| Image publication | `sha256:4fe960d504896616054926a5a68e7bc130ead29ebe14f7f5b66c18ef253ff64e` |
+| Backend image | `sha256:f7275eed366f0738585f695066ba1c96baf4befb621a34af5711d8634ac48515` |
+| Frontend image | `sha256:1db9982d4debc3bfb90d8ae94b670c096d9ff4fabf0a1d1a1e0a0f9fe694a689` |
+| Handoff request | `sha256:0dd8a75d2ebfc831614bb41151dc7b2725dff21ffd0ffc68011e476196124ef5` |
+| Handoff | `sha256:1fe27dd49b83b9aad6a5232be0af34529512d7d2fd67d2528f9ca5e206cbcc48` |
+| Target readback | `sha256:eced9278c4984aa8db8bea94cf765728ea3402fc167ba8d27054de7aafa3b2f1` |
+| Application Activation Record | `sha256:11661a948d66725e02bddd9a3f5bd7eabfd4f44b5f8e0558768dadb4271b0a5e` |
+| Live Provider Capability activation | `sha256:97559b30d6e478279066815d4218f9a60b3155273566837ebb65e44eac7565d4` |
+| Provider policy | `sha256:c16ba4647e42e41c3fbd14ae8995bc049c1b1f2a612257d7d73cf81af2e4bb44` |
+| Live-provider configuration | `sha256:c40200cbb753860b55a642d77876d706f4c2a9d4505c326eaf2c1def96f82b69` |
+| Knowledge evidence | `sha256:2e573a6ed3754f4383f4452966d81b3caef1e5da341e0add513db2fd9848fd90` |
+| Migration readback | `sha256:49d8a3759cd912f99bd2a4f361175701293373309b730be88abe3a85663c3886` |
+| Database-privilege result | `sha256:498fbc2b281cf1ceeffd6190ba980a19ccfd2af1fbdd4b3fcc8b4cc2b6296893` |
+| Active generation | `sha256:f39a3b31a70b5573e5bc0ecc669baab8ce7880b5c537105d550e07db937a0554` |
+
+The reviewed Release fix passed `make app-platform-infrastructure-check` with 318 infrastructure
+tests, all six Terraform validations, the credential-free/live plan-policy checks, and 87 scoped
+backend tests. `make verify` passed 591 backend tests with 10 documented skips and 4 deselections,
+73 frontend tests plus typecheck/build, and 318 infrastructure tests. The known non-failing Vite
+`use no memo` bundling warning remained.
+
+Security and privacy impact: the Release result records no secret payload, provider payload,
+identity value, or browser state. Direct origins remained denied, both attachments retained the
+complete restricted posture, temporary capability and synthetic product state cleanup passed, and
+the operator made no App Platform generation mutation or rollback/restoration claim.
+
+Known limitations are explicit: the Release is owner-only; ordinary-user admission remains
+unqualified; the future market-data Feature Entitlement is neither implemented nor qualified;
+staging does not qualify production; and App Platform whole-generation rollback/restoration
+remains deferred to M14. This qualification-neutral documentation branch records but does not
+inherit r44. M13 production activation and qualification are the next permitted milestone.
 
 ## Acceptance and evidence
 
-M12 is complete only when EVAL-21 passes for Accepted Source staging with:
+Release r44 satisfies the M12 EVAL-21 Accepted Source staging completion gate:
 
 - one complete atomically active `web`/`api` generation and successful longest-mount routing;
 - independent identity verification and Finance authorization at both targets;
