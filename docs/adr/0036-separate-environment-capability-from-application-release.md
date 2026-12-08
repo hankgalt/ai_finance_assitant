@@ -89,6 +89,13 @@ Qualification-neutral documentation and integration commits do not inherit a res
 do not invalidate or replace its exact historical source. Squash-merge identity is not evidence
 inheritance. Each later operation creates its own source-bound record.
 
+Application Release qualification and App Platform whole-generation rollback/restoration
+qualification are separate results. M12 qualifies the accepted live staging Application Release,
+and M13 separately qualifies production activation, without requiring either release gate to
+mutate the active generation. M14 owns the later App Platform rollback/restoration exercise and
+its platform evidence. Passing M12 or M13 does not imply that lifecycle result; passing the M14
+lifecycle result does not retroactively qualify an Application Release.
+
 A dirty execution may run the same registration, validation, and qualification journey to expose
 defects. It must not persist a qualification result, satisfy a Candidate baseline, become a live
 activation predecessor, or authorize production.
@@ -184,6 +191,8 @@ their access policy.
   runtime access belong to attachments.
 - M13 production activates an exact live runtime only after both Candidate baselines exist in its
   validated lineage.
+- M14 separately qualifies App Platform whole-generation rollback/restoration; it is not an M12
+  or M13 Application Release exit condition.
 - Feature Entitlement implementation and evaluation remain future work outside M12–M14.
 
 ## Rejected alternatives

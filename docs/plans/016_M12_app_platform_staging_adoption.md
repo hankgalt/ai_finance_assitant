@@ -19,7 +19,10 @@ proving temporary IAM database-user removal and a disabled Cloud SQL Data API. C
 qualification against the same active generation. Its immutable result records all 20 required
 outcomes plus cleanup as passed with no failures, warnings, or skips, and leaves the durable Live
 Provider Capability installed with `live` as the desired staging profile. M12-W6 now owns the
-separately qualified integration-branch and accepted-main staging progression.**
+accepted-main staging progression. Its successor manifests have merged to Finance `main`; the
+Finance Release-result producer, required App Platform operator corrections, and live staging
+Release remain pending. App Platform whole-generation rollback/restoration qualification is
+deferred to M14 and is not an M12-W6 exit condition.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035, ADR-036; EVAL-21
@@ -125,11 +128,17 @@ registration and validation before qualification. A live selection requires ever
 market, and news provider input; missing or mixed live configuration is an error and never selects
 credential-free automatically.
 
-Before M12-W6 Accepted Source qualification begins, App Platform must expose its reviewed
-whole-generation rollback/restoration lifecycle through a canonical operator interface and exact
-source- and generation-bound evidence contract accepted by Finance. Candidate qualification does
-not exercise that generation mutation. Missing rollback/restoration capability blocks M12-W6,
-not M12-W4 or M12-W5.
+For M12-W6, Finance requires an accepted and qualified Platform source through the Platform
+Integration Bundle, but Finance Application Release qualification does not exercise App Platform
+whole-generation rollback/restoration. Candidate and Release qualification continue to prove
+activation, failure isolation, and destruction refusal without mutating the active generation.
+M14 owns the later canonical `platform-qualify` lifecycle exercise and accepted
+`qualification-evidence.v1`; that result does not retroactively qualify M12.
+
+The r42-tested target-audience readback and project-IAM corrections remain unmerged from App
+Platform `docs/edge-hardening-backlog`. Those corrections are Release-relevant independently of
+rollback, so M12-W6 external execution still stops until equivalent changes merge into App
+Platform `main` and both repositories select clean current Accepted Source revisions.
 
 The preliminary former-project inventory and draft cleanup manifest committed with this authority
 are M12 supporting documents only. They record a reviewable future cleanup boundary, do not start
@@ -283,14 +292,12 @@ not staging Release Qualification.
 ### Accepted Source Qualification
 
 After live Candidate qualification merges, the `main` result is a distinct Accepted Source with no
-inherited release claim. Finance first requires the canonical whole-generation
-rollback/restoration operator interface and accepted evidence contract. It then selects one clean
-`main` source whose Application Release requires the qualified Live Provider Capability,
-reconciles both targets to `environment=staging`, emits a monotonic complete request, exercises
-rollback to a retained live-enabled predecessor, restores and rereads the selected generation, and
-runs one live-enabled staging Release gate. It does not redeploy or requalify credential-free.
-Staging adoption is established only when that exact live Release result and current capability
-readback pass.
+inherited release claim. Finance selects one clean `main` source whose Application Release requires
+the qualified Live Provider Capability, reconciles both targets to `environment=staging`, and emits
+a monotonic complete request. Finance then runs one live-enabled staging Release gate. It does not
+redeploy or requalify credential-free and does not run App Platform whole-generation
+rollback/restoration. Staging adoption is established only when that exact live Release result and
+current capability readback pass.
 
 ## Integration-branch workflow
 
@@ -313,12 +320,13 @@ The protected integration branch is `feat/app-platform-migration`.
 6. Only after the selected live-enabled Candidate passes may its pull request merge to `main`.
    The merge and main ruleset produce a distinct Accepted Source identity; Candidate evidence does
    not qualify it for release. Candidate evidence is never release evidence.
-7. M12-W6 first requires and exercises the supported complete-generation rollback/restoration
-   lifecycle between live-enabled generations, then runs one owner-only live staging Release
-   Qualification from the selected clean `main` revision—not from an evidence branch. An
-   evidence-only branch may record that result. Its branch SHA is not release-qualified. A defect
-   requires a successor result; it does not rewrite earlier evidence. M12 exits only when the live
-   Release record is accepted on `main`.
+7. M12-W6 selects clean current Accepted Source revisions in both repositories, creates and
+   registers the live Finance Release transaction, and runs its owner-only live staging Release
+   Qualification from the selected clean Finance `main` revision—not from a documentation or
+   evidence branch. An evidence-only branch may record that result. Its branch SHA is not
+   release-qualified. A defect requires a successor result; it does not rewrite earlier evidence.
+   M12 exits only when the live Release record is accepted on `main`. App Platform
+   whole-generation rollback/restoration qualification remains a separate M14 operation.
 
 ## Ordered Finance Work-Items
 
@@ -527,8 +535,8 @@ Qualify one exact clean, committed, pushed non-`main` Finance revision as the ow
 M12-W4 does not activate live providers, admit another Finance Principal, qualify an ordinary
 Google account, exercise App Platform whole-generation rollback/restoration, establish Accepted
 Source staging qualification, mutate DNS/OAuth, or clean the former project. M12-W5 owns the
-live-provider Candidate and durable Live Provider Capability. M12-W6 begins only when the
-canonical whole-generation rollback/restoration interface and evidence contract are available.
+live-provider Candidate and durable Live Provider Capability. M12-W6 does not depend on the
+separate App Platform rollback/restoration interface or evidence contract assigned to M14.
 
 #### Completion status
 
@@ -692,7 +700,7 @@ Latest deterministic verification for the qualification implementation:
 |---|---|
 | `make app-platform-infrastructure-check` | Passed: 236 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
 | `make verify` | Passed after the M12-W4 status update: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 237 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
-| focused registration and application-contract tests after the M12-W6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
+| focused registration and application-contract tests after the lifecycle-gate resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
 | r31 `app-platform-registration-verify` | Passed read-only: source `5f2e0fa1babc703eb6e2af05d81d34fe2e4106c3`, attachment revision 31, active generation 30 |
 | r31 `bootstrap-owner` | Passed: one active owner created, singleton consumed, temporary IAM database user removed, Data API disabled, no secret payload recorded |
 | PR #110 required checks at r31 | Passed: deterministic backend/PostgreSQL and frontend, Terraform static validation, container build/scan, dependency review/audit, secret scan, repository scan, and Python/JavaScript CodeQL |
@@ -709,7 +717,7 @@ M12-W4 limitations at completion: the qualified route was owner-only; live provi
 activated;
 ordinary-user Finance access is not qualified; initial shell loading required one operator browser
 refresh during the successful journey; App Platform whole-generation rollback/restoration is
-intentionally deferred to the M12-W6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting,
+intentionally deferred to M14; and backup/PITR, HA, load/soak, SLO/alerting,
 incident rehearsal, production activation, and former-project cleanup remain outside M12-W4.
 
 
@@ -824,36 +832,64 @@ qualification-created product state passed cleanup.
 
 Known limitations are explicit: r42 qualifies only the owner; ordinary-user admission remains
 unqualified; the future market-data Feature Entitlement is neither implemented nor qualified; and
-whole-generation rollback/restoration remains the M12-W6 entry gate. Backup/PITR, HA, load/soak,
+whole-generation rollback/restoration remains a separate M14 gate. Backup/PITR, HA, load/soak,
 SLO/alerting, incident rehearsal, production activation, and former-project cleanup remain outside
 M12-W5. The qualification-neutral documentation revision that records this result does not inherit
 it and changes no machine contract. M12-W6 is the next permitted Work-Item.
 
 ### M12-W6 — Accepted Source staging evidence
 
-Branch: `evidence/platform-staging-adoption`
+Current documentation branch: `docs/m12-w6-release-qualification`
 
-Status: **current — integration-branch and accepted-main staging progression pending**.
+Completion-record branch after the exact `main` run: `evidence/platform-staging-release`
+
+Status: **current — the Finance Release-result producer, App Platform accepted-source
+synchronization, and the accepted-main staging Release remain pending**.
 
 The M12-W6 manifest refresh records r42 as the exact historical live Candidate baseline and updates
 the active Finance schema and policy inputs used by successor transactions. It is a contract change,
 so neither this branch nor a later accepted source inherits r42 qualification; each remains subject
 to the M12-W6 qualification sequence below.
 
-First carry the completed live-provider changes through the protected integration branch. Any
-contract modernization or integration staging transaction is a distinct successor and inherits no
-r42 qualification. Before Accepted Source qualification runs, require the canonical App Platform
-whole-generation rollback/restoration operator interface and accepted evidence contract. From the
-distinct exact accepted Finance `main` revision, require the qualified Live Provider Capability,
-reconcile the targets to `environment=staging`, publish a new monotonic complete request, exercise
-and read back rollback to a retained live-enabled predecessor, restore and reread the selected
-generation, and run the owner-only live Release gate. Create the evidence branch only after that
-main-revision run completes. Record the exact Finance and platform revisions, bundle, request,
-target, image, and capability digests, generation, results, failures, warnings, skips, and
-limitations. The evidence-branch SHA is not release-qualified and cannot substitute for the
-recorded `main` source. M12-W6 cannot start
-without the generation lifecycle interface and cannot exit without the live Release record. It
-does not repeat credential-free or change implementation during qualification.
+The completed live-provider changes and successor manifests have passed the protected integration
+workflow and merged to Finance `main`. That distinct successor inherits no r42 qualification.
+M12-W6 creates, registers, validates, and independently qualifies that accepted-main live Release.
+It does not invoke App Platform whole-generation rollback/restoration. The canonical App Platform
+lifecycle command and evidence contract remain available for the separate M14 gate.
+
+The deployment path already accepts `QUALIFICATION_KIND=release`: preflight requires clean pushed
+`main`, intent requires a prior local Candidate transaction, and bundle import requires an accepted
+and qualified Platform source. The qualification path is not yet complete. The current
+`app-platform-candidate-qualify` entry point, implementation, type boundary, and immutable result
+contract accept only `candidate|dirty` and explicitly refuse a Release transaction. M12-W6 must add
+one explicit owner-approved live Release operator and distinct immutable Release result, reuse the
+already qualified journey without inheriting its Candidate result, preserve dirty
+non-persistence, update forward-looking Candidate limitation vocabulary from the former M12-W6
+rollback gate to M14 without rewriting historical records, and run deterministic tests. That
+operator must not call `platform-qualify` or mutate the active generation; M14 owns that operation.
+
+The deployment execution remains capable of selecting either `credential_free` or `live` for a
+Candidate or Release transaction, but that mechanism does not make qualifications transferable. A
+new credential-free Release could create a valid Application Activation Record after successful
+registration and validation, and that record could serve as a later live predecessor. Its
+credential-free qualification would not be an input to, or inherited by, the live Release. M12-W6
+does not perform that unnecessary transition: it reuses the valid r35 credential-free activation,
+keeps `live` as the desired profile, and independently deploys and qualifies the accepted-main live
+Release.
+
+The interface review ran no provider command and produced no staging evidence. App Platform remote
+`main` remains `b408bdfbc496de9d992c75b1e3f983748b7d573f`, while the r42-tested operator fixes remain
+at `a2b789ad52db18caf034db569e88cae36c20e824`. Merge those fixes or an equivalent reviewed
+successor into App Platform `main`, then select clean current Accepted Source revisions in both
+repositories. From the distinct exact accepted Finance `main` revision, require the qualified Live
+Provider Capability, reconcile the targets to `environment=staging`, publish a new monotonic
+complete request, and run the newly implemented owner-only live Finance Release gate. Create the
+evidence branch only after that main-revision run completes.
+Record the exact Finance and platform revisions, bundle, request, target, image, capability,
+generation, and Finance qualification digests; results; failures; warnings; skips; and limitations.
+The evidence-branch SHA is not release-qualified and cannot substitute for the
+recorded `main` source. M12-W6 cannot exit without the live Release record. It does not repeat
+credential-free or change implementation during qualification.
 
 ## Acceptance and evidence
 
@@ -871,9 +907,10 @@ M12 is complete only when EVAL-21 passes for Accepted Source staging with:
 - one live-enabled Accepted Source staging Release, owner access to the complete implemented
   feature set, whole-application denial for unknown or disabled identities, and no synthetic
   fallback or broader-user rights claim;
-- whole-generation and application rollback/restoration plus active-registration destruction
-  refusal; and
+- complete-generation failure isolation and active-registration destruction refusal without
+  claiming positive whole-generation rollback/restoration; and
 - revision-scoped, secret-free EVAL-21 and AP-EVAL-M9-10 evidence.
 
-Production activation, broader users, the future market-data Feature Entitlement, feature hiding,
-backup/PITR/HA/SLO hardening, and old-project cleanup remain outside M12.
+Production activation, App Platform whole-generation rollback/restoration qualification, broader
+users, the future market-data Feature Entitlement, feature hiding, backup/PITR/HA/SLO hardening,
+and old-project cleanup remain outside M12.

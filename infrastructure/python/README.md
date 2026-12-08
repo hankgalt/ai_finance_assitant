@@ -502,8 +502,11 @@ memory and may be rerun.
 This Finance-owned target runs no App Platform command, Terraform plan/apply, provider-profile
 transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
 Candidate result is neither Accepted Source staging evidence nor production qualification.
-Successful live qualification leaves the deployed live profile unchanged; rollback/restoration and
-Accepted Source Release qualification remain M12-W6 work.
+Successful live qualification leaves the deployed live profile unchanged. Accepted Source Release
+qualification remains M12-W6 work; App Platform whole-generation rollback/restoration is a
+separate M14 gate. The current operator and Candidate result contract accept only
+`candidate|dirty`; a Release transaction requires the separately implemented M12-W6 operator and
+immutable result.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 

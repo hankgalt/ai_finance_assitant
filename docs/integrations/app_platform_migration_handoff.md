@@ -6,6 +6,8 @@ Reviewed: 2026-11-17
 
 Current re-review: 2026-11-28
 
+Finance follow-up: 2026-12-07
+
 This document preserves the Finance-side discovery path and compatibility review that informed
 App Platform adoption. It is not a product requirement, architecture decision, machine contract,
 implementation plan, state-migration procedure, or release approval. PR-018, ADR-031 through
@@ -20,10 +22,23 @@ The [2026-11-28 update review](apps_platform_update_review_2026-11-28.md) re-eva
 at current `main` revision `b408bdfbc496de9d992c75b1e3f983748b7d573f`. App Platform has accepted
 ADR-017, implemented the Version 3 root-plus-additional attachment handoff and Version 1 Application
 Handoff Request compiler, and passed platform plus separate plural-fixture release qualification at
-`366c7bfe4a126869a867498acc282da834958ec1`. Real-application Candidate and Accepted Source
-qualification remain open. Finance M12-W0 requires no App Platform source, plan, selection,
-registration, or infrastructure change; platform coordination begins when a committed Finance
-Candidate revision is ready for joint qualification. The [review implementation
+`366c7bfe4a126869a867498acc282da834958ec1`. At that review point, real-application Candidate and
+Accepted Source qualification remained open. Finance later completed its owner-only live-provider
+Candidate at r42 against App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824`; Accepted Source qualification remains open.
+Finance's 2026-12-07 follow-up accepts the App Platform `platform-qualify` command and
+`qualification-evidence.v1` schema digest
+`sha256:d011f1442b426d3728aa8c2e674667252fe8b3aa635af9b21f53805aa8fb24dd`
+as the canonical whole-generation rollback/restoration interface and evidence boundary. Finance
+later assigned passing that separate platform lifecycle qualification to M14; it is not an M12-W6
+staging Release or M13 production Release condition. The interface and schema are present on App
+Platform `main` at `b408bdfbc496de9d992c75b1e3f983748b7d573f` and unchanged at r42's Platform
+source. The r42-tested target-audience readback and project-IAM corrections remain relevant to
+release execution independently of the deferred lifecycle exercise.
+
+Finance M12-W0 required no App Platform source, plan, selection, registration, or infrastructure
+change; platform coordination begins when a committed Finance Candidate revision is ready for
+joint qualification. The [review implementation
 plan](app_platform_migration_implementation_plan.md) informed the adopted milestone split. Under
 current Finance authority, Finance Assistant—not App Platform—uses Finance-owned Terraform to
 provision and manage new frontend and backend Cloud Run services and the rest of the application
