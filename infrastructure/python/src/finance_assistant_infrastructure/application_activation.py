@@ -1,4 +1,4 @@
-"""Verify and record one registered, target-validated Finance Application Release activation."""
+"""Verify and record one registered, target-validated Finance Candidate or Release activation."""
 
 from __future__ import annotations
 
@@ -144,14 +144,17 @@ def _validate_bindings(
     intent_digest: str,
     runtime_profile_digest: str,
     attachment_readback_digest: str,
+    qualification_kind: Literal["candidate", "release"],
     provider_mode: str,
     model_mode: str,
 ) -> None:
-    """Require the activation record to bind the exact local release and verified registration.
+    """Bind an activation record to the exact local transaction and verified registration.
 
-    The caller supplies the immutable runtime selectors after loading the transaction. This keeps
-    a successful registration/target-validation record profile-specific without making it provider
-    qualification evidence or accepting any provider payload.
+    The caller supplies the immutable qualification kind and runtime selectors after loading the
+    Candidate or Release transaction. This keeps a successful registration/target-validation
+    record transaction- and profile-specific without making it provider qualification evidence or
+    accepting any provider payload. Any mismatch raises ``ApplicationActivationError``; the
+    function has no side effects or external interactions.
     """
 
     bindings = {
@@ -169,6 +172,7 @@ def _validate_bindings(
         "attachment readback digest": (
             record.attachment_readback_digest == attachment_readback_digest
         ),
+        "qualification kind": record.qualification_kind == qualification_kind,
         "provider mode": record.provider_mode == provider_mode,
         "model mode": record.model_mode == model_mode,
     }
@@ -318,27 +322,28 @@ def record_application_activation(
 ) -> ApplicationActivationResult:
     """Verify and append one successful Application Activation Record.
 
-    The operation first revalidates the exact active App Platform registration, then loads the
-    immutable Finance intent/runtime profile and complete two-target readback. Candidate and
-    Release transactions may record either the paired credential-free profile or the complete live
-    profile; dirty testing remains ineligible. The readback must bind the same source, attachment
-    revision, and profile. A new record is created at mode 0600 without overwrite, or an existing
-    exact record is returned unchanged after all current bindings pass. The operation reads
-    provider/Platform state but changes only the ignored local operator transaction; it performs no
-    cloud or Platform mutation and does not require or grant provider qualification.
+    The operation first loads the immutable Finance intent and refuses dirty testing before any App
+    Platform read. It then revalidates the exact active registration and loads the runtime profile
+    and complete two-target readback. Candidate and Release transactions may record either the
+    paired credential-free profile or the complete live profile. The readback must bind the same
+    source, attachment revision, and profile. A new record is created at mode 0600 without
+    overwrite, or an existing exact record is returned unchanged after all current bindings pass.
+    The operation reads provider/Platform state only for an eligible transaction and changes only
+    the ignored local operator transaction; it performs no cloud or Platform mutation and does not
+    require or grant provider qualification.
     """
 
+    directory = store.find_deployment(deployment_id)
+    intent = store.load_intent(directory)
+    if intent.qualification_kind == "dirty":
+        raise ApplicationActivationError("dirty testing cannot create an activation predecessor")
     registration = verify_platform_registration(
         store=store,
         deployment_id=deployment_id,
         apps_platform_repository=apps_platform_repository,
         diagnostics=diagnostics,
     )
-    directory = store.find_deployment(deployment_id)
-    intent = store.load_intent(directory)
     profile = store.load_runtime_profile(directory)
-    if intent.qualification_kind == "dirty":
-        raise ApplicationActivationError("dirty testing cannot create an activation predecessor")
     readback_path = directory / ATTACHMENT_READBACK_RELATIVE_PATH
     try:
         if readback_path.is_symlink():
@@ -382,6 +387,7 @@ def record_application_activation(
             intent_digest=intent_digest,
             runtime_profile_digest=runtime_profile_digest,
             attachment_readback_digest=readback_digest,
+            qualification_kind=intent.qualification_kind,
             provider_mode=profile.provider_mode,
             model_mode=profile.model_mode,
         )
@@ -412,6 +418,7 @@ def record_application_activation(
         intent_digest=intent_digest,
         runtime_profile_digest=runtime_profile_digest,
         attachment_readback_digest=readback_digest,
+        qualification_kind=intent.qualification_kind,
         provider_mode=profile.provider_mode,
         model_mode=profile.model_mode,
     )

@@ -293,10 +293,10 @@ app-platform-candidate-runs-preflight:
 		$(if $(filter true,$(PREFLIGHT_RECORD_APPROVED)),PREFLIGHT_RECORD_APPROVED=true,)
 	@echo
 	@echo "Running verification..."
-	@$(MAKE) verify
+	@$(MAKE) verify PREFLIGHT_RECORD_APPROVED=
 	@echo
 	@echo "Running GCP project check..."
-	@$(MAKE) gcp-project-check
+	@$(MAKE) gcp-project-check PREFLIGHT_RECORD_APPROVED=
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:

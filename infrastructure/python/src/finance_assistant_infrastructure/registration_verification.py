@@ -1,4 +1,4 @@
-"""Verify one Finance Candidate registration against durable App Platform state."""
+"""Verify one Finance registration against durable App Platform state."""
 
 from __future__ import annotations
 
@@ -282,14 +282,22 @@ def verify_platform_registration(
     apps_platform_repository: Path,
     diagnostics: OperatorDiagnostics,
 ) -> RegistrationVerification:
-    """Verify current durable Platform state without copying or changing either repository."""
+    """Verify a Candidate, Release, or dirty diagnostic against durable Platform state.
+
+    The operation reads the immutable Finance transaction and App Platform's durable staging
+    registration artifacts, requires the complete active generation to remain internally
+    consistent, and returns only the exact public registration bindings. Candidate and Release
+    qualification, plus non-persisted dirty diagnostics, require the same read-only proof. This
+    function creates no activation or qualification evidence. It does not copy artifacts or mutate
+    either repository, cloud state, registration state, or provider state. Expected contract/state
+    disagreement raises ``RegistrationVerificationError``; unexpected external-read failures are
+    recorded once through the supplied diagnostics boundary.
+    """
 
     if not apps_platform_repository.is_absolute():
         raise RegistrationVerificationError("App Platform repository path must be absolute")
     directory = store.find_deployment(deployment_id)
     intent = store.load_intent(directory)
-    if intent.qualification_kind != "candidate":
-        raise RegistrationVerificationError("registration verification requires a Candidate")
     integration = store.load_platform_integration(directory)
     integration_input = read_private_json(
         directory / INTEGRATION_INPUT_RELATIVE_PATH,

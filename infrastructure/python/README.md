@@ -399,19 +399,20 @@ Handoff Request. It invokes no App Platform repository task and stops with the d
 bundle, and handoff-request paths. The operator must then switch manually to the App Platform
 operator identity and repository for Platform-owned handoff compilation and registration.
 
-Verify the complete Candidate registration in place, without copying Platform-owned artifacts, and
-create or exactly reuse its bounded Finance activation record:
+Verify the complete Candidate or Release registration in place, without copying Platform-owned
+artifacts, and create or exactly reuse its bounded Finance activation record:
 
 ```bash
 make app-platform-registration-verify \
-  DEPLOYMENT_ID=<candidate-deployment-id> \
+  DEPLOYMENT_ID=<candidate-or-release-deployment-id> \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
 ```
 
-This Platform-read-only check binds the Finance request to the durable current handoff family,
-registration record, compiled generation, provider readback, and stable active-generation pointer,
-then writes `records/application-activation.v1.json` through the shared closed contract. It is
-independent of owner bootstrap.
+This Platform-read-only check accepts Candidate and Release transactions, refuses dirty
+transactions, binds the Finance request to the durable current handoff family, registration record,
+compiled generation, provider readback, and stable active-generation pointer, then writes
+`records/application-activation.v1.json` through the shared closed contract. It is independent of
+owner bootstrap.
 
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 

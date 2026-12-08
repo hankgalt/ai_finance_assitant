@@ -638,7 +638,7 @@ def test_preflight_make_target_hides_internal_cli_plumbing() -> None:
 
 
 def test_preflight_wrapper_hides_recursive_make_and_omits_empty_result_transport() -> None:
-    """Show bounded stage messages without exposing submake plumbing or empty arguments."""
+    """Keep wizard-only preflight approval out of later verification subprocesses."""
 
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("app-platform-candidate-runs-preflight:", maxsplit=1)[1].split(
@@ -652,3 +652,5 @@ def test_preflight_wrapper_hides_recursive_make_and_omits_empty_result_transport
     assert '\n\t\tPREFLIGHT_RESULT_FILE="$(PREFLIGHT_RESULT_FILE)"' not in target
     assert "$(if $(strip $(PREFLIGHT_RESULT_FILE))" not in target
     assert "\\n Resolving and validating the deployment profile...\\n" not in target
+    assert "$(MAKE) verify PREFLIGHT_RECORD_APPROVED=" in target
+    assert "$(MAKE) gcp-project-check PREFLIGHT_RECORD_APPROVED=" in target

@@ -1,4 +1,4 @@
-"""Read-only App Platform Candidate registration verification tests."""
+"""Read-only App Platform registration and bounded activation tests."""
 
 from __future__ import annotations
 
@@ -6,12 +6,13 @@ import json
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
 from finance_assistant_infrastructure.application_activation import (
     APPLICATION_ACTIVATION_RELATIVE_PATH,
+    ApplicationActivationError,
     _load_existing_record,
     _write_record,
     record_application_activation,
@@ -59,15 +60,38 @@ def _json(path: Path, document: object, *, private: bool = False) -> None:
         path.chmod(0o600)
 
 
-def _finance_transaction(tmp_path: Path) -> tuple[OperatorRecordStore, Path, dict[str, Any]]:
-    profile = build_runtime_profile(qualification_kind="candidate", runtime_overrides={})
+def _finance_transaction(
+    tmp_path: Path,
+    *,
+    qualification_kind: Literal["candidate", "release", "dirty"] = "candidate",
+) -> tuple[OperatorRecordStore, Path, dict[str, Any]]:
+    """Create one immutable local Candidate, Release, or dirty transaction fixture.
+
+    The temporary root receives an owner-private operator transaction plus the fixed accepted and
+    qualified Platform integration projection; the selected kind determines its truthful source
+    branch and deployment stage. The helper returns the store, transaction directory, and handoff
+    request document. It performs no cloud, provider, Git, or App Platform interaction, and model
+    or filesystem validation failures propagate to the test.
+    """
+
+    profile = build_runtime_profile(
+        qualification_kind=qualification_kind,
+        runtime_overrides={},
+    )
     intent = build_deployment_intent(
-        qualification_kind="candidate",
+        qualification_kind=qualification_kind,
         repository_state=RepositoryState(
             revision=REVISION,
-            branch="feat/platform-application-attachments",
-            clean=True,
-            pushed=True,
+            branch=(
+                "main"
+                if qualification_kind == "release"
+                else "feat/platform-application-attachments"
+            ),
+            clean=qualification_kind != "dirty",
+            pushed=qualification_kind != "dirty",
+            source_snapshot_digest=(
+                "sha256:" + "9" * 64 if qualification_kind == "dirty" else None
+            ),
         ),
         project_id=PROJECT_ID,
         project_number=PROJECT_NUMBER,
@@ -305,45 +329,21 @@ def _platform_repository(tmp_path: Path, deployment_id: str, request: dict[str, 
     return repository
 
 
-def test_registration_verification_reads_platform_state_without_finance_writes(
-    tmp_path: Path,
+def _write_attachment_readback(
+    *,
+    directory: Path,
+    request: dict[str, Any],
+    qualification_kind: Literal["candidate", "release"],
 ) -> None:
-    store, directory, request = _finance_transaction(tmp_path)
-    deployment_id = store.load_intent(directory).deployment_id
-    platform = _platform_repository(tmp_path, deployment_id, request)
-    before = {
-        path.relative_to(directory): path.read_bytes()
-        for path in directory.rglob("*")
-        if path.is_file()
-    }
+    """Write the exact owner-private two-target fixture required by activation tests.
 
-    result = verify_platform_registration(
-        store=store,
-        deployment_id=deployment_id,
-        apps_platform_repository=platform,
-        diagnostics=OperatorDiagnostics("registration-verify"),
-    )
+    ``directory`` is the already-created Finance operator transaction, ``request`` supplies the
+    immutable target references, and ``qualification_kind`` selects the truthful Cloud Run
+    environment label. The helper writes only ``attachments/readback.v1.json`` at mode 0600; it
+    performs no external interaction and returns no value. Invalid fixture values fail through the
+    production Pydantic models before any file is written.
+    """
 
-    after = {
-        path.relative_to(directory): path.read_bytes()
-        for path in directory.rglob("*")
-        if path.is_file()
-    }
-    assert result.generation == 9
-    assert result.generation_digest == GENERATION_DIGEST
-    assert result.handoff_digest == HANDOFF_DIGEST
-    assert after == before
-
-
-def test_application_activation_records_registration_and_target_validation_without_qualification(
-    tmp_path: Path,
-) -> None:
-    """Create and exactly reuse the credential-free predecessor record after validation."""
-
-    store, directory, request = _finance_transaction(tmp_path)
-    intent = store.load_intent(directory)
-    deployment_id = intent.deployment_id
-    platform = _platform_repository(tmp_path, deployment_id, request)
     common = {
         "owner_application_id": "finance-assistant",
         "adapter_kind": "gcp-cloud-run-v1",
@@ -358,7 +358,7 @@ def test_application_activation_records_registration_and_target_validation_witho
             "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
         ),
         "audience": "urn:comfforts:app-platform:audience:finance-assistant",
-        "environment_label": "qualification",
+        "environment_label": ("staging" if qualification_kind == "release" else "qualification"),
         "ready": True,
         "public_invoker": False,
         "image": "us-west1-docker.pkg.dev/finance-app-staging/finance/web@sha256:" + "a" * 64,
@@ -396,6 +396,62 @@ def test_application_activation_records_registration_and_target_validation_witho
         private=True,
     )
 
+
+@pytest.mark.parametrize("qualification_kind", ["candidate", "release", "dirty"])
+def test_registration_verification_reads_platform_state_without_finance_writes(
+    tmp_path: Path,
+    qualification_kind: Literal["candidate", "release", "dirty"],
+) -> None:
+    store, directory, request = _finance_transaction(
+        tmp_path,
+        qualification_kind=qualification_kind,
+    )
+    deployment_id = store.load_intent(directory).deployment_id
+    platform = _platform_repository(tmp_path, deployment_id, request)
+    before = {
+        path.relative_to(directory): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+    result = verify_platform_registration(
+        store=store,
+        deployment_id=deployment_id,
+        apps_platform_repository=platform,
+        diagnostics=OperatorDiagnostics("registration-verify"),
+    )
+
+    after = {
+        path.relative_to(directory): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+    assert result.generation == 9
+    assert result.generation_digest == GENERATION_DIGEST
+    assert result.handoff_digest == HANDOFF_DIGEST
+    assert after == before
+
+
+@pytest.mark.parametrize("qualification_kind", ["candidate", "release"])
+def test_application_activation_records_registration_and_target_validation_without_qualification(
+    tmp_path: Path,
+    qualification_kind: Literal["candidate", "release"],
+) -> None:
+    """Create and exactly reuse a Candidate or Release activation after validation."""
+
+    store, directory, request = _finance_transaction(
+        tmp_path,
+        qualification_kind=qualification_kind,
+    )
+    intent = store.load_intent(directory)
+    deployment_id = intent.deployment_id
+    platform = _platform_repository(tmp_path, deployment_id, request)
+    _write_attachment_readback(
+        directory=directory,
+        request=request,
+        qualification_kind=qualification_kind,
+    )
+
     first = record_application_activation(
         store=store,
         deployment_id=deployment_id,
@@ -416,11 +472,71 @@ def test_application_activation_records_registration_and_target_validation_witho
     assert second.status == "unchanged"
     assert second.record == first.record
     assert first.record.application_source_revision == REVISION
+    assert first.record.qualification_kind == qualification_kind
     assert first.record.provider_mode == "credential_free"
     assert first.record.registration_status == "validated"
     assert first.record.target_validation_status == "validated"
     assert path.stat().st_mode & 0o777 == 0o600
     assert not (directory / "qualification/candidate-result.v1.json").exists()
+
+
+def test_application_activation_rejects_a_mismatched_qualification_kind(
+    tmp_path: Path,
+) -> None:
+    """Never reuse Candidate activation evidence for a Release transaction."""
+
+    store, directory, request = _finance_transaction(
+        tmp_path,
+        qualification_kind="release",
+    )
+    intent = store.load_intent(directory)
+    platform = _platform_repository(tmp_path, intent.deployment_id, request)
+    _write_attachment_readback(
+        directory=directory,
+        request=request,
+        qualification_kind="release",
+    )
+    created = record_application_activation(
+        store=store,
+        deployment_id=intent.deployment_id,
+        apps_platform_repository=platform,
+        diagnostics=OperatorDiagnostics("application-activation"),
+        clock=lambda: NOW,
+    )
+    mismatched = created.record.model_copy(update={"qualification_kind": "candidate"})
+    _json(
+        directory / APPLICATION_ACTIVATION_RELATIVE_PATH,
+        mismatched.model_dump(mode="json"),
+        private=True,
+    )
+
+    with pytest.raises(ApplicationActivationError, match="qualification kind"):
+        record_application_activation(
+            store=store,
+            deployment_id=intent.deployment_id,
+            apps_platform_repository=platform,
+            diagnostics=OperatorDiagnostics("application-activation"),
+            clock=lambda: NOW,
+        )
+
+
+def test_application_activation_refuses_dirty_before_platform_readback(tmp_path: Path) -> None:
+    """Keep dirty diagnostics eligible for checks but ineligible for activation records."""
+
+    store, directory, _request = _finance_transaction(
+        tmp_path,
+        qualification_kind="dirty",
+    )
+    intent = store.load_intent(directory)
+
+    with pytest.raises(ApplicationActivationError, match="dirty testing"):
+        record_application_activation(
+            store=store,
+            deployment_id=intent.deployment_id,
+            apps_platform_repository=(tmp_path / "unread-platform-repository").resolve(),
+            diagnostics=OperatorDiagnostics("application-activation"),
+            clock=lambda: NOW,
+        )
 
 
 def test_registration_verification_rejects_a_noncurrent_registration(tmp_path: Path) -> None:
