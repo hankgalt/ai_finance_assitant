@@ -10,6 +10,17 @@ from typing import Any, cast
 
 import pytest
 
+from finance_assistant_infrastructure.application_activation import (
+    APPLICATION_ACTIVATION_RELATIVE_PATH,
+    _load_existing_record,
+    _write_record,
+    record_application_activation,
+)
+from finance_assistant_infrastructure.attachments import (
+    AttachmentTargetReadback,
+    FinanceAttachmentReadback,
+)
+from finance_assistant_infrastructure.deployment_profile import ApplicationActivationRecord
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
@@ -324,6 +335,94 @@ def test_registration_verification_reads_platform_state_without_finance_writes(
     assert after == before
 
 
+def test_application_activation_records_registration_and_target_validation_without_qualification(
+    tmp_path: Path,
+) -> None:
+    """Create and exactly reuse the credential-free predecessor record after validation."""
+
+    store, directory, request = _finance_transaction(tmp_path)
+    intent = store.load_intent(directory)
+    deployment_id = intent.deployment_id
+    platform = _platform_repository(tmp_path, deployment_id, request)
+    common = {
+        "owner_application_id": "finance-assistant",
+        "adapter_kind": "gcp-cloud-run-v1",
+        "application_project_id": PROJECT_ID,
+        "network_reference": "projects/platform-staging/global/networks/app-platform-shared",
+        "subnetwork_reference": (
+            "projects/platform-staging/regions/us-west1/subnetworks/app-platform-applications"
+        ),
+        "egress_mode": "all-traffic",
+        "ingress_mode": "shared_edge_only",
+        "caller_grant": (
+            "serviceAccount:apps-platform-edge@platform-staging.iam.gserviceaccount.com"
+        ),
+        "audience": "urn:comfforts:app-platform:audience:finance-assistant",
+        "environment_label": "qualification",
+        "ready": True,
+        "public_invoker": False,
+        "image": "us-west1-docker.pkg.dev/finance-app-staging/finance/web@sha256:" + "a" * 64,
+    }
+    readback = FinanceAttachmentReadback(
+        platform_environment="staging",
+        application_source_revision=REVISION,
+        attachment_revision=1,
+        integration_bundle_digest=BUNDLE_DIGEST,
+        observed_at=NOW,
+        targets=(
+            AttachmentTargetReadback(
+                attachment_id="api",
+                resource_reference=request["additional_attachments"][0]["resource_reference"],
+                mount_path="/api",
+                forwarding_mode="strip_application_prefix",
+                service_account_email="finance-backend@finance-app-staging.iam.gserviceaccount.com",
+                latest_ready_revision="finance-backend-00001-abc",
+                **common,
+            ),
+            AttachmentTargetReadback(
+                attachment_id="web",
+                resource_reference=request["root_attachment"]["resource_reference"],
+                mount_path="/",
+                forwarding_mode="preserve",
+                service_account_email="finance-frontend@finance-app-staging.iam.gserviceaccount.com",
+                latest_ready_revision="finance-frontend-00001-def",
+                **common,
+            ),
+        ),
+    )
+    _json(
+        directory / "attachments/readback.v1.json",
+        readback.model_dump(mode="json"),
+        private=True,
+    )
+
+    first = record_application_activation(
+        store=store,
+        deployment_id=deployment_id,
+        apps_platform_repository=platform,
+        diagnostics=OperatorDiagnostics("application-activation"),
+        clock=lambda: NOW,
+    )
+    second = record_application_activation(
+        store=store,
+        deployment_id=deployment_id,
+        apps_platform_repository=platform,
+        diagnostics=OperatorDiagnostics("application-activation"),
+        clock=lambda: datetime(2026, 12, 4, 20, 0, tzinfo=UTC),
+    )
+
+    path = directory / APPLICATION_ACTIVATION_RELATIVE_PATH
+    assert first.status == "created"
+    assert second.status == "unchanged"
+    assert second.record == first.record
+    assert first.record.application_source_revision == REVISION
+    assert first.record.provider_mode == "credential_free"
+    assert first.record.registration_status == "validated"
+    assert first.record.target_validation_status == "validated"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert not (directory / "qualification/candidate-result.v1.json").exists()
+
+
 def test_registration_verification_rejects_a_noncurrent_registration(tmp_path: Path) -> None:
     store, directory, request = _finance_transaction(tmp_path)
     deployment_id = store.load_intent(directory).deployment_id
@@ -366,7 +465,9 @@ def test_platform_state_reader_records_unexpected_boundary_error_once(
     assert "private Platform state failure" not in output.getvalue()
 
 
-def test_make_interface_verifies_without_import_paths_or_platform_mutation() -> None:
+def test_make_interface_verifies_and_writes_only_the_local_activation_record() -> None:
+    """Expose one idempotent registration-verification and activation-record command."""
+
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("app-platform-registration-verify:", maxsplit=1)[1].split(
         "\n\n", maxsplit=1
@@ -374,8 +475,82 @@ def test_make_interface_verifies_without_import_paths_or_platform_mutation() -> 
 
     assert 'test -n "$(DEPLOYMENT_ID)"' in target
     assert 'test -n "$(APPS_PLATFORM_REPOSITORY)"' in target
-    assert "finance_assistant_infrastructure.registration_verification" in target
+    assert "finance_assistant_infrastructure.application_activation" in target
     assert "PLATFORM_HANDOFF_RESULT" not in target
     assert "PLATFORM_REGISTRATION_RESULT" not in target
     assert "platform-register" not in target
     assert "app-platform-source-check" not in target
+    assert "terraform" not in target
+    assert "gcloud" not in target
+    assert "app-platform-activation-record:" not in makefile
+
+    schema = _object(
+        REPO_ROOT / "contracts/deployment/finance-deployment-operator-records.v1.schema.json"
+    )
+    assert {"$ref": "#/$defs/application_activation"} in schema["oneOf"]
+    activation = schema["$defs"]["application_activation"]
+    assert activation["properties"]["registration_status"] == {"const": "validated"}
+    assert activation["properties"]["target_validation_status"] == {"const": "validated"}
+    assert activation["properties"]["provider_mode"] == {"enum": ["credential_free", "live"]}
+    assert activation["properties"]["model_mode"] == {"enum": ["credential_free", "openai_live"]}
+
+
+def test_activation_file_boundaries_record_unexpected_errors_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep unforeseen activation record read/write failures at their first boundary."""
+
+    output = StringIO()
+    diagnostics = OperatorDiagnostics(
+        "application-activation",
+        output=output,
+        diagnostic_id_factory=lambda: "4" * 32,
+    )
+    existing = tmp_path / "existing.json"
+    _json(existing, {}, private=True)
+
+    def fail_read(_path: Path, *args: object, **kwargs: object) -> str:
+        del _path, args, kwargs
+        raise RuntimeError("credential=do-not-log")
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+    with pytest.raises(UnexpectedInfrastructureError) as read_failure:
+        _load_existing_record(existing, diagnostics)
+    assert isinstance(read_failure.value.__cause__, RuntimeError)
+    assert output.getvalue().count("event=unexpected-error") == 1
+    assert "credential" not in output.getvalue()
+
+    monkeypatch.undo()
+    output.seek(0)
+    output.truncate(0)
+    record = ApplicationActivationRecord(
+        deployment_id="20261205T070416Z-ab52a1bfca82-r35",
+        application_source_revision=REVISION,
+        qualification_kind="candidate",
+        project_id=PROJECT_ID,
+        project_number=PROJECT_NUMBER,
+        intent_digest="sha256:" + "1" * 64,
+        runtime_profile_digest="sha256:" + "2" * 64,
+        attachment_readback_digest="sha256:" + "3" * 64,
+        handoff_digest="sha256:" + "4" * 64,
+        registration_generation=30,
+        registration_generation_digest="sha256:" + "5" * 64,
+        activated_at=NOW,
+    )
+
+    def fail_fdopen(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise RuntimeError("credential=do-not-log")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.application_activation.os.fdopen",
+        fail_fdopen,
+    )
+    destination = tmp_path / "new.json"
+    with pytest.raises(UnexpectedInfrastructureError) as write_failure:
+        _write_record(destination, record, diagnostics)
+    assert isinstance(write_failure.value.__cause__, RuntimeError)
+    assert output.getvalue().count("event=unexpected-error") == 1
+    assert "credential" not in output.getvalue()
+    assert not destination.exists()

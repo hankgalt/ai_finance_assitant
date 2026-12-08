@@ -319,12 +319,15 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     )
     assert "Do not use the prompt below for current work." in normalized_prompt
     assert "Start from the adopted M12 authority" in normalized_prompt
-    assert "Status: **In progress — Slices 0 through 4 are complete" in normalized_m12_plan
-    assert "Slice 5 is current" in normalized_m12_plan
-    assert "Before Slice 1 begins" in m12_plan
+    assert (
+        "Status: **In progress — Work-Items M12-W0 through M12-W5 are complete"
+        in normalized_m12_plan
+    )
+    assert "M12-W6 is current" in normalized_m12_plan
+    assert "Before M12-W1 begins" in m12_plan
     assert "accepted into the protected" in normalized_m12_plan
     assert "integration branch" in normalized_m12_plan
-    assert "Slice 0 requires no App Platform source" in normalized_m12_plan
+    assert "M12-W0 requires no App Platform source" in normalized_m12_plan
     assert "fail-before-mutation destruction guards" in normalized_m12_plan
     assert "cloud mutation" in normalized_m12_plan
     assert "activates neither if either is missing" in normalized_m12_plan

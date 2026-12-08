@@ -3,6 +3,8 @@
   "environment": "staging",
   "infrastructure_integration_input": "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
   "infrastructure_integration_input_digest": "sha256:47cf93231931def33491de2cc2a5a731039fcf881e998d4239f2a8fd2442fa57",
+  "live_provider_configuration": "contracts/deployment/live-provider-configuration.v1.json",
+  "live_provider_configuration_digest": "sha256:c40200cbb753860b55a642d77876d706f4c2a9d4505c326eaf2c1def96f82b69",
   "project_id": "finance-app-staging",
   "project_number": "123456789012",
   "billing_account_id": "ABCDEF-123456-ABCDEF",

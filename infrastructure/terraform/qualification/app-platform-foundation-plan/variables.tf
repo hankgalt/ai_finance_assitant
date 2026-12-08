@@ -59,3 +59,11 @@ variable "repository_owner_id" {
 variable "ref" {
   type = string
 }
+
+variable "live_provider_secret_ids" {
+  type = object({
+    model  = string
+    market = string
+    news   = string
+  })
+}

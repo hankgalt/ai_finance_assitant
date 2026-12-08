@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.5 | Status: 33 accepted decisions and two superseded decisions | 2026-12-01
+Version 2.6 | Status: 34 accepted decisions and two superseded decisions | 2026-12-06
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -44,6 +44,7 @@ records decision lifecycle, not whether implementation is complete, partial, or 
 | ADR-033 | Accepted | [Provision greenfield Finance Application State](adr/0033-greenfield-finance-application-state.md) |
 | ADR-034 | Accepted | [Bootstrap the initial owner through an operator-armed Platform login](adr/0034-explicit-operator-owner-bootstrap.md) |
 | ADR-035 | Accepted | [Use a Finance-owned Cloud SQL Private Service Connect endpoint](adr/0035-finance-owned-cloud-sql-private-service-connect.md) |
+| ADR-036 | Accepted | [Separate live-provider capability, deployment profile, and application release](adr/0036-separate-environment-capability-from-application-release.md) |
 
 ## Decision register still open
 
@@ -69,6 +70,9 @@ browser-authenticated ceremony after candidate route activation and before Candi
 ADR-035 resolves the M12 Cloud SQL connectivity decision as a Finance-owned manual Private Service
 Connect endpoint and private DNS zone bound to the exact bundle network, without accepting live
 cross-project permission or connectivity as already qualified.
+ADR-036 resolves staging source succession, the one-time credential-free baseline, durable
+live-provider capability, deployment-profile resolution, production-only exact-runtime activation,
+and the future market-data-only Feature Entitlement boundary.
 M12, M13, and M14 retain
 separate ordered staging, production, and former-project gates: M12 completion gates M13, and M13
 completion gates M14. Remaining decisions require evidence in their owning capability and milestone

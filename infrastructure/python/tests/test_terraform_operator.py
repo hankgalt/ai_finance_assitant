@@ -21,6 +21,7 @@ from finance_assistant_infrastructure.operator_records import (
     build_runtime_profile,
 )
 from finance_assistant_infrastructure.terraform_operator import (
+    ATTACHMENT_PROVIDER_ACCESS_RESOURCES,
     EXPECTED_RESOURCE_TYPE_COUNTS,
     LEGACY_OWNER_BOOTSTRAP_RETIREMENT_RESOURCES,
     SAFE_UPDATE_RESOURCE_TYPES,
@@ -239,12 +240,26 @@ class FakeTerraformRunner:
             )
         if command[:3] == ("terraform", "output", "-json"):
             if self.output_layer != "bootstrap":
+                value: dict[str, object] = {}
+                if self.output_layer == "foundation":
+                    value["live_provider_secrets"] = {
+                        provider: {
+                            "resource_name": (f"projects/finance-app-staging/secrets/{secret_id}"),
+                            "secret_id": secret_id,
+                            "replication_region": "us-west1",
+                        }
+                        for provider, secret_id in {
+                            "market": "aifa-staging-massive-api-key",
+                            "model": "aifa-staging-openai-api-key",
+                            "news": "aifa-staging-tavily-api-key",
+                        }.items()
+                    }
                 return json.dumps(
                     {
                         self.output_layer: {
                             "sensitive": False,
                             "type": ["object", {}],
-                            "value": {},
+                            "value": value,
                         }
                     }
                 )
@@ -329,6 +344,72 @@ def test_plan_policy_requires_exact_create_or_noop_resource_family() -> None:
         )
 
 
+def test_attachment_policy_requires_complete_provider_access_transition() -> None:
+    """Allow exactly three live grants or their complete credential-free removal, never partial."""
+
+    project_id = "finance-app-staging"
+    member = f"serviceAccount:finance-backend@{project_id}.iam.gserviceaccount.com"
+    live = _plan("attachments")
+    live_changes = cast(list[dict[str, object]], live["resource_changes"])
+    for role in ("model", "market", "news"):
+        live_changes.append(
+            {
+                "address": (
+                    "module.attachments.google_secret_manager_secret_iam_member."
+                    f'live_provider_runtime["{role}"]'
+                ),
+                "mode": "managed",
+                "type": "google_secret_manager_secret_iam_member",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "project": project_id,
+                        "secret_id": f"finance-{role}",
+                        "role": "roles/secretmanager.secretAccessor",
+                        "member": member,
+                    },
+                },
+            }
+        )
+    assert review_layer_plan(live, "attachments", expected_project_id=project_id)["create"] == 10
+
+    removal = _plan("attachments")
+    removal_changes = cast(list[dict[str, object]], removal["resource_changes"])
+    for change in removal_changes:
+        cast(dict[str, object], change["change"])["actions"] = ["no-op"]
+    for address in ATTACHMENT_PROVIDER_ACCESS_RESOURCES:
+        removal_changes.append(
+            {
+                "address": address,
+                "mode": "managed",
+                "type": "google_secret_manager_secret_iam_member",
+                "change": {
+                    "actions": ["delete"],
+                    "before": {
+                        "project": project_id,
+                        "secret_id": "finance-provider",
+                        "role": "roles/secretmanager.secretAccessor",
+                        "member": member,
+                    },
+                    "after": None,
+                },
+            }
+        )
+    assert (
+        review_layer_plan(
+            removal,
+            "attachments",
+            expected_project_id=project_id,
+        )["delete"]
+        == 3
+    )
+
+    partial = cast(dict[str, object], json.loads(json.dumps(removal)))
+    cast(list[object], partial["resource_changes"]).pop()
+    with pytest.raises(TerraformOperatorError, match="partial provider runtime access removal"):
+        review_layer_plan(partial, "attachments", expected_project_id=project_id)
+
+
 def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery() -> None:
     """Permit the complete retirement or its exact residual after a partial provider apply."""
 
@@ -340,7 +421,7 @@ def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery
     ) == {
         "create": 0,
         "delete": 8,
-        "no-op": 33,
+        "no-op": 36,
         "update": 0,
     }
 
@@ -353,7 +434,7 @@ def test_foundation_policy_allows_exact_legacy_bootstrap_retirement_and_recovery
     ) == {
         "create": 0,
         "delete": 7,
-        "no-op": 33,
+        "no-op": 36,
         "update": 0,
     }
 
@@ -602,6 +683,53 @@ def test_output_policy_requires_one_non_sensitive_layer_interface() -> None:
         validate_output_document({**valid, "extra": valid["delivery"]}, "delivery")
     with pytest.raises(TerraformOperatorError, match="sensitive"):
         validate_output_document({"delivery": {**valid["delivery"], "sensitive": True}}, "delivery")
+
+
+def test_foundation_output_requires_complete_non_secret_provider_metadata() -> None:
+    """Bind stable provider container readback without accepting versions or payload fields."""
+
+    provider_secrets = {
+        provider: {
+            "resource_name": f"projects/finance-app-staging/secrets/{secret_id}",
+            "secret_id": secret_id,
+            "replication_region": "us-west1",
+        }
+        for provider, secret_id in {
+            "market": "aifa-staging-massive-api-key",
+            "model": "aifa-staging-openai-api-key",
+            "news": "aifa-staging-tavily-api-key",
+        }.items()
+    }
+    valid = {
+        "foundation": {
+            "sensitive": False,
+            "type": ["object", {}],
+            "value": {
+                "integration_bundle_digest": "sha256:" + "a" * 64,
+                "live_provider_secrets": provider_secrets,
+                "managed_state": {},
+                "service_account_emails": {},
+            },
+        }
+    }
+
+    validate_output_document(valid, "foundation", require_live_provider_metadata=True)
+    partial = json.loads(json.dumps(valid))
+    del partial["foundation"]["value"]["live_provider_secrets"]["news"]
+    with pytest.raises(TerraformOperatorError, match="complete"):
+        validate_output_document(
+            partial,
+            "foundation",
+            require_live_provider_metadata=True,
+        )
+    payload_bearing = json.loads(json.dumps(valid))
+    payload_bearing["foundation"]["value"]["live_provider_secrets"]["model"]["version"] = "1"
+    with pytest.raises(TerraformOperatorError, match="malformed"):
+        validate_output_document(
+            payload_bearing,
+            "foundation",
+            require_live_provider_metadata=True,
+        )
 
 
 def test_exact_plan_apply_and_output_records_are_digest_bound(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""M12 owner-only credential-free App Platform Candidate qualification tests."""
+"""M12 owner-only credential-free/live Candidate and dirty qualification tests."""
 
 from __future__ import annotations
 
@@ -13,10 +13,23 @@ from typing import Any, cast
 import pytest
 
 from finance_assistant_infrastructure import candidate_qualification as qualification
-from finance_assistant_infrastructure.attachments import FinanceAttachmentReadback
+from finance_assistant_infrastructure.application_activation import (
+    APPLICATION_ACTIVATION_RELATIVE_PATH,
+    normalize_application_activation_from_candidate_qualification,
+    record_application_activation,
+)
+from finance_assistant_infrastructure.attachments import (
+    AttachmentProviderSecretReadback,
+    FinanceAttachmentReadback,
+)
 from finance_assistant_infrastructure.cloud_run_readback import (
     CompleteAttachmentPosture,
     ProviderTargetDocuments,
+)
+from finance_assistant_infrastructure.deployment_profile import (
+    ApplicationActivationRecord,
+    DeploymentProfilePreflightResult,
+    LiveProviderRequirements,
 )
 from finance_assistant_infrastructure.gcp_project import CommandResult
 from finance_assistant_infrastructure.integration_input import document_digest
@@ -31,9 +44,11 @@ from finance_assistant_infrastructure.operator_records import (
     CandidateQualificationOutcome,
     CandidateQualificationResult,
     ImagePublicationRecord,
+    LiveProviderCapabilityActivationRecord,
     OperatorRecordStore,
     PlatformIntegrationRecord,
     RepositoryState,
+    SecretVersionBinding,
     build_deployment_intent,
     build_runtime_profile,
     file_digest,
@@ -44,6 +59,138 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_ROOT = REPO_ROOT / "backend/data/qualification/deployment/app-platform"
 REVISION = "7" * 40
 NOW = datetime(2026, 12, 4, 20, 0, tzinfo=UTC)
+
+
+def _live_requirements() -> LiveProviderRequirements:
+    """Return one complete non-secret live-provider requirement set for orchestration tests."""
+
+    return LiveProviderRequirements.model_validate(
+        {
+            "automatic_fallback_allowed": False,
+            "feature_entitlement_status": "not_implemented_out_of_scope",
+            "market": {
+                "account_reference": "massive:personal",
+                "display_policy": "owner_only_no_redistribution",
+                "durable_provider_cache_allowed": False,
+                "entitlement": "owner-only end-of-day market data",
+                "monthly_usd_hard_limit": 0,
+                "outbound_data_policy": "public_symbols_and_date_ranges_only",
+                "overage_enabled": False,
+                "plan": "Stocks Basic",
+                "provider": "massive",
+                "redistribution_allowed": False,
+                "request_budget_per_operation": 5,
+                "requests_per_minute": 5,
+                "retention_policy": "process_local_cache_only",
+                "secret": {
+                    "secret_id": "aifa-staging-massive-api-key",
+                    "version": "2",
+                },
+                "terms_approved": True,
+            },
+            "model": {
+                "account_reference": "owner-selected API project",
+                "api_training_opt_in_approved": False,
+                "default_abuse_monitoring_retention_accepted": True,
+                "model": "gpt-6.1-sol",
+                "monthly_usd_hard_limit": 20,
+                "outbound_data_policy": "approved_finance_context_only",
+                "portfolio_goal_facts_allowed": True,
+                "provider": "openai",
+                "provider_hard_limit_attested": True,
+                "provider_storage_enabled": False,
+                "real_application_prompts_allowed": True,
+                "request_budget_per_run": 10,
+                "retrieved_finance_tax_context_allowed": True,
+                "secret": {
+                    "secret_id": "aifa-staging-openai-api-key",
+                    "version": "1",
+                },
+                "terms_approved": True,
+                "usage_tier": "Build",
+            },
+            "news": {
+                "account_reference": "tavily:Researcher",
+                "display_policy": "owner_only_attributed_links_and_bounded_snippets",
+                "durable_cache_allowed": False,
+                "entitlement": "owner-only public finance-news discovery",
+                "generated_answers_enabled": False,
+                "monthly_credits": 1000,
+                "monthly_usd_hard_limit": 0,
+                "outbound_data_policy": "public_topics_and_security_symbols_only",
+                "pay_as_you_go_enabled": False,
+                "personal_financial_context_allowed": False,
+                "plan": "Researcher",
+                "raw_content_enabled": False,
+                "request_budget_per_run": 5,
+                "requests_per_minute": 10,
+                "retention_policy": "process_local_cache_only",
+                "secret": {
+                    "secret_id": "aifa-staging-tavily-api-key",
+                    "version": "3",
+                },
+                "source_rights_remain_separate": True,
+                "terms_approved": True,
+            },
+            "provider_policy_version": "provider-policy-v6",
+            "rights_currently_confirmed": True,
+            "rights_reviewed_at": NOW.isoformat(),
+            "run_deadline_seconds": 180,
+            "secret_payloads_recorded": False,
+        }
+    )
+
+
+def _live_preflight(qualification_kind: str) -> DeploymentProfilePreflightResult:
+    """Build one exact live Stage 1 result for a Candidate or dirty transaction."""
+
+    snapshot = "sha256:" + "e" * 64 if qualification_kind == "dirty" else None
+    requirements = _live_requirements()
+    return DeploymentProfilePreflightResult.model_validate(
+        {
+            "application_source_revision": REVISION,
+            "effects": {
+                "backend_secret_accessor_iam": "grant_three_selected_secrets",
+                "foundation_secret_metadata": "create_or_reuse_three_provider_secrets",
+                "provider_runtime_configuration": "complete_live",
+                "runtime_secret_bindings": "attach_three_exact_numeric_versions",
+            },
+            "live_provider_configuration_digest": "sha256:" + "c" * 64,
+            "live_requirements": requirements.model_dump(mode="json"),
+            "model_mode": "openai_live",
+            "predecessor_activation_digest": "sha256:" + "d" * 64,
+            "predecessor_deployment_id": "20261203T200000Z-666666666666-r1",
+            "predecessor_source_revision": "6" * 40,
+            "project_id": "finance-app-staging",
+            "project_number": "123456789012",
+            "provider_mode": "live",
+            "provider_policy_digest": "sha256:" + "b" * 64,
+            "qualification_kind": qualification_kind,
+            "resolution_source": "prompt",
+            "resolved_at": NOW.isoformat(),
+            "secret_version_checks": [
+                {
+                    "provider": "openai",
+                    "secret_id": requirements.model.secret.secret_id,
+                    "status": "enabled",
+                    "version": "1",
+                },
+                {
+                    "provider": "massive",
+                    "secret_id": requirements.market.secret.secret_id,
+                    "status": "enabled",
+                    "version": "2",
+                },
+                {
+                    "provider": "tavily",
+                    "secret_id": requirements.news.secret.secret_id,
+                    "status": "enabled",
+                    "version": "3",
+                },
+            ],
+            "source_snapshot_digest": snapshot,
+        }
+    )
 
 
 def _private_json(path: Path, document: object) -> None:
@@ -165,6 +312,90 @@ class _Store:
         return self.written
 
 
+class _LiveStore(_Store):
+    """Deterministic complete-live record seam for Candidate and dirty journeys."""
+
+    def __init__(self, root: Path, directory: Path, *, qualification_kind: str) -> None:
+        """Replace the credential-free defaults with one bound live transaction."""
+
+        super().__init__(root, directory)
+        self.preflight = _live_preflight(qualification_kind)
+        self.profile = build_runtime_profile(
+            qualification_kind=cast(Any, qualification_kind),
+            runtime_overrides={},
+            preflight_result=self.preflight,
+            preflight_result_digest=document_digest(self.preflight),
+        )
+        snapshot = self.preflight.source_snapshot_digest
+        self.intent = build_deployment_intent(
+            qualification_kind=cast(Any, qualification_kind),
+            repository_state=RepositoryState(
+                revision=REVISION,
+                branch="feat/platform-adoption-qualification",
+                clean=qualification_kind != "dirty",
+                pushed=qualification_kind != "dirty",
+                source_snapshot_digest=snapshot,
+            ),
+            project_id="finance-app-staging",
+            project_number="123456789012",
+            authenticated_gcloud_account="finance-operator@example.com",
+            previous_attachment_revision=None,
+            runtime_profile=self.profile,
+            approved_at=NOW,
+            preflight_result=self.preflight,
+        )
+        requirements = cast(LiveProviderRequirements, self.preflight.live_requirements)
+        self.capability = LiveProviderCapabilityActivationRecord(
+            deployment_id=self.intent.deployment_id,
+            application_source_revision=REVISION,
+            qualification_kind=cast(Any, qualification_kind),
+            project_id=self.intent.project_id,
+            project_number=self.intent.project_number,
+            model=requirements.model.model,
+            market_provider=requirements.market.provider,
+            intent_digest=document_digest(self.intent),
+            runtime_profile_digest=document_digest(self.profile),
+            preflight_result_digest=document_digest(self.preflight),
+            live_requirements_digest=document_digest(requirements),
+            provider_policy_digest=self.preflight.provider_policy_digest,
+            live_provider_configuration_digest=cast(
+                str, self.preflight.live_provider_configuration_digest
+            ),
+            foundation_output_record_digest="sha256:" + "1" * 64,
+            foundation_output_digest="sha256:" + "2" * 64,
+            migration_readback_digest="sha256:" + "3" * 64,
+            model_secret=SecretVersionBinding(
+                id=requirements.model.secret.secret_id,
+                version="1",
+            ),
+            market_secret=SecretVersionBinding(
+                id=requirements.market.secret.secret_id,
+                version="2",
+            ),
+            news_secret=SecretVersionBinding(
+                id=requirements.news.secret.secret_id,
+                version="3",
+            ),
+            rights_reconfirmed_at=NOW,
+            activated_at=NOW,
+        )
+
+    def load_preflight_result(self, directory: Path) -> DeploymentProfilePreflightResult:
+        """Return the exact live Stage 1 result."""
+
+        assert directory == self.directory
+        return self.preflight
+
+    def load_live_provider_capability_activation(
+        self,
+        directory: Path,
+    ) -> LiveProviderCapabilityActivationRecord:
+        """Return the exact successful capability record."""
+
+        assert directory == self.directory
+        return self.capability
+
+
 class _QualificationStore(OperatorRecordStore):
     """Real filesystem store with one injected, already validated Platform binding."""
 
@@ -198,6 +429,27 @@ class _Gcloud:
                 json.dumps(
                     {
                         "name": name,
+                        "spec": {
+                            "template": {
+                                "spec": {
+                                    "containers": [
+                                        {
+                                            "name": "operator",
+                                            "image": (
+                                                "us-west1-docker.pkg.dev/finance-app-staging/"
+                                                "finance-containers/finance-assistant-backend"
+                                                "@sha256:" + "1" * 64
+                                            ),
+                                            "args": [
+                                                "-m",
+                                                "ai_finance_assistant.persistence.cli",
+                                                "migrate",
+                                            ],
+                                        }
+                                    ]
+                                }
+                            }
+                        },
                         "status": {
                             "conditions": [{"type": "Completed", "status": "True"}],
                             "failedCount": 0,
@@ -207,6 +459,24 @@ class _Gcloud:
                 "",
             )
         raise AssertionError(f"unexpected gcloud command: {arguments[:4]}")
+
+
+class _LiveGcloud(_Gcloud):
+    """Return enabled state for all provider versions plus the inherited runtime checks."""
+
+    def run(self, arguments: list[str]) -> CommandResult:
+        """Distinguish provider containers from alternating Qdrant runtime/release reads."""
+
+        if arguments[:3] == ["secrets", "versions", "describe"] and any(
+            provider in arguments
+            for provider in (
+                "--secret=aifa-staging-openai-api-key",
+                "--secret=aifa-staging-massive-api-key",
+                "--secret=aifa-staging-tavily-api-key",
+            )
+        ):
+            return CommandResult(0, "ENABLED\n", "")
+        return super().run(arguments)
 
 
 class _Probe:
@@ -227,9 +497,24 @@ class _Browser:
         revision: str,
         backend_image: str,
         frontend_image: str,
+        provider_mode: str,
+        model_mode: str,
+        market_provider: str | None,
         result_path: Path,
     ) -> None:
         """Write a complete private result with no owner or application values."""
+
+        profile_journeys = (
+            {"credential_free_market_provenance": "passed"}
+            if provider_mode == "credential_free"
+            else {
+                "live_market_provenance": "passed",
+                "live_model_usage": "passed_measured",
+                "live_news_attribution": "passed",
+                "live_provider_readiness": "passed",
+                "log_and_trace_redaction": "passed",
+            }
+        )
 
         _private_json(
             result_path,
@@ -248,7 +533,6 @@ class _Browser:
                 "journeys": {
                     "accessibility_critical_views": ("passed_no_serious_or_critical_axe_findings"),
                     "assistant_run_and_sse_replay": "passed",
-                    "credential_free_market_provenance": "passed",
                     "goal_projection": "passed",
                     "history_archive_and_delete": "passed",
                     "inspector_run_event_reconciliation": "passed",
@@ -256,15 +540,19 @@ class _Browser:
                     "owner_app_platform_identity": "passed",
                     "portfolio_import_snapshot_and_context": "passed",
                     "synthetic_state_cleanup": "passed",
+                    **profile_journeys,
                 },
                 "provider_boundary": {
-                    "live_provider_secrets_present": False,
-                    "model_mode": "credential_free",
-                    "provider_mode": "credential_free",
+                    "live_provider_secrets_present": provider_mode == "live",
+                    "market_provider": market_provider,
+                    "model_mode": model_mode,
+                    "model_provider": "openai" if provider_mode == "live" else None,
+                    "news_provider": "tavily" if provider_mode == "live" else None,
+                    "provider_mode": provider_mode,
                 },
                 "qualification_revision": revision,
                 "route_intent": "/finance_assistant",
-                "schema_version": "2",
+                "schema_version": "3",
                 "secret_payloads_recorded": False,
                 "status": "qualified",
             },
@@ -299,6 +587,35 @@ def _transaction(tmp_path: Path) -> tuple[_Store, FinanceAttachmentReadback]:
         )
     )
     _private_json(directory / ATTACHMENT_READBACK_RELATIVE_PATH, readback.model_dump(mode="json"))
+    _private_json(
+        directory / "records/application-activation.v1.json",
+        {
+            "activated_at": NOW.isoformat(),
+            "application_source_revision": REVISION,
+            "attachment_readback_digest": file_digest(
+                directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+                "Finance attachment readback",
+            ),
+            "contract_version": 1,
+            "deployment_id": directory.name,
+            "document_kind": "finance-application-activation",
+            "handoff_digest": "sha256:" + "4" * 64,
+            "intent_digest": document_digest(_Store(root, directory).intent),
+            "model_mode": "credential_free",
+            "project_id": "finance-app-staging",
+            "project_number": "123456789012",
+            "provider_mode": "credential_free",
+            "qualification_kind": "candidate",
+            "registration_generation": 9,
+            "registration_generation_digest": "sha256:" + "5" * 64,
+            "registration_status": "validated",
+            "runtime_profile_digest": document_digest(_Store(root, directory).profile),
+            "secret_payloads_recorded": False,
+            "status": "succeeded",
+            "target_environment": "staging",
+            "target_validation_status": "validated",
+        },
+    )
     _private_json(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, {"status": "qualified"})
     _private_json(
         directory / KNOWLEDGE_OPERATION_RELATIVE_PATH,
@@ -356,6 +673,85 @@ def _transaction(tmp_path: Path) -> tuple[_Store, FinanceAttachmentReadback]:
     return _Store(root, directory), readback
 
 
+def _live_transaction(
+    tmp_path: Path,
+    *,
+    qualification_kind: str = "candidate",
+) -> tuple[_LiveStore, FinanceAttachmentReadback]:
+    """Upgrade the deterministic transaction to a complete live Candidate or dirty profile."""
+
+    base_store, credential_free_readback = _transaction(tmp_path)
+    store = _LiveStore(
+        base_store.root,
+        base_store.directory,
+        qualification_kind=qualification_kind,
+    )
+    readback = credential_free_readback.model_copy(
+        update={
+            "application_source_revision": store.intent.application_source_revision,
+            "live_provider_capability_activation_digest": document_digest(store.capability),
+            "model_mode": "openai_live",
+            "provider_mode": "live",
+            "provider_secret_bindings": (
+                AttachmentProviderSecretReadback(
+                    role="model",
+                    secret_id=store.capability.model_secret.id,
+                    environment_variable="AIFA_OPENAI_API_KEY",
+                    version="1",
+                    backend_secret_accessor=True,
+                ),
+                AttachmentProviderSecretReadback(
+                    role="market",
+                    secret_id=store.capability.market_secret.id,
+                    environment_variable="AIFA_MASSIVE_API_KEY",
+                    version="2",
+                    backend_secret_accessor=True,
+                ),
+                AttachmentProviderSecretReadback(
+                    role="news",
+                    secret_id=store.capability.news_secret.id,
+                    environment_variable="AIFA_TAVILY_API_KEY",
+                    version="3",
+                    backend_secret_accessor=True,
+                ),
+            ),
+        }
+    )
+    _private_json(
+        store.directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+        readback.model_dump(mode="json"),
+    )
+    knowledge_operation_path = store.directory / KNOWLEDGE_OPERATION_RELATIVE_PATH
+    knowledge_operation = json.loads(knowledge_operation_path.read_text(encoding="utf-8"))
+    knowledge_operation["qualification_kind"] = qualification_kind
+    _private_json(knowledge_operation_path, knowledge_operation)
+    activation_path = store.directory / "records/application-activation.v1.json"
+    if qualification_kind == "candidate":
+        activation = ApplicationActivationRecord(
+            deployment_id=store.intent.deployment_id,
+            application_source_revision=store.intent.application_source_revision,
+            qualification_kind="candidate",
+            project_id=store.intent.project_id,
+            project_number=store.intent.project_number,
+            provider_mode="live",
+            model_mode="openai_live",
+            intent_digest=document_digest(store.intent),
+            runtime_profile_digest=document_digest(store.profile),
+            attachment_readback_digest=file_digest(
+                store.directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+                "Finance attachment readback",
+            ),
+            handoff_digest="sha256:" + "4" * 64,
+            registration_generation=9,
+            registration_generation_digest="sha256:" + "5" * 64,
+            activated_at=NOW,
+        )
+        _private_json(activation_path, activation.model_dump(mode="json"))
+    else:
+        activation_path.unlink()
+    return store, readback
+
+
 def _posture(readback: FinanceAttachmentReadback) -> CompleteAttachmentPosture:
     """Return a normalized complete target set with ephemeral direct-origin URIs."""
 
@@ -377,6 +773,57 @@ def _posture(readback: FinanceAttachmentReadback) -> CompleteAttachmentPosture:
                 iam_policy={},
             ),
         },
+    )
+
+
+def _stub_qualification_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+    readback: FinanceAttachmentReadback,
+    *,
+    clean: bool = True,
+) -> None:
+    """Replace every external read with stable deterministic transaction-bound state."""
+
+    resolution = SimpleNamespace(resolved_at=NOW)
+    monkeypatch.setattr(
+        qualification,
+        "verify_repository_source",
+        lambda *_args, **_kwargs: RepositoryState(
+            revision=REVISION,
+            branch="feat/platform-adoption-qualification",
+            clean=clean,
+            pushed=clean,
+            source_snapshot_digest=None if clean else "sha256:" + "e" * 64,
+        ),
+    )
+    monkeypatch.setattr(qualification, "read_attachment_resolution", lambda *_args: resolution)
+    monkeypatch.setattr(qualification, "build_resolution", lambda **_kwargs: resolution)
+    monkeypatch.setattr(
+        qualification,
+        "verify_platform_registration",
+        lambda **_kwargs: _registration(),
+    )
+    monkeypatch.setattr(
+        qualification,
+        "validated_attachment_inputs",
+        lambda **_kwargs: (
+            object(),
+            SimpleNamespace(
+                platform_source_revision="a" * 40,
+                integration_bundle_digest="sha256:" + "b" * 64,
+            ),
+            {},
+        ),
+    )
+    monkeypatch.setattr(
+        qualification,
+        "read_complete_attachment_posture",
+        lambda **_kwargs: _posture(readback),
+    )
+    monkeypatch.setattr(
+        qualification,
+        "validate_qualification_privilege_cleanup",
+        lambda *_args, **_kwargs: None,
     )
 
 
@@ -402,6 +849,9 @@ def test_playwright_runner_pins_the_credential_free_market_fixture_window(
         revision=REVISION,
         backend_image="backend@sha256:" + "1" * 64,
         frontend_image="frontend@sha256:" + "2" * 64,
+        provider_mode="credential_free",
+        model_mode="credential_free",
+        market_provider=None,
         result_path=tmp_path / "candidate-result.json",
     )
 
@@ -510,6 +960,111 @@ def test_candidate_qualification_composes_live_checks_and_writes_least_data_resu
     assert not list((store.directory / "qualification").glob(".candidate-browser.*"))
 
 
+def test_live_candidate_qualification_binds_all_provider_outcomes_and_activation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A complete live Candidate writes one profile-specific least-data baseline."""
+
+    store, readback = _live_transaction(tmp_path)
+    _stub_qualification_dependencies(monkeypatch, readback)
+
+    execution = qualification.qualify_candidate(
+        store=cast(OperatorRecordStore, store),
+        deployment_id=store.intent.deployment_id,
+        apps_platform_repository=(tmp_path / "apps-platform").resolve(),
+        approved=True,
+        diagnostics=OperatorDiagnostics("candidate-qualification"),
+        cloud_run_provider=cast(Any, object()),
+        gcloud=cast(Any, _LiveGcloud()),
+        http_probe=_Probe(),
+        browser=_Browser(),
+        repository_root=REPO_ROOT,
+        clock=lambda: NOW,
+    )
+
+    assert execution.persistence == "created"
+    assert execution.result.provider_mode == "live"
+    assert execution.result.model_mode == "openai_live"
+    assert execution.result.status == "qualified"
+    assert store.written == execution.result
+    assert execution.result.application_activation_digest is not None
+    assert execution.result.live_provider_capability_activation_digest == document_digest(
+        store.capability
+    )
+    assert [outcome.name for outcome in execution.result.outcomes][5:12] == [
+        "live_provider_capability",
+        "live_provider_rights_and_budgets",
+        "live_provider_readiness",
+        "live_model_usage",
+        "live_market_provenance",
+        "live_news_attribution",
+        "log_and_trace_redaction",
+    ]
+    rendered = execution.result.model_dump_json()
+    assert "owner-selected API project" not in rendered
+    assert "aifa-staging-openai-api-key" not in rendered
+
+
+def test_registration_verification_records_the_live_release_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shared activation schema records live registration without implying qualification."""
+
+    store, _readback = _live_transaction(tmp_path)
+    (store.directory / APPLICATION_ACTIVATION_RELATIVE_PATH).unlink()
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.application_activation.verify_platform_registration",
+        lambda **_kwargs: _registration(),
+    )
+
+    result = record_application_activation(
+        store=cast(OperatorRecordStore, store),
+        deployment_id=store.intent.deployment_id,
+        apps_platform_repository=(tmp_path / "apps-platform").resolve(),
+        diagnostics=OperatorDiagnostics("application-activation"),
+        clock=lambda: NOW,
+    )
+
+    assert result.status == "created"
+    assert result.record.provider_mode == "live"
+    assert result.record.model_mode == "openai_live"
+    assert result.record.registration_status == "validated"
+    assert result.record.target_validation_status == "validated"
+    assert not (store.directory / QUALIFICATION_RESULT_RELATIVE_PATH).exists()
+
+
+def test_dirty_live_qualification_runs_same_journey_without_recording_baseline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dirty success is explicitly diagnostic and never crosses the persistence seam."""
+
+    store, readback = _live_transaction(tmp_path, qualification_kind="dirty")
+    _stub_qualification_dependencies(monkeypatch, readback, clean=False)
+
+    execution = qualification.qualify_candidate(
+        store=cast(OperatorRecordStore, store),
+        deployment_id=store.intent.deployment_id,
+        apps_platform_repository=(tmp_path / "apps-platform").resolve(),
+        approved=True,
+        diagnostics=OperatorDiagnostics("candidate-qualification"),
+        cloud_run_provider=cast(Any, object()),
+        gcloud=cast(Any, _LiveGcloud()),
+        http_probe=_Probe(),
+        browser=_Browser(),
+        repository_root=REPO_ROOT,
+        clock=lambda: NOW,
+    )
+
+    assert execution.persistence == "not_persisted"
+    assert execution.result.status == "diagnostic_passed"
+    assert execution.result.provider_mode == "live"
+    assert store.written is None
+    assert not (store.directory / QUALIFICATION_RESULT_RELATIVE_PATH).exists()
+
+
 def test_candidate_qualification_refuses_active_generation_change_without_result(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -613,7 +1168,7 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
         encoding="utf-8"
     )
     assert "AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION" in journey
-    assert 'schema_version: "2"' in journey
+    assert 'schema_version: "3"' in journey
     assert 'identity_mode: "app_platform"' in journey
     assert "identity_values_recorded: false" in journey
     assert "browser_state_recorded: false" in journey
@@ -623,6 +1178,13 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
     assert "formatPrincipalLabel(identity)" in journey
     assert "AIFA_DEPLOYMENT_MARKET_START_DATE" in journey
     assert "AIFA_DEPLOYMENT_MARKET_END_DATE" in journey
+    assert "AIFA_DEPLOYMENT_PROVIDER_MODE" in journey
+    assert "AIFA_DEPLOYMENT_MODEL_MODE" in journey
+    assert "AIFA_DEPLOYMENT_MARKET_PROVIDER" in journey
+    assert 'live_model_usage: "passed_measured"' in journey
+    assert 'live_market_provenance: "passed"' in journey
+    assert 'live_news_attribution: "passed"' in journey
+    assert "containsSensitiveTelemetryKey(eventHistory.events)" in journey
     normalized_journey = " ".join(journey.split())
     assert 'page.getByRole("region", { name: "Price history", exact: true, })' in (
         normalized_journey
@@ -766,8 +1328,31 @@ def test_candidate_result_is_mode_0600_immutable_and_rebinds_every_local_digest(
 
     path = store.write_candidate_qualification(directory, result)
 
+    activation = normalize_application_activation_from_candidate_qualification(
+        store=store,
+        deployment_id=intent.deployment_id,
+        expected_project_id=intent.project_id,
+        expected_project_number=intent.project_number,
+        diagnostics=OperatorDiagnostics("application-activation"),
+    )
+    activation_replay = normalize_application_activation_from_candidate_qualification(
+        store=store,
+        deployment_id=intent.deployment_id,
+        expected_project_id=intent.project_id,
+        expected_project_number=intent.project_number,
+        diagnostics=OperatorDiagnostics("application-activation"),
+    )
+
     assert path.stat().st_mode & 0o777 == 0o600
     assert store.load_candidate_qualification(directory) == result
+    assert activation.status == "created"
+    assert activation_replay.status == "unchanged"
+    assert activation_replay.record == activation.record
+    assert activation.record.activated_at == result.qualified_at
+    assert activation.record.handoff_digest == result.handoff_digest
+    assert activation.record.registration_generation == result.registration_generation
+    assert activation.record.registration_generation_digest == result.registration_generation_digest
+    assert (directory / APPLICATION_ACTIVATION_RELATIVE_PATH).stat().st_mode & 0o777 == 0o600
     _private_json(directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH, {"status": "drifted"})
     with pytest.raises(ValueError, match="knowledge evidence"):
         store.load_candidate_qualification(directory)

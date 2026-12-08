@@ -1,0 +1,95 @@
+{
+  "audience": "owner_only",
+  "contract_version": 1,
+  "document_kind": "finance-live-provider-configuration",
+  "extraction": {
+    "scope": "configuration_only",
+    "source_digest": "sha256:01bac2367f9037601fb5d9d60ffd946ee49fc7c387b3e9d254ebc292772d656c",
+    "source_path": "contracts/providers/live-mode.v1.json"
+  },
+  "market": {
+    "account_reference": "massive:personal",
+    "display_policy": "owner_only_no_redistribution",
+    "durable_provider_cache_allowed": false,
+    "entitlement": "owner-only Massive Stocks Basic personal use; no viewer display or redistribution",
+    "intended_use": "owner_only",
+    "outbound_data_policy": "public_symbols_and_date_ranges_only",
+    "overage_enabled": false,
+    "plan": "Stocks Basic",
+    "provider": "massive",
+    "redistribution_allowed": false,
+    "retention_policy": "process_local_cache_only",
+    "terms_confirmation_required": true
+  },
+  "model": {
+    "account_reference": "owner-selected API project",
+    "api_training_opt_in_approved": false,
+    "default_abuse_monitoring_retention_accepted": true,
+    "intended_use": "owner_only",
+    "outbound_data_policy": "approved_finance_context_only",
+    "portfolio_goal_facts_allowed": true,
+    "provider_hard_limit_attestation_required": true,
+    "provider_storage_enabled": false,
+    "real_application_prompts_allowed": true,
+    "retrieved_finance_tax_context_allowed": true,
+    "terms_confirmation_required": true,
+    "usage_tier": "Build"
+  },
+  "news": {
+    "account_reference": "tavily:Researcher",
+    "display_policy": "owner_only_attributed_links_and_bounded_snippets",
+    "durable_cache_allowed": false,
+    "entitlement": "owner-only Tavily Researcher public-finance-news discovery; no personal financial context",
+    "generated_answers_enabled": false,
+    "intended_use": "owner_only",
+    "outbound_data_policy": "public_topics_and_security_symbols_only",
+    "pay_as_you_go_enabled": false,
+    "personal_financial_context_allowed": false,
+    "plan": "Researcher",
+    "provider": "tavily",
+    "raw_content_enabled": false,
+    "retention_policy": "process_local_cache_only",
+    "source_rights_remain_separate": true,
+    "terms_confirmation_required": true
+  },
+  "operational_limits": {
+    "market_monthly_usd_hard_limit": 0,
+    "market_requests_per_minute": 5,
+    "market_requests_per_operation": 5,
+    "model_monthly_usd_hard_limit": 20,
+    "model_requests_per_run": 10,
+    "news_monthly_credits": 1000,
+    "news_monthly_usd_hard_limit": 0,
+    "news_requests_per_minute": 10,
+    "news_requests_per_run": 5,
+    "run_deadline_seconds": 180
+  },
+  "provider_policy": {
+    "digest": "sha256:c16ba4647e42e41c3fbd14ae8995bc049c1b1f2a612257d7d73cf81af2e4bb44",
+    "path": "docs/policies/provider_activation.md",
+    "version": "provider-policy-v6"
+  },
+  "safety": {
+    "automatic_fallback_allowed": false,
+    "cloud_state_inherited": false,
+    "current_rights_confirmation_required": true,
+    "feature_entitlement_status": "not_implemented_out_of_scope",
+    "qualification_inherited": false
+  },
+  "secrets": {
+    "market_secret_id": "aifa-staging-massive-api-key",
+    "metadata_owner": "foundation",
+    "model_secret_id": "aifa-staging-openai-api-key",
+    "news_secret_id": "aifa-staging-tavily-api-key",
+    "payload_owner": "operator",
+    "payloads_recorded": false
+  },
+  "selection": {
+    "market_provider": "massive",
+    "model": "gpt-6.1-sol",
+    "model_mode": "openai_live",
+    "model_provider": "openai",
+    "news_provider": "tavily",
+    "provider_mode": "live"
+  }
+}

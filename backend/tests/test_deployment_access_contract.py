@@ -69,3 +69,25 @@ def test_application_access_manifest_matches_runtime_and_frontend_contracts() ->
     }
     assert manifest["authoritative_schema_version"] == APPLICATION_SCHEMA_VERSION
     assert manifest["deployed_store_initialization"] == "empty"
+
+
+def test_finance_schema_contract_matches_the_runtime_authority() -> None:
+    """Keep reusable deployment evidence bound to the implemented schema authority."""
+
+    root = Path(__file__).parents[2]
+    contract = json.loads(
+        (root / "contracts/deployment/finance-schema.v1.json").read_text(encoding="utf-8")
+    )
+
+    assert contract == {
+        "application_schema_version": APPLICATION_SCHEMA_VERSION,
+        "checkpoint_schema_ready_required": True,
+        "contract_version": 1,
+        "document_kind": "finance-schema-contract",
+        "migration_job_required_when_reuse_is_unavailable": True,
+        "reuse": {
+            "current_backend_image_verification_required": True,
+            "fresh_read_only_verification_required": True,
+            "prior_successful_readback_required": True,
+        },
+    }

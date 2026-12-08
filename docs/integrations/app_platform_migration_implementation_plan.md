@@ -1,6 +1,6 @@
 # App Platform migration implementation plan
 
-Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-035,
+Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-036,
 M12 through M14, and EVAL-21**
 
 Reviewed: 2026-11-28
@@ -14,6 +14,10 @@ Finance authority, but this file no longer owns implementation sequencing or acc
 [M13](../plans/017_M13_app_platform_production_activation.md) for production activation, and
 [M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md) for former-project audit and
 separately authorized cleanup. No cloud operation is authorized by this review.
+
+This superseded review retains its original Finance Slice labels as historical source terminology.
+They are not current Finance Work-Item identifiers. Current M12 delivery increments use `M12-Wn`
+and are defined only by the adopted M12 plan.
 
 The governing Finance source baseline is revision
 `697257933b46db121b05dcd9df29a396fb6d0249`. Existing `PR-017`, `ADR-030`, `M11`, `EVAL-19`, and
@@ -81,9 +85,15 @@ these material ways:
 | One staging qualification after merge | Qualify the exact Finance Candidate Source with `environment=qualification` before merge, then repeat from Accepted Source with `environment=staging`. |
 
 The parts that do not change are application-side assertion verification, Finance-owned roles and
-Feature Entitlements, per-Principal authorization, Finance-owned Application State, exact
+per-Principal authorization, Finance-owned Application State, exact
 cross-project IAM/network readback, product-parity qualification, provider-rights gates, and
 detach-before-destroy lifecycle safety.
+
+ADR-036 and the current M12 plan additionally clarify that Feature Entitlement is not implemented
+or evaluated in M12 through M14. The only planned entitlement boundary is future Finance-owned
+permission for market-data-backed features; model and news providers are outside it. They also
+replace this review's single-revision credential-free/live assumption with independently
+source-bound staging successors and production-only exact-runtime pinning.
 
 ## 3. Recommended target
 

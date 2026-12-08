@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.27 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-03
+Version 3.31 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,7 +10,7 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-035, M12
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-036, M12
 through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
 external inputs: they take effect for Finance only through those Finance-owned requirements,
 decisions, designs, plans, contracts, and evidence gates. For migration work, read the
@@ -71,10 +71,12 @@ Directory conventions and complete local indexes are maintained by the
 [evidence](evidence/README.md) guides.
 
 Milestone specifications and their actual delivery records are consolidated in the sequenced files
-under [docs/plans/](plans/). Use the [milestone dashboard](plans/README.md) to identify current and
-next repository work, then use the [implementation plan index](04_implementation_plan.md) for
-dependency and release sequencing. Each completed or qualified milestone retains its detailed
-delivery record in its own plan.
+under [docs/plans/](plans/). A parent milestone may delegate one active Work-Item's detailed phase
+plan to a linked file under `docs/plans/work-items/`; the milestone retains scope,
+acceptance, and delivery-history ownership. Use the [milestone dashboard](plans/README.md) to
+identify current and next repository work, then use the
+[implementation plan index](04_implementation_plan.md) for dependency and release sequencing. Each
+completed or qualified milestone retains its detailed delivery record in its own plan.
 Independent policies, research, reusable runbooks, machine contracts, and evidence artifacts remain
 in their capability-owned documents and are linked from the relevant plan instead of being copied.
 
@@ -127,4 +129,9 @@ Platform migration track while M11 remains historical deployment truth.
 Evaluation cases use EV identifiers. The requirements specification contains the cross-document
 traceability matrix; the [historical M9 coursework baseline](evidence/m9/coursework-acceptance-baseline.md)
 preserves the completed release's source-to-product mapping.
+
+Numbered Finance delivery increments use **Work-Item** identifiers in the form
+`<milestone>-W<number>`, such as `M12-W5`. Historical records that were delivered under Slice
+terminology and externally owned App Platform Slice identifiers retain their original names; they
+must not be silently relabeled as current Finance Work-Items.
 

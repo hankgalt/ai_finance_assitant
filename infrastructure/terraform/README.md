@@ -109,7 +109,7 @@ precedence.
 
 ## M12 App Platform infrastructure layers
 
-M12 Slice 3 established the credential-free foundation design. Slice 4 separates its live
+M12-W3 established the credential-free foundation design. M12-W4 separates its live
 operation into four independently reviewed state layers:
 
 1. `app-platform-bootstrap/` owns the protected staging Terraform state bucket only;
@@ -121,9 +121,9 @@ operation into four independently reviewed state layers:
    Run service family.
 
 `qualification/app-platform-foundation-plan/` composes bootstrap, delivery, and foundation without
-a backend so CI can plan and review their complete 56-resource posture without credentials or
+a backend so CI can plan and review their complete 59-resource posture without credentials or
 cloud state. `qualification/app-platform-attachments-plan/` separately reviews the seven-resource
-attachment family.
+credential-free or ten-resource live attachment family.
 
 All four layers own only Finance resources. Delivery owns required APIs, immutable Artifact
 Registry, and staging Workload Identity Federation. Foundation owns least-privilege application
@@ -134,6 +134,19 @@ no durable foundation job, service account, database user, or challenge-secret r
 Attachments own exactly the separate private frontend/backend Cloud Run services and
 their exact shared-edge viewer/invoker grants. None defines an App Platform registration, Platform
 State, public DNS/OAuth, or former-project cleanup.
+
+M12-W5 extends that existing ownership rather than adding another Terraform state layer.
+Foundation now owns three durable Secret Manager metadata resources for the required model,
+market, and news providers. Their stable IDs come from
+`contracts/deployment/live-provider-configuration.v1.json`; replication uses the selected
+foundation region, labels identify the provider capability, and deletion protection plus
+`prevent_destroy` preserve them across releases and attachment-profile changes. Foundation creates
+no provider payload or Secret Manager version and grants no provider runtime access. The attachments
+layer adds only the live release's exact Cloud Run secret-version references and three
+profile-specific backend `secretAccessor` grants. Complete readback verifies those grants and the
+two-target runtime projection. This split allows an explicit
+credential-free attachment to remove live runtime bindings and access without deleting the
+foundation-owned provider capability.
 
 ADR-035 selects a manual Finance-owned Private Service Connect endpoint. The Cloud SQL instance has
 public IPv4 disabled, requires `ENCRYPTED_ONLY` connections, and allow-lists only the Finance
@@ -175,8 +188,8 @@ job prevents accidental breakage of retained M11 implementation and evidence, bu
 not make an M11 resource part of the M12 foundation or migration exit gate. All three targets share
 one recursive Terraform formatting prerequisite.
 
-Running the separately approved project bootstrap helper during Slice 3 testing is permitted, but
-neither that operation nor any Terraform apply is part of the Slice 3 exit gate. The committed
+Running the separately approved project bootstrap helper during M12-W3 testing is permitted, but
+neither that operation nor any Terraform apply is part of the M12-W3 exit gate. The committed
 credential-free evidence is
 `backend/artifacts/release/deployment/app-platform-foundation-plan.synthetic.v1.json`. Live Shared
 VPC association, subnet/DNS-binding permissions, quota, and connectivity remain later readback and
@@ -184,7 +197,7 @@ Candidate gates.
 
 ## M12 App Platform attachment operation
 
-Slice 4 adds separate attachment roots without merging their state with the foundation:
+M12-W4 adds separate attachment roots without merging their state with the foundation:
 
 1. `environments/app-platform-staging-attachments/` composes the Finance-owned
    `finance-frontend` and `finance-backend` services and their exact edge-caller grants; and
@@ -203,20 +216,48 @@ Project creation and deployment share `.env/.gcp.env` for project/bootstrap sele
 global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
 preference into supported operator recipes—not verification or application test processes—with an
 explicit process value taking precedence. Copy
-`.env/.finance.env.example` to `.env/.finance.env` only for optional non-secret runtime diagnostic
-and observability overrides. It cannot select a stage, source/attachment revision, image,
-provider/model mode, database/Qdrant output, Platform or migration document, path, digest, project,
+`.env/.finance.env.example` to `.env/.finance.env` for optional non-secret provider/model mode,
+model-provider/model overrides, existing numeric provider-secret version selectors, and runtime
+diagnostic/observability overrides. It cannot select a stage, source/attachment
+revision, image, database/Qdrant output, Platform or migration document, path, digest, project,
 billing account, organization, or folder. Those values are derived from the exact repository,
 validated Platform input, generated foundation/build/migration records, and target environment.
 
 ```bash
 cp .env/.finance.env.example .env/.finance.env
-make app-platform-candidate-preflight QUALIFICATION_KIND=candidate
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
 make app-platform-deployment-intent QUALIFICATION_KIND=candidate
 make app-platform-attachments-check
 ```
 
-The preflight is read-only. It requires working GitHub CLI, active gcloud CLI, an active gcloud
+The preflight is read-only and resolves deployment profile before profile-specific checks. Make
+accepts no provider-mode or model-mode parameter. Deployment execution reads those optional
+selectors from `.env/.finance.env`, then prompts for unresolved selectors. After displaying the
+complete successful result, an explicit `app-platform-candidate-preflight` or
+`app-platform-candidate-runs-preflight` run asks whether to preserve it under
+`.operator-records/staging/preflight/<qualification-kind>/<run-id>/records/preflight-result.json`.
+For `live`, resolution reads the version-controlled
+`contracts/deployment/live-provider-configuration.v1.json`, verifies its active policy
+digest, overlays optional `AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` selectors from
+`.env/.finance.env`, and uses `AIFA_PREDECESSOR_DEPLOYMENT_ID` only when the corresponding
+deterministic operator-record path contains a successful credential-free Application Activation
+Record. An absent, malformed, record-missing, or wrong-project selector causes one exact
+deployment-ID prompt; no record path or implicit newest activation is accepted. Preflight then
+inspects only Secret Manager metadata and requires a current operator rights/terms confirmation.
+The configuration baseline owns neither the deployment target nor secret replication placement and
+reads no historical qualification or historical cloud state. A missing enabled provider-secret
+version is a valid `not_materialized` Stage 1 result and must be resolved by capability activation
+before live attachments.
+Approval writes one new owner-private mode-0600 historical record; a negative answer writes none.
+The complete Candidate wizard preserves that record without a second prompt. No temporary
+preflight-result copy or `PREFLIGHT_RESULT_FILE` Make parameter exists. Stage 3.1 discovers the
+unique newest canonical durable record for the requested qualification kind by embedded
+`resolved_at`, validates it against the current source/snapshot and Finance project, displays its
+relevant non-secret values, and asks whether to bind that exact digest. Independent intent
+execution uses the same path, and no incompatible newest result falls back to an older record.
+Preflight requires working
+GitHub CLI, active gcloud CLI, an active gcloud
 project equal to `FA_GCP_PROJECT_ID`, and application-default authentication; exact GCP project
 identity, billing, parent, lifecycle, and bootstrap-service readback against `.env/.gcp.env`; a
 clean worktree whose exact `HEAD` equals its configured upstream; a non-`main` branch for
@@ -236,7 +277,7 @@ Intent creation requires separate approval before provider inspection and before
 derived transaction. It creates owner-private mode-0600 records in ignored
 `.operator-records/staging/{candidate|release|dirty}/<deployment-id>/`, segregates private Terraform
 assets from records and handoff/readback documents, and never creates a mutable `latest` authority.
-The attachment gate validates both roots, runs the synthetic seven-resource plan, rejects
+The attachment gate validates both roots, runs synthetic credential-free and live plans, rejects
 partial/public/wrong network or identity posture, tests all-or-none provider normalization and
 handoff construction, and exercises the application identity/runtime policy. Neither command
 applies Terraform, registers an application, changes DNS/OAuth, or reads the former project.
@@ -264,11 +305,22 @@ CI.
 
 The private `terraform/<plan-kind>/plan.tfplan` and `plan.json` files are Terraform assets. A
 separate immutable validated-plan record binds both digests, exact intent/input digests, versions,
-action counts, and policy result. The Slice 4 apply entry point rechecks those bindings, displays
+action counts, and policy result. The M12-W4 apply entry point rechecks those bindings, displays
 the exact selected values and effects, obtains explicit approval, and applies only `plan.tfplan`
-without replanning. Slice 4 owns the live credential-free Candidate deployment and its records;
-Slice 5 changes only the same Candidate SHA to the separately qualified owner-only live-provider
-profile and then proves credential-free restoration.
+without replanning. M12-W4 owns the live credential-free Candidate deployment and its records.
+M12-W5 may deploy a clean successor source after validating an eligible credential-free
+Application Activation Record; it does not require the r35 SHA and does not restore
+credential-free after successful live qualification.
+
+M12-W5 Stage 1 profile resolution, Stage 3.1 immutable live intent, foundation secret metadata, and
+post-migration capability activation are implemented and tested. The remaining execution changes
+are live-aware resolution/apply/readback and live Candidate qualification. The capability operation
+is a Finance Python operator step rather than Terraform ownership: it verifies exact positive
+enabled provider versions without reading their payloads, reconfirms current rights, and writes its
+own immutable record while creating no runtime binding or IAM grant. Attachment resolution will
+reference that record by digest; it does not duplicate capability policy or rewrite a predecessor
+resolution. Platform bundle acquisition and the remaining execution stages retain their current
+ordering and ownership.
 
 Plan policy refuses replacements by default. The standalone owner lifecycle creates no durable
 Terraform bootstrap job, identity, secret, or database user. Existing r24 instances of those
@@ -306,7 +358,7 @@ reflects no provider values to the terminal. A missing or invalid target yields 
 
 ### Repeatable Candidate transaction
 
-After the Slice 4 implementation revision is committed and pushed, run the owner-driven workflow:
+After the M12-W4 implementation revision is committed and pushed, run the owner-driven workflow:
 
 ```bash
 make app-platform-candidate
@@ -411,8 +463,13 @@ exact IAM identity and `cloudsqlsuperuser` membership through a read-only Data A
 than relying on the Cloud SQL user-list role projection. It then runs the reviewed assertion
 script and guarantees deletion/disablement plus provider readback. Immutable private
 operation/result records make the task resumable and idempotent. Migration refuses missing or
-mismatched result evidence, refuses an active exact execution, preserves bounded failed-attempt
-records, and reuses a successful exact provider readback without launching a second job.
+mismatched result evidence and an active exact execution. For the same durable Cloud SQL database
+it may offer the newest compatible successful local readback, but reuse requires separate approval
+to run the current image's read-only schema/checkpoint verifier and another approval after its
+successful provider readback. Approved reuse writes new transaction-local v2 evidence; missing,
+declined, or explicitly bypassed reuse retains the idempotent migration prompt, while failed
+verification stops without automatic mutation. Failed migration attempts remain bounded, and an
+exact completed v2 result revalidates its provider execution without launching another job.
 Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
 error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
 migration operator flows; raw provider output, SQL, identities, environment values, and secrets
@@ -421,7 +478,7 @@ remain omitted.
 Current App Platform `main` publishes registration and detachment entry points but does not publish
 its already-designed reviewed whole-generation rollback/restoration lifecycle through the operator
 Make/CLI surface. That limitation does not block credential-free or live-provider Candidate
-qualification. It is a Slice 6 entry blocker: Accepted Source staging qualification cannot begin
+qualification. It is an M12-W6 entry blocker: Accepted Source staging qualification cannot begin
 until App Platform emits exact source- and generation-bound rollback/restoration evidence through a
 supported interface and Finance validates that evidence. Finance never accepts an arbitrary
 evidence path, treats product evidence as rollback proof, or invokes a Platform-internal module.
@@ -455,7 +512,7 @@ qualified lifecycle record.
 
 ## App Platform target-destruction guard
 
-M12 Slice 1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
+M12-W1 adds a credential-free pre-mutation guard for future App Platform-registered Finance
 targets. `scripts/require-app-platform-detachment.sh` accepts exactly two local JSON documents:
 
 1. short-lived Finance-normalized detachment evidence conforming to

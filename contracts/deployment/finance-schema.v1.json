@@ -1,0 +1,12 @@
+{
+  "application_schema_version": 6,
+  "checkpoint_schema_ready_required": true,
+  "contract_version": 1,
+  "document_kind": "finance-schema-contract",
+  "migration_job_required_when_reuse_is_unavailable": true,
+  "reuse": {
+    "current_backend_image_verification_required": true,
+    "fresh_read_only_verification_required": true,
+    "prior_successful_readback_required": true
+  }
+}

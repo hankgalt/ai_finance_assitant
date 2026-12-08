@@ -572,6 +572,49 @@ def test_gcloud_runner_sends_secret_input_without_placing_it_in_arguments(
     assert secret not in output.getvalue()
 
 
+def test_gcloud_runner_places_quiet_before_container_scoped_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep the gcloud-wide non-interactive flag outside a container override boundary."""
+
+    observed: dict[str, object] = {}
+
+    def successful_process(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        observed["args"] = args
+        del kwargs
+        return subprocess.CompletedProcess(args=["gcloud"], returncode=0, stdout="{}", stderr="")
+
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.gcp_project.subprocess.run",
+        successful_process,
+    )
+
+    result = GcloudCommandRunner().run(
+        [
+            "run",
+            "jobs",
+            "execute",
+            "migration-job",
+            "--container=operator",
+            "--args=-m,ai_finance_assistant.persistence.cli,verify",
+        ]
+    )
+
+    assert result.returncode == 0
+    process_args = observed["args"]
+    assert isinstance(process_args, tuple)
+    assert process_args[0] == [
+        "gcloud",
+        "--quiet",
+        "run",
+        "jobs",
+        "execute",
+        "migration-job",
+        "--container=operator",
+        "--args=-m,ai_finance_assistant.persistence.cli,verify",
+    ]
+
+
 def test_unmigrated_gcloud_runner_reraises_unforeseen_exception_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

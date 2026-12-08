@@ -5,8 +5,14 @@
   "contract_version": 1,
   "document_kind": "finance-attachment-readback",
   "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
+  "live_provider_capability_activation_digest": null,
+  "model_mode": "credential_free",
   "observed_at": "2026-12-01T19:00:00Z",
   "platform_environment": "staging",
+  "provider_configuration_verified": true,
+  "provider_mode": "credential_free",
+  "provider_secret_bindings": [],
+  "secret_payloads_recorded": false,
   "targets": [
     {
       "adapter_kind": "gcp-cloud-run-v1",

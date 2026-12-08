@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import stat
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
@@ -12,6 +13,7 @@ import pytest
 
 from finance_assistant_infrastructure.foundation_plan import (
     DEFAULT_INPUT,
+    DEFAULT_LIVE_PROVIDER_CONFIGURATION,
     DEFAULT_POLICY,
     DEFAULT_TERRAFORM_ROOT,
     FoundationPlanError,
@@ -27,6 +29,9 @@ INTEGRATION_INPUT = (
     "finance-infrastructure-integration-input.staging.synthetic.v1.json"
 )
 FOUNDATION_MODULE = REPO_ROOT / "infrastructure/terraform/modules/app_platform_foundation/main.tf"
+FOUNDATION_OUTPUTS = (
+    REPO_ROOT / "infrastructure/terraform/modules/app_platform_foundation/outputs.tf"
+)
 MANAGED_STATE_MODULE = REPO_ROOT / "infrastructure/terraform/modules/managed_state_psc/main.tf"
 MANAGED_JOBS_MODULE = REPO_ROOT / "infrastructure/terraform/modules/managed_state_jobs/main.tf"
 MAKEFILE = REPO_ROOT / "Makefile"
@@ -48,7 +53,11 @@ def _document(path: Path) -> dict[str, object]:
 def _variables() -> dict[str, object]:
     """Return Terraform variables derived through the validated bundle seam."""
 
-    return build_foundation_variables(_document(DEFAULT_INPUT), _document(INTEGRATION_INPUT))
+    return build_foundation_variables(
+        _document(DEFAULT_INPUT),
+        _document(INTEGRATION_INPUT),
+        _document(DEFAULT_LIVE_PROVIDER_CONFIGURATION),
+    )
 
 
 def _plan_document(*, extra: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -138,6 +147,41 @@ def _plan_document(*, extra: Mapping[str, object] | None = None) -> dict[str, ob
                     ]
                 }
             ]
+        elif resource_type == "google_secret_manager_secret":
+            live_secret_ids = cast(dict[str, str], variables["live_provider_secret_ids"])
+            secret_entries = (
+                ("knowledge-runtime", "finance-staging-qdrant-runtime-api-key"),
+                ("knowledge-release", "finance-staging-qdrant-release-api-key"),
+                *(("live-provider", secret_id) for secret_id in live_secret_ids.values()),
+            )
+            capability, secret_id = secret_entries[resource_type_offset]
+            after.update(
+                {
+                    "deletion_protection": capability == "live-provider",
+                    "labels": {
+                        "application": "finance-assistant",
+                        "capability": capability,
+                        "environment": "staging",
+                        "managed-by": "terraform",
+                        **(
+                            {
+                                "provider-role": next(
+                                    provider
+                                    for provider, selected_id in live_secret_ids.items()
+                                    if selected_id == secret_id
+                                )
+                            }
+                            if capability == "live-provider"
+                            else {}
+                        ),
+                        "state-owner": "application",
+                    },
+                    "replication": [
+                        {"user_managed": [{"replicas": [{"location": variables["region"]}]}]}
+                    ],
+                    "secret_id": secret_id,
+                }
+            )
         elif resource_type == "google_storage_bucket":
             after.update(
                 {
@@ -187,7 +231,9 @@ class FakeTerraformRunner:
         assert "apply" not in arguments
         if arguments[0] == "plan":
             variable_argument = next(value for value in arguments if value.startswith("-var-file="))
-            assert Path(variable_argument.removeprefix("-var-file=")).is_file()
+            variable_path = Path(variable_argument.removeprefix("-var-file="))
+            assert variable_path.is_file()
+            assert stat.S_IMODE(variable_path.stat().st_mode) == 0o600
         if arguments[:2] == ("show", "-json"):
             return json.dumps(self.plan)
         return ""
@@ -212,6 +258,11 @@ def test_foundation_variables_are_bound_to_the_validated_bundle() -> None:
     }
     assert "oauth_client_id" not in variables
     assert "edge_caller_reference" not in variables
+    assert variables["live_provider_secret_ids"] == {
+        "market": "aifa-staging-massive-api-key",
+        "model": "aifa-staging-openai-api-key",
+        "news": "aifa-staging-tavily-api-key",
+    }
 
 
 @pytest.mark.parametrize(
@@ -225,7 +276,11 @@ def test_foundation_variables_reject_bundle_binding_drift(field: str) -> None:
     plan_input[field] = "wrong-value"
 
     with pytest.raises(FoundationPlanError):
-        build_foundation_variables(plan_input, _document(INTEGRATION_INPUT))
+        build_foundation_variables(
+            plan_input,
+            _document(INTEGRATION_INPUT),
+            _document(DEFAULT_LIVE_PROVIDER_CONFIGURATION),
+        )
 
 
 def test_foundation_plan_policy_accepts_only_reviewed_finance_resources() -> None:
@@ -249,6 +304,7 @@ def test_foundation_plan_policy_accepts_only_reviewed_finance_resources() -> Non
         "public_dns_or_oauth": False,
         "former_project_cleanup": False,
         "secret_payloads": False,
+        "live_provider_secret_metadata": True,
         "reviewed_iam_roles": True,
         "protected_state_and_registry": True,
         "database_tls_required": True,
@@ -339,6 +395,33 @@ def test_foundation_plan_policy_rejects_database_connections_without_required_tl
         review_foundation_plan(plan, _document(DEFAULT_POLICY), _variables())
 
 
+@pytest.mark.parametrize("drift", ["deletion_protection", "labels", "replication"])
+def test_foundation_plan_policy_rejects_live_provider_metadata_drift(drift: str) -> None:
+    """A provider container must retain exact durable metadata without profile-specific IAM."""
+
+    variables = _variables()
+    plan = _plan_document()
+    changes = cast(list[dict[str, object]], plan["resource_changes"])
+    model_secret_id = cast(dict[str, str], variables["live_provider_secret_ids"])["model"]
+    model_secret = next(
+        change
+        for change in changes
+        if change["type"] == "google_secret_manager_secret"
+        and cast(dict[str, object], cast(dict[str, object], change["change"])["after"])["secret_id"]
+        == model_secret_id
+    )
+    after = cast(dict[str, object], cast(dict[str, object], model_secret["change"])["after"])
+    if drift == "deletion_protection":
+        after["deletion_protection"] = False
+    elif drift == "labels":
+        cast(dict[str, str], after["labels"])["provider-role"] = "wrong"
+    else:
+        after["replication"] = [{"user_managed": [{"replicas": [{"location": "us-east1"}]}]}]
+
+    with pytest.raises(FoundationPlanError, match="live-provider secret metadata"):
+        review_foundation_plan(plan, _document(DEFAULT_POLICY), variables)
+
+
 def test_qualification_runner_uses_refresh_free_plan_and_never_apply() -> None:
     """The executable journey retains only a reviewed summary and never invokes apply."""
 
@@ -398,6 +481,31 @@ def test_owner_bootstrap_uses_no_durable_foundation_capability() -> None:
     assert "owner-bootstrap-challenge" not in combined
     assert "deployed-bootstrap-owner" not in combined
     assert "bootstrap_token" not in combined
+
+
+def test_live_provider_containers_are_durable_foundation_metadata_only() -> None:
+    """Keep three protected provider containers while excluding versions and runtime grants."""
+
+    foundation = FOUNDATION_MODULE.read_text(encoding="utf-8")
+    outputs = FOUNDATION_OUTPUTS.read_text(encoding="utf-8")
+
+    assert 'resource "google_secret_manager_secret" "live_provider"' in foundation
+    assert "for_each = var.live_provider_secret_ids" in foundation
+    assert "deletion_protection = true" in foundation
+    assert "prevent_destroy = true" in foundation
+    assert re.search(r'capability\s*=\s*"live-provider"', foundation)
+    assert "provider-role = each.key" in foundation
+    assert "location = var.region" in foundation
+    assert 'resource "google_secret_manager_secret_version"' not in foundation
+    assert (
+        "live_provider.secret_id"
+        not in foundation.split('resource "google_secret_manager_secret_iam_member"', maxsplit=1)[
+            -1
+        ]
+    )
+    assert 'output "live_provider_secret_metadata"' in outputs
+    assert "resource_name      = secret.name" in outputs
+    assert "replication_region = var.region" in outputs
 
 
 def test_committed_foundation_evidence_matches_reviewed_resource_policy() -> None:

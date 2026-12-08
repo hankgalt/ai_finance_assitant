@@ -31,6 +31,32 @@ variable "database_name" { type = string }
 variable "qdrant_url" { type = string }
 variable "qdrant_secret_id" { type = string }
 variable "qdrant_secret_version" { type = string }
+variable "provider_mode" { type = string }
+variable "model_mode" { type = string }
+variable "provider_secret_metadata" {
+  type    = object({ model = string, market = string, news = string })
+  default = null
+}
+variable "live_provider_capability_activation_digest" {
+  type    = string
+  default = null
+}
+variable "live_provider_runtime" {
+  type = object({
+    model_provider                 = string, model = string, market_provider = string, news_provider = string,
+    model_request_budget           = number, market_request_budget = number,
+    market_requests_per_minute     = number, news_request_budget = number,
+    news_requests_per_minute       = number, run_deadline_seconds = number,
+    market_entitlement             = string, news_entitlement = string,
+    model_secret                   = object({ environment_variable = string, id = string, version = string }),
+    market_secret                  = object({ environment_variable = string, id = string, version = string }),
+    news_secret                    = object({ environment_variable = string, id = string, version = string }),
+    durable_provider_cache_allowed = bool, automatic_fallback_allowed = bool,
+    feature_entitlement_status     = string, secret_payloads_recorded = bool
+  })
+  default = null
+}
+variable "provider_literal_environment" { type = map(string) }
 variable "backend_runtime_overrides" {
   type    = map(string)
   default = {}

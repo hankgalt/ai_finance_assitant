@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
+from pydantic import ValidationError
 
+from ai_finance_assistant.core.diagnostics import (
+    UnexpectedApplicationError,
+    record_unexpected,
+)
 from ai_finance_assistant.persistence.checkpoints import (
     Closeable,
     create_postgres_checkpointer,
@@ -31,6 +37,10 @@ from ai_finance_assistant.persistence.repositories import ApplicationRepository
 from ai_finance_assistant.providers.durable_cache import HistoricalCacheRepository
 
 
+class PersistenceOperatorError(RuntimeError):
+    """Expected refusal for an unsupported persistence operator configuration."""
+
+
 def migrate(
     settings: PersistenceConfiguration,
     *,
@@ -39,6 +49,18 @@ def migrate(
     retention_role: str | None = None,
     schema: str = "public",
 ) -> dict[str, Any]:
+    """Advance the configured store and checkpoint schema to the required version.
+
+    ``settings`` selects SQLite or PostgreSQL and owns connection configuration. PostgreSQL
+    callers may supply the reviewed bootstrap/runtime/retention roles and schema so this operation
+    installs only the migration-owned default and owner-bootstrap grants before applying DDL.
+    The function opens and closes all database/checkpointer resources, may mutate application and
+    checkpoint schemas transactionally, and returns a bounded readiness mapping. Invalid partial
+    role selections raise ``ValueError``; database, migration, privilege, or checkpoint failures
+    propagate through their domain/adaptor contracts. It does not select a deployment transaction,
+    obtain operator approval, or create infrastructure evidence.
+    """
+
     if (runtime_role is None) != (retention_role is None):
         raise ValueError("Runtime and retention roles must be configured together.")
     if bootstrap_role is not None and runtime_role is None:
@@ -93,6 +115,15 @@ def migrate(
 
 
 def status(settings: PersistenceConfiguration) -> dict[str, Any]:
+    """Read current application and checkpoint readiness without applying schema changes.
+
+    The function opens the configured database, reads the application schema version, and for
+    PostgreSQL verifies the checkpoint schema through its read-only verifier. A missing or
+    incompatible checkpoint schema is represented as ``checkpoint_schema_ready=false`` while
+    connection and unexpected adapter failures propagate. The opened database is always closed;
+    no DDL, privilege, retention, or operator-record mutation occurs.
+    """
+
     database = configured_database(settings)
     try:
         checkpoint_ready = settings.storage_backend == "sqlite"
@@ -108,15 +139,45 @@ def status(settings: PersistenceConfiguration) -> dict[str, Any]:
         database.close()
 
 
+def verify(settings: PersistenceConfiguration) -> dict[str, Any]:
+    """Require the configured application and checkpoint schemas to be exactly ready.
+
+    This is the read-only Cloud Run reuse probe used by the deployment operator. It delegates to
+    :func:`status`, returns the same bounded mapping only when the current and expected application
+    versions match and the checkpoint schema is ready, and otherwise raises ``MigrationError``.
+    It performs no migration, setup, privilege change, or evidence write; the surrounding
+    infrastructure operator owns external-execution approval and immutable provenance.
+    """
+
+    result = status(settings)
+    if not result["application_schema_ready"] or not result["checkpoint_schema_ready"]:
+        raise MigrationError("Managed schema verification failed.")
+    return result
+
+
 def run_retention(
     settings: PersistenceConfiguration,
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    """Delete expired managed-PostgreSQL application and provider-cache records.
+
+    ``settings`` must select PostgreSQL with the approved disabled response cache; ``now`` may
+    freeze the observed timestamp for deterministic qualification. The operation requires the
+    exact application and checkpoint schemas, deletes expired Session/checkpoint/provider rows,
+    returns bounded deletion counts, and closes every resource. Unsupported configuration raises
+    ``PersistenceOperatorError`` and storage/checkpoint failures propagate. This scheduled
+    lifecycle is unrelated to migration reuse and cannot establish schema evidence.
+    """
+
     if settings.storage_backend != "postgres":
-        raise RuntimeError("Scheduled retention is reserved for managed PostgreSQL storage.")
+        raise PersistenceOperatorError(
+            "Scheduled retention is reserved for managed PostgreSQL storage."
+        )
     if settings.response_cache_adapter != "disabled":
-        raise RuntimeError("Managed retention requires the approved disabled response cache.")
+        raise PersistenceOperatorError(
+            "Managed retention requires the approved disabled response cache."
+        )
     database = configured_database(settings)
     checkpoint_resource: Closeable | None = None
     try:
@@ -154,28 +215,61 @@ def run_retention(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run one persistence operator command with bounded terminal failure behavior.
+
+    Arguments select ``migrate``, read-only ``status``, strict read-only ``verify``, or
+    ``retention``. Environment-backed settings are validated once. Successful output is one JSON
+    object. Expected configuration/migration refusals return 2 without a traceback; an already
+    recorded unexpected application error or a final unclassified exception returns 1 with one
+    safe diagnostic identifier. Interrupt and process-exit signals retain native control flow.
+    """
+
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("migrate", "status", "retention"))
+    parser.add_argument("command", choices=("migrate", "status", "verify", "retention"))
     args = parser.parse_args(argv)
-    settings = PersistenceOperatorSettings()
-    if args.command == "migrate":
-        result = migrate(
-            settings,
-            bootstrap_role=settings.postgres_bootstrap_role,
-            runtime_role=settings.postgres_runtime_role,
-            retention_role=settings.postgres_retention_role,
-            schema=settings.postgres_schema,
+    try:
+        settings = PersistenceOperatorSettings()
+        if args.command == "migrate":
+            result = migrate(
+                settings,
+                bootstrap_role=settings.postgres_bootstrap_role,
+                runtime_role=settings.postgres_runtime_role,
+                retention_role=settings.postgres_retention_role,
+                schema=settings.postgres_schema,
+            )
+        elif args.command == "status":
+            result = status(settings)
+        elif args.command == "verify":
+            result = verify(settings)
+        else:
+            result = run_retention(settings)
+    except UnexpectedApplicationError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    except (MigrationError, PersistenceOperatorError, ValidationError) as error:
+        print(f"Finance persistence operation refused: {error}", file=sys.stderr)
+        return 2
+    except Exception as error:
+        unexpected = record_unexpected(
+            error,
+            component="persistence-operator",
+            operation="entrypoint",
         )
-    elif args.command == "status":
-        result = status(settings)
-    else:
-        result = run_retention(settings)
+        print(str(unexpected), file=sys.stderr)
+        return 1
     print(json.dumps(result, sort_keys=True))
     return 0
 
 
 def configured_database(settings: PersistenceConfiguration) -> ApplicationDatabase:
-    """Open the application database selected by validated operator settings."""
+    """Open the validated SQLite or PostgreSQL adapter selected by ``settings``.
+
+    The returned adapter owns a live database connection and must be closed by the caller.
+    PostgreSQL receives only the validated secret DSN and pool/timeout bounds; this function does
+    not migrate, verify, log, or persist those values. Configuration invariants are expected to
+    have been enforced by the settings model, while connection failures propagate from the
+    selected adapter.
+    """
 
     if settings.storage_backend == "sqlite":
         return SQLiteDatabase(
@@ -198,6 +292,14 @@ def _status(
     *,
     checkpoint_ready: bool,
 ) -> dict[str, Any]:
+    """Return the bounded readiness projection for one already-open database.
+
+    The function reads the current schema version, compares it with the adapter's expected
+    version, and combines that result with the caller-provided checkpoint readiness. It performs no
+    connection management or mutation and returns no DSN, identity, schema contents, or other
+    protected value. Database read failures propagate unchanged.
+    """
+
     current = database.schema_version()
     return {
         "backend": settings.storage_backend,

@@ -1,10 +1,14 @@
 # Finance infrastructure Python package
 
-This independently installable package owns Finance GCP project operations, credential-free
-Terraform plan qualification, GCP project and Cloud Run target readback, and
-fail-before-destruction guards. It also owns the Slice 4 Cloud Run attachment configuration,
-all-or-none provider-readback adapter, credential-free Candidate qualification operator, and
-operator checks. It depends only on
+This independently installable package currently owns Finance GCP project operations,
+credential-free Terraform plan qualification, GCP project and Cloud Run target readback, and
+fail-before-destruction guards. It also owns the M12-W4 Cloud Run attachment configuration,
+all-or-none provider-readback adapter, profile-selected Candidate/dirty qualification operator, and
+operator checks. M12-W5 Stage 1 adds deployment-profile resolution, complete private live-provider
+requirements validation, credential-free predecessor activation recording/validation, metadata-
+only Secret Manager version checks, and one bounded private preflight result. Checkpoint 4 adds the
+post-migration live-provider capability operator, provider-specific rights reconfirmation, exact
+enabled-version verification, and immutable private non-payload activation evidence. It depends only on
 infrastructure-specific libraries and never imports the FastAPI/LangGraph application package.
 Attachment plan and provider readback require internal ingress, exact edge-caller IAM, and an
 enabled provider-derived HTTPS `run.app` URI. The URI is necessary for Shared Edge resolution and
@@ -33,26 +37,160 @@ host/subnet grants; this package never performs those platform mutations.
 scope, billing account, bounded monthly-budget selection, and the global non-secret `FA_DEBUG`
 operator preference. The top-level Makefile safely injects only that diagnostic preference into
 infrastructure operator targets; it is not exported into verification or application test
-processes, and an explicit process value overrides the file. `.env/.finance.env` now accepts only
-allow-listed non-secret diagnostic/observability
-overrides. Deployment stage, source/attachment revisions, immutable images, service identities,
+processes, and an explicit process value overrides the file. `.env/.finance.env` accepts the
+non-secret `AIFA_PROVIDER_MODE`/`AIFA_MODEL_MODE` selector pair, optional
+`AIFA_MODEL_PROVIDER`/`AIFA_MODEL` overrides, an optional exact
+`AIFA_PREDECESSOR_DEPLOYMENT_ID`, optional positive numeric existing provider-secret version
+selectors, and allow-listed diagnostic/observability overrides. Process values may
+override only the diagnostic settings; deployment selectors come from this file or the interactive
+deployment-profile resolver. Deployment stage,
+source/attachment revisions, immutable images, service identities,
 database/Qdrant outputs, Platform inputs, migration readback, paths, and digests are derived or
-generated into immutable operator records. Provider and model mode are fixed to `credential_free`
-for the Slice 4 transaction. Slice 5 uses a separate immutable activation record for the
-owner-only live-provider profile and proves restoration to credential-free; provider credentials
-and every other secret payload remain outside both files and enter Secret Manager only through
-that separately approved path.
+generated into immutable operator records. M12-W5 Stage 1 now resolves provider and model mode
+before profile-specific preflight, and Stage 3.1 consumes the newest approved compatible durable
+result to create either a credential-free or live immutable intent/profile. Successful future live
+qualification leaves `live` as the desired staging profile; credential-free restoration is not an
+M12-W5 condition. Provider
+credentials and every other secret payload remain outside both files and enter Secret Manager only
+through the separately approved path.
 
-Before starting Candidate or Release qualification, run
-`make app-platform-candidate-preflight QUALIFICATION_KIND=candidate` for a pushed non-`main`
-Candidate revision or use `QUALIFICATION_KIND=release` for an exact pushed `main` revision. The
-read-only gate requires a clean worktree, exact `HEAD` at its configured upstream, working GitHub
+### M12-W5 staged extension
+
+M12-W5 extends the existing transaction in seven dependent, independently reviewable phases:
+profile resolution followed by profile-aware preflight; immutable live intent/profile;
+foundation-owned provider
+secret metadata; a post-migration capability-activation operation; live-aware attachment
+resolution/apply/readback; profile-aware Candidate qualification; and verified durable schema
+reuse at the existing migration/evidence seam. The Platform bundle step and all unrelated
+execution stages remain structurally unchanged. All seven phases are implemented and
+deterministically tested on the M12-W5 work branch. The granular operator flow may continue
+through bundle import, image preparation, foundation deployment, migration, capability activation,
+attachment resolution/apply/readback, registration verification, and credential-free or live
+qualification. This repository state does not itself satisfy the external live Candidate exit
+gate.
+
+Foundation now owns durable model, market, and news Secret Manager containers and their stable
+non-secret metadata. Layer input derives the three IDs from the version-controlled live-provider
+configuration for every new profile, and a live transaction additionally must match its immutable
+preflight contract digest and IDs. The resources use the selected foundation region, durable
+labels, deletion protection, and `prevent_destroy`; exact-plan and output policy reject incomplete
+or payload/version-bearing metadata. Metadata validation treats GCP resource names containing the
+intent-bound textual project ID or canonical numeric project number as the same exact project and
+rejects every other project selector. This adds no provider-specific foundation prompt. The
+implemented capability-activation operation pauses for direct Secret Manager payload entry only
+when necessary. It first names the provider and requires approval to open that provider's exact GCP
+Secret Manager versions page, then separately asks the operator to continue after creating an
+enabled version. It verifies the resulting exact positive version without reading its payload,
+separately reconfirms OpenAI, market, and Tavily rights and limits, displays a terminal-safe
+projection of its complete private record, and writes it after approval before attachment
+resolution. Account references, Secret Manager IDs, exact console URLs, and exact numeric selectors
+remain redacted in terminal output.
+Metadata discovery uses only `gcloud secrets versions list SECRET` and
+`gcloud secrets versions describe VERSION --secret=SECRET`; it never invokes version access.
+Exact replay redescribes the three
+versions and returns unchanged; credential-free intent skips without provider access. Attachments
+own only the selected release's runtime settings, exact secret-version references, and runtime
+access grants. Fresh readback verifies both Cloud Run targets and every provider-secret IAM policy.
+A credential-free attachment may therefore remove runtime bindings without deleting the durable
+capability.
+
+Before starting Candidate or Release qualification, run the shared preflight. Make accepts no
+provider-mode or model-mode parameter. Deployment execution reads optional `AIFA_PROVIDER_MODE` and
+`AIFA_MODEL_MODE` selectors from `.env/.finance.env`, then interactively resolves missing selectors:
+
+```bash
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
+```
+
+After the direct command displays the complete resolved profile and a terminal-safe review
+projection, it asks whether to preserve that successful result as owner-private history. The
+projection shows whether provider accounts and secret selectors are configured, but redacts
+provider account references, Secret Manager IDs, and exact numeric selectors. The complete private
+record retains those protected metadata values for deterministic Stage 3.1 consumption.
+Approval creates a new
+mode-0600
+`.operator-records/staging/preflight/<qualification-kind>/<run-id>/records/preflight-result.json`;
+declining leaves no preflight-history record and does not turn successful preflight checks into a
+failure. Historical activation normalization, when needed, remains an independent immutable
+transaction record. The
+complete Candidate wizard inherits approval to preserve this record and therefore does not repeat
+that prompt. No temporary result copy, `PREFLIGHT_RESULT_FILE`, or result-path operator input
+exists. `app-platform-deployment-intent` discovers the unique newest canonical durable record for
+the requested qualification kind by embedded `resolved_at`, validates the current source/snapshot,
+project, and kind without falling back to an older record, displays the same terminal-safe review
+projection, and asks whether to use that exact digest. It then stores a canonical copy at
+`inputs/preflight-result.json` in the immutable transaction.
+
+Only an empty/negative live-mode prompt answer selects `credential_free`. After a positive live
+answer, an empty response to `Select live model mode (openai_live)` accepts that displayed default;
+a non-empty unsupported mode or other missing live input is an error. Use
+`QUALIFICATION_KIND=release` only for an exact pushed `main`
+revision. The externally read-only gate requires a clean worktree, exact `HEAD` at its configured upstream,
+working GitHub
 CLI authentication, one active gcloud account, an active gcloud project equal to
 `FA_GCP_PROJECT_ID`, working application-default credentials, and an exact project-number,
 parent, billing, lifecycle, and service readback matching `.env/.gcp.env`, plus the exact Cloud Run
 service-agent project-policy binding. It then runs the current M12 Terraform and two-attachment
 contract gate. In normal mode, authenticated identities, billing details, tokens, and raw provider
 output are not printed.
+
+For `live`, Stage 1 reads the version-controlled
+`contracts/deployment/live-provider-configuration.v1.json` baseline. That configuration-only
+contract contains the selected OpenAI/Massive/Tavily profile, active provider-policy binding,
+owner-only constraints, workload budgets/rates/deadline, cost ceilings, and stable secret IDs. Its
+extraction provenance explicitly inherits neither historical qualification nor historical cloud
+state. It owns neither target environment nor secret replication placement. Optional
+`AIFA_MODEL_PROVIDER`, `AIFA_MODEL_MODE`, and `AIFA_MODEL` values from `.env/.finance.env` override
+the baseline selection before validation and review. The operator must confirm current accounts,
+terms, rights, policies, budgets, and cost limits during every live preflight. Select the modes in
+`.env/.finance.env` and add model overrides only when needed:
+
+```dotenv
+AIFA_PROVIDER_MODE=live
+AIFA_MODEL_MODE=openai_live
+# AIFA_MODEL_PROVIDER=openai
+# AIFA_MODEL=gpt-6.1-sol
+# AIFA_PREDECESSOR_DEPLOYMENT_ID=20261205T070416Z-ab52a1bfca82-r35
+```
+
+Then run preflight without a requirements-file or predecessor-file argument:
+
+```bash
+make app-platform-candidate-preflight \
+  QUALIFICATION_KIND=candidate
+```
+
+Live preflight uses a valid `AIFA_PREDECESSOR_DEPLOYMENT_ID` only when its deterministic Candidate
+or Release path contains a successful credential-free Application Activation Record for the
+selected project. An omitted, malformed, record-missing, or wrong-project value causes one exact
+deployment-ID prompt. The prompted transaction uses an existing record unchanged; if it is absent,
+preflight verifies a successful credential-free Candidate qualification and every bound local
+Finance artifact, writes the same closed activation schema used by registration verification, and
+continues without reading the App Platform repository or cloud state. Preflight verifies the
+recorded source exists and never accepts an operator-supplied record path.
+For each model, selected market, and news secret, it lists only Secret Manager metadata. An absent
+container or a container with no enabled version is recorded as `not_materialized`; one enabled
+version is derived, while multiple enabled versions require `.finance.env` or interactive
+selection. No planned version is invented and no `secrets versions access` operation is permitted.
+Capability activation must later prove exact enabled positive numeric versions before attachment
+resolution.
+
+After a credential-free Application Release has complete target readback, verify durable App
+Platform registration and create or exactly reuse its predecessor activation record with the one
+operator command:
+
+```bash
+make app-platform-registration-verify \
+  DEPLOYMENT_ID=<credential-free-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=/absolute/path/to/apps-platform
+```
+
+This command validates the stored canonical `api`/`web` readback and durable Platform registration,
+then writes only
+`records/application-activation.v1.json` inside the ignored private transaction. It does not call
+Terraform, mutate cloud or Platform state, require qualification, or permit a dirty transaction to
+become a predecessor.
 
 Candidate preflight is the first complete adopter of the repository error-handling and diagnostic
 logging standard. Its project-file, Git, GitHub CLI, and gcloud adapters classify process/filesystem
@@ -100,13 +238,23 @@ dedicated machine document. Interactive prompts, Make recipe output, and the hum
 copy remain presentation output and are never parsed. Standalone intent creation does not require
 the result-file variable.
 
+M12-W5 Stage 1 replaces the fixed credential-free preflight presentation with the resolved profile
+and terminal-safe provider, foundation, runtime-binding, and IAM effects. Make does not
+synthesize a default for an omitted profile parameter. The bounded no-overwrite mode-0600 result
+contains the exact source/project, resolved profile, complete live requirements when applicable,
+predecessor activation digest, secret metadata outcomes, current provider-policy digest, and
+effects; it contains no secret/provider payload, authenticated identity, prompt, or raw command
+output. Stage 3.1 consumes that exact result without another profile default or resolution prompt;
+its separate approval prompt confirms which discovered record will be bound into the intent.
+
 Each transaction has separate `records/`, `inputs/`, `terraform/bootstrap/`,
 `terraform/delivery/`, `terraform/foundation/`, `terraform/attachments/`, `migration/`,
 `knowledge/`, `attachments/`, `handoff/`, and `qualification/`
 directories. JSON records and imported documents are mode 0600; directories are mode 0700. No
 mutable `latest` pointer is authoritative. `finance-deployment-operator-records.v1` defines intent,
 runtime-profile, application-validated Platform projection, provenance-verified image publication,
-knowledge-release operation binding, generated attachment-resolution, bootstrap-backend selection,
+knowledge-release operation binding, live-provider capability activation, generated
+attachment-resolution, bootstrap-backend selection,
 resumable first-bootstrap local-apply checkpoint, validated-plan, exact apply-result, and bounded
 Terraform-output shapes. It also closes the approved database-privilege operation, successful
 grant/cleanup result, and bounded failed-migration attempt records. Binary saved plans and rendered
@@ -224,6 +372,9 @@ bootstrap, delivery, Artifact Registry authentication and digest-preserving imag
 foundation, knowledge release, database privileges, schema migration, attachment resolution, the
 complete `api`/`web` attachment layer, and all-or-none target readback. It stops before Application
 Handoff Request creation and never calls App Platform registration or Candidate qualification.
+Knowledge release accepts the intent-selected credential-free or live runtime profile without
+activating application model, market, or news providers; its collection-release contract retains
+the separate credential-free provider-execution boundary.
 Every existing approval remains authoritative. An exact rerun revalidates completed provider and
 record evidence and returns `unchanged`; a missing stage resumes, while partial, stale, or
 conflicting evidence fails closed. The complete Candidate wizard delegates this entire preparation
@@ -248,8 +399,8 @@ Handoff Request. It invokes no App Platform repository task and stops with the d
 bundle, and handoff-request paths. The operator must then switch manually to the App Platform
 operator identity and repository for Platform-owned handoff compilation and registration.
 
-Verify the complete Candidate registration in place, without copying Platform-owned artifacts or
-writing a Finance record:
+Verify the complete Candidate registration in place, without copying Platform-owned artifacts, and
+create or exactly reuse its bounded Finance activation record:
 
 ```bash
 make app-platform-registration-verify \
@@ -257,9 +408,10 @@ make app-platform-registration-verify \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
 ```
 
-This read-only qualification check binds the Finance request to the durable current handoff family,
-registration record, compiled generation, provider readback, and stable active-generation pointer.
-It is independent of owner bootstrap.
+This Platform-read-only check binds the Finance request to the durable current handoff family,
+registration record, compiled generation, provider readback, and stable active-generation pointer,
+then writes `records/application-activation.v1.json` through the shared closed contract. It is
+independent of owner bootstrap.
 
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
@@ -305,8 +457,9 @@ assertion, issuer, subject, email, session material, database configuration, or 
 The operator does not read or execute r24's residual bootstrap job, challenge secret, service
 account, database user, deployment records, or Platform registration artifacts.
 
-After the owner exists and registration verification passes, qualify the exact credential-free
-Candidate through the live App Platform staging route:
+After the owner exists and registration verification passes, qualify the exact credential-free or
+live Candidate through the App Platform staging route. The same entry point may exercise a dirty
+transaction diagnostically:
 
 ```bash
 make app-platform-candidate-qualify \
@@ -314,30 +467,43 @@ make app-platform-candidate-qualify \
   APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
 ```
 
-The task requires an exact clean, pushed Candidate source and asks for explicit approval before
-live checks or synthetic application writes. It directly reuses the registration-verification
-implementation; freshly rereads both Cloud Run services and IAM policies; proves anonymous Shared
-Edge admission and both direct origins are denied; rereads the runtime and destroyed Qdrant
-release-key versions, schema-v6 migration execution, and absence of temporary Cloud SQL Data
-API/IAM capability; and exercises missing, active, stale, partial, and mismatched
+The task derives its profile from the immutable transaction and asks for explicit approval before
+provider checks or synthetic application writes. Candidate mode requires an exact clean, pushed
+source plus the release's own successful Application Activation Record; dirty mode rebinds its
+source snapshot, labels success `diagnostic_passed`, writes no qualification record, and satisfies
+no baseline. The operator directly reuses registration verification; freshly rereads both Cloud
+Run services, their IAM policies, and the three provider-secret IAM policies when live; proves
+anonymous Shared Edge admission and both direct origins are denied; rereads the runtime and
+destroyed Qdrant release-key versions, schema-v6 migration execution, and absence of temporary
+Cloud SQL Data API/IAM capability; and exercises missing, active, stale, partial, and mismatched
 detachment-evidence refusal entirely in memory without invoking a mutation. It then opens headed
 Chrome for App Platform login and runs the deployed owner product journey across the root `web`
-mount and longest-match `/api` mount. The credential-free runner supplies the exact synthetic
-market fixture's start and end dates, so its historical-data assertion is deterministic and does
-not drift with the operator workstation clock.
+mount and longest-match `/api` mount. Both profiles use one fixed historical-market window so the
+provenance assertion does not drift with the operator workstation date.
+
+Live qualification rebinds the successful Live Provider Capability activation, current
+rights/policy/configuration and request-budget requirements, exact enabled numeric model/market/news
+secret versions, backend-only runtime bindings and grants, and the release's own registration and
+target validation. The browser requires ready model/market/news dependencies, measured OpenAI
+usage, non-synthetic selected-market provenance, attributed Tavily sources, privacy-filtered
+RunEvents, complete product parity, accessibility, and cleanup. The approval display identifies
+the selected providers and budgets and warns that the journey consumes bounded provider quota.
 
 The browser creates only synthetic qualification state and must delete every created Session and
 product artifact before it can succeed. Browser media and authentication state are disabled. Its
 temporary least-data result is consumed and removed; raw provider documents, URLs, assertions,
 identity values, prompts, application values, and browser state are not retained. The operator
 rereads both targets, runtime cleanup, and the active registration after the browser journey and
-fails if any changed. Only complete success creates mode-0600
+fails if any changed. Only complete Candidate success creates mode-0600
 `qualification/candidate-result.v1.json`; an exact later invocation returns that immutable result
-as `unchanged` without another approval or browser ceremony.
+as `unchanged` without another approval or browser ceremony. Dirty success always remains in
+memory and may be rerun.
 
 This Finance-owned target runs no App Platform command, Terraform plan/apply, provider-profile
 transition, owner bootstrap, detachment, destruction, generation rollback, or restoration. A
 Candidate result is neither Accepted Source staging evidence nor production qualification.
+Successful live qualification leaves the deployed live profile unchanged; rollback/restoration and
+Accepted Source Release qualification remain M12-W6 work.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 
@@ -384,14 +550,45 @@ it may contain SQL or identities and must not be enabled in shared, retained, CI
 logs. Successful provider payloads and secret values are never reflected. The equivalent direct
 CLI flag is `--debug`.
 
-`app-platform-migrate` refuses to execute without the successful privilege-result record and binds
-its digest into `migration/readback.v1.json`. It also refuses while an exact migration execution is
-active. A successful exact readback is idempotent and returns `unchanged`; a failed retry records
-only the exact execution name, bounded provider reason, integer task exit codes, source/image, and
-timestamps under `migration/attempts/`. Migration also consumes the shared `FA_DEBUG` control and
-reports its current phase, provider exit/output sizes, response shape, and allow-listed provider
-error codes. Raw provider messages, logs, environments, DSNs, identities, SQL, and secret payloads
-are neither persisted nor reflected. Failed attempts never create success evidence.
+`app-platform-migrate` refuses to proceed without the successful privilege-result record and binds
+its digest into the current `migration/readback.v2.json`. It also refuses while an exact migration
+execution is active. Before mutation, it searches owner-private history for the newest successful
+readback that identifies the same project, region, Cloud SQL instance/database, schema version, and
+fixed migration job. When found, the operator may approve the current backend image's strict
+read-only `persistence.cli verify` execution. Only exact application-schema-v6 and checkpoint
+readiness reaches a second approval to reuse; approval records `result_mode=reused`, the stable
+Finance schema-contract digest, current image/privilege/job/execution bindings, and source
+deployment/readback provenance. The prior record is never copied. Missing or declined reuse keeps
+the explicit idempotent migration prompt and records `result_mode=migrated`; failed read-only
+verification stops without silently running migration. A successful exact v2 readback is
+idempotent and returns `unchanged`; a failed migration retry records only the exact execution name,
+bounded provider reason, integer task exit codes, source/image, and timestamps under
+`migration/attempts/`. Historical v1 records remain readable reuse inputs. Candidate qualification
+freshly requires the recorded execution's image and `verify|migrate` command to agree with the
+result mode. The operation consumes the shared `FA_DEBUG` control and reports its current phase,
+provider exit/output sizes, response shape, and allow-listed provider error codes. Raw provider
+messages, logs, environments, database values, DSNs, identities, SQL, and secret payloads are
+neither persisted nor reflected. Failed attempts never create success evidence.
+
+For a live intent, activate the durable provider capability after migration and before attachment
+resolution:
+
+```bash
+make app-platform-live-provider-capability-activate DEPLOYMENT_ID=<id>
+```
+
+The operation requires exact live intent/preflight, current policy/configuration digests,
+foundation output metadata and output-record evidence, and successful schema-v6 migration. If a
+required secret has no enabled version, it pauses once while the owner enters the payload directly
+through Google Secret Manager; the process never accepts a payload and then performs only a
+metadata recheck. A preflight-selected version must still be enabled, one unambiguous version is
+derived, and multiple enabled versions require an exact positive selector. The operator separately
+reconfirms current OpenAI, selected-market, and Tavily rights, limits, and cost posture, reviews a
+terminal-safe projection, and approves the complete private record's immutable mode-0600 creation at
+`records/live-provider-capability-activation.v1.json`. Exact replay redescribes all three versions
+and returns `unchanged`. The shared credential-free sequence returns `skipped` without provider
+access. This operation creates no runtime binding, runtime IAM grant, attachment, registration, or
+qualification result.
 
 The shared diagnostics interface is being adopted incrementally as execution flows are changed.
 Candidate preflight owns the first canonical unexpected-error presentation path; project
@@ -410,20 +607,25 @@ Before attachment Terraform input is compiled, run
 persisted migration readback and binds the digest of that exact stored JSON mapping. It does not
 rehash Pydantic's normalized serialization, so equivalent timestamp rendering (for example
 `+00:00` versus `Z`) cannot produce a false immutable-record disagreement. The command then checks
-only the transaction-bound Qdrant runtime-secret version state and writes the resolution once. An
+the transaction-bound Qdrant runtime-secret version and, for live, all three activation-bound
+provider versions by metadata only, and writes the resolution once. An
 exact existing resolution is rederived with its original observation time and returns `unchanged`;
 a conflicting record is never overwritten. The migration producer and resolver share the same
 closed readback model. New readbacks omit the retired owner-bootstrap schema-read proof; a version-1
 readback that contains its historical value `true` remains replay-compatible and is normalized
 away, while `false` and every unrelated extra field remain invalid.
+For live, the resolution binds the capability digest, provider container IDs, closed non-secret
+runtime projection, and exact numeric versions. Credential-free resolution contains no live runtime
+projection or activation digest.
 
-After Slice 4 producers populate an exact transaction, run
+After M12-W4 producers populate an exact transaction, run
 `make app-platform-attachment-input-check DEPLOYMENT_ID=<id>` to validate `.gcp.env`, intent,
 runtime profile, generated values, Platform input, and migration readback after the shared
 read-only `platform-connect-check` passes. Deterministic document validation itself makes no
 provider mutation.
 `make app-platform-attachments-readback DEPLOYMENT_ID=<id>` performs read-only `gcloud` service and
-IAM reads and writes the canonical `attachments/readback.v1.json` only when both `api` and `web`
+IAM reads and, for new checkpoint-5 records, provider-secret IAM reads. It writes the canonical
+`attachments/readback.v1.json` only when both `api` and `web` plus the complete provider posture
 pass together. Service-level annotations are normalized from both the Cloud Run v2 `annotations`
 shape and the Knative `metadata.annotations` shape emitted by `gcloud run services describe`; a
 revision-template marker is rejected. Both targets must also retain internal-only ingress. On an

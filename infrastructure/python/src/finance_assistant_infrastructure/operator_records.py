@@ -10,9 +10,10 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -27,6 +28,11 @@ from pydantic import (
 
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
+
+if TYPE_CHECKING:
+    from finance_assistant_infrastructure.deployment_profile import (
+        DeploymentProfilePreflightResult,
+    )
 
 Digest = Annotated[
     str,
@@ -55,10 +61,13 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_OPERATOR_RECORDS_ROOT = REPO_ROOT / ".operator-records"
 INTENT_RELATIVE_PATH = Path("records/deployment-intent.v1.json")
 RUNTIME_PROFILE_RELATIVE_PATH = Path("records/runtime-profile.v1.json")
+PREFLIGHT_RESULT_RELATIVE_PATH = Path("records/preflight-result.json")
+PREFLIGHT_INPUT_RELATIVE_PATH = Path("inputs/preflight-result.json")
 RESOLUTION_RELATIVE_PATH = Path("records/attachment-resolution.v1.json")
 INTEGRATION_INPUT_RELATIVE_PATH = Path("inputs/finance-infrastructure-integration-input.v1.json")
 PLATFORM_BUNDLE_RELATIVE_PATH = Path("inputs/platform-integration-bundle.v3.json")
-MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
+MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v2.json")
+LEGACY_MIGRATION_READBACK_RELATIVE_PATH = Path("migration/readback.v1.json")
 DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH = Path("migration/database-privilege-operation.v1.json")
 DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH = Path("migration/database-privilege-result.v1.json")
 DATABASE_PRIVILEGE_POLICY_RELATIVE_PATH = Path("migration/database-privileges.sql")
@@ -66,6 +75,9 @@ DATABASE_PRIVILEGE_VERIFICATION_RELATIVE_PATH = Path(
     "migration/database-privileges-verification.sql"
 )
 MIGRATION_ATTEMPTS_RELATIVE_PATH = Path("migration/attempts")
+LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH = Path(
+    "records/live-provider-capability-activation.v1.json"
+)
 KNOWLEDGE_EVIDENCE_RELATIVE_PATH = Path("knowledge/release-evidence.v1.json")
 KNOWLEDGE_CONTRACT_RELATIVE_PATH = Path("knowledge/release-contract.v1.json")
 KNOWLEDGE_OPERATION_RELATIVE_PATH = Path("knowledge/release-operation.v1.json")
@@ -111,6 +123,21 @@ class _ClosedModel(BaseModel):
 RecordModel = TypeVar("RecordModel", bound=BaseModel)
 
 
+@dataclass(frozen=True)
+class PreflightResultSelection:
+    """Newest validated durable Stage 1 result selected for one intent execution.
+
+    ``path`` is the canonical append-only history location, ``result`` is the closed validated
+    non-secret profile record, and ``digest`` binds its canonical content. Constructing this value
+    performs no mutation; ``OperatorRecordStore.latest_preflight_result`` owns filesystem access,
+    path validation, deterministic ordering, and expected refusal behavior.
+    """
+
+    path: Path
+    result: DeploymentProfilePreflightResult
+    digest: Digest
+
+
 class RuntimeProfile(_ClosedModel):
     """Immutable non-secret runtime profile frozen with one deployment intent."""
 
@@ -120,8 +147,9 @@ class RuntimeProfile(_ClosedModel):
     target_environment: Literal["staging"] = "staging"
     qualification_kind: QualificationKind
     deployment_stage: DeploymentStage
-    provider_mode: Literal["credential_free"] = "credential_free"
-    model_mode: Literal["credential_free"] = "credential_free"
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    preflight_result_digest: Digest | None = None
     backend_overrides: dict[str, str] = Field(default_factory=dict)
     secret_payloads_recorded: Literal[False] = False
 
@@ -131,6 +159,11 @@ class RuntimeProfile(_ClosedModel):
 
         if self.deployment_stage != _deployment_stage(self.qualification_kind):
             raise ValueError("runtime stage does not match qualification kind")
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free":
+                raise ValueError("credential-free runtime requires credential-free model mode")
+        elif self.model_mode != "openai_live" or self.preflight_result_digest is None:
+            raise ValueError("live runtime requires a bound live preflight result")
         unsupported = sorted(set(self.backend_overrides) - SAFE_RUNTIME_OVERRIDE_KEYS)
         if unsupported:
             raise ValueError(f"runtime profile contains unsupported keys: {', '.join(unsupported)}")
@@ -162,6 +195,13 @@ class DeploymentIntent(_ClosedModel):
         le=2_147_483_647,
     )
     runtime_profile_digest: Digest
+    provider_mode: Literal["credential_free", "live"] | None = None
+    model_mode: Literal["credential_free", "openai_live"] | None = None
+    preflight_result_digest: Digest | None = None
+    provider_policy_digest: Digest | None = None
+    live_provider_configuration_digest: Digest | None = None
+    predecessor_activation_digest: Digest | None = None
+    predecessor_deployment_id: DeploymentId | None = None
     authenticated_gcloud_account: str = Field(min_length=3, max_length=320)
     approved_at: AwareDatetime
     approved: Literal[True] = True
@@ -191,11 +231,121 @@ class DeploymentIntent(_ClosedModel):
                 raise ValueError("first attachment revision must be one")
         elif self.attachment_revision != self.previous_attachment_revision + 1:
             raise ValueError("attachment revision must immediately follow its predecessor")
+        preflight_binding = (
+            self.provider_mode,
+            self.model_mode,
+            self.provider_policy_digest,
+        )
+        if self.preflight_result_digest is None:
+            if any(value is not None for value in preflight_binding) or any(
+                value is not None
+                for value in (
+                    self.live_provider_configuration_digest,
+                    self.predecessor_activation_digest,
+                    self.predecessor_deployment_id,
+                )
+            ):
+                raise ValueError("unbound intent cannot contain preflight-derived values")
+        elif any(value is None for value in preflight_binding):
+            raise ValueError("bound intent requires complete preflight identity")
+        elif self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_configuration_digest,
+                    self.predecessor_activation_digest,
+                    self.predecessor_deployment_id,
+                )
+            ):
+                raise ValueError("credential-free intent contains live preflight evidence")
+        elif (
+            self.model_mode != "openai_live"
+            or self.live_provider_configuration_digest is None
+            or self.predecessor_activation_digest is None
+            or self.predecessor_deployment_id is None
+        ):
+            raise ValueError("live intent preflight evidence is incomplete")
+        return self
+
+
+class ProviderSecretMetadata(_ClosedModel):
+    """Foundation-owned provider secret container IDs without versions or payloads."""
+
+    model: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    market: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    news: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+
+    @model_validator(mode="after")
+    def validate_distinct_ids(self) -> ProviderSecretMetadata:
+        """Require a separate durable container for every required provider role."""
+
+        if len({self.model, self.market, self.news}) != 3:
+            raise ValueError("provider secret metadata requires three distinct containers")
+        return self
+
+
+class RuntimeSecretBinding(_ClosedModel):
+    """One backend environment name bound to an exact numeric secret version."""
+
+    environment_variable: str = Field(pattern=r"^AIFA_[A-Z0-9_]+$")
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
+    version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class LiveProviderRuntimeProjection(_ClosedModel):
+    """Complete non-secret backend projection for one live Application Release."""
+
+    model_provider: Literal["openai"] = "openai"
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    market_provider: Literal["alpha_vantage", "massive"]
+    news_provider: Literal["tavily"] = "tavily"
+    model_request_budget: StrictInt = Field(ge=1, le=24)
+    market_request_budget: StrictInt = Field(ge=1, le=100)
+    market_requests_per_minute: StrictInt = Field(ge=1, le=600)
+    news_request_budget: StrictInt = Field(ge=1, le=100)
+    news_requests_per_minute: StrictInt = Field(ge=1, le=600)
+    run_deadline_seconds: StrictInt = Field(ge=5, le=300)
+    market_entitlement: str = Field(min_length=1, max_length=512)
+    news_entitlement: str = Field(min_length=1, max_length=512)
+    model_secret: RuntimeSecretBinding
+    market_secret: RuntimeSecretBinding
+    news_secret: RuntimeSecretBinding
+    durable_provider_cache_allowed: Literal[False] = False
+    automatic_fallback_allowed: Literal[False] = False
+    feature_entitlement_status: Literal["not_implemented_out_of_scope"] = (
+        "not_implemented_out_of_scope"
+    )
+    secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_bindings(self) -> LiveProviderRuntimeProjection:
+        """Bind each selected provider to its only accepted runtime environment name."""
+
+        expected_market_environment = {
+            "alpha_vantage": "AIFA_ALPHA_VANTAGE_API_KEY",
+            "massive": "AIFA_MASSIVE_API_KEY",
+        }[self.market_provider]
+        expected_environments = (
+            "AIFA_OPENAI_API_KEY",
+            expected_market_environment,
+            "AIFA_TAVILY_API_KEY",
+        )
+        bindings = (self.model_secret, self.market_secret, self.news_secret)
+        if tuple(binding.environment_variable for binding in bindings) != expected_environments:
+            raise ValueError("live-provider runtime secret environment does not match selection")
+        if len({binding.id for binding in bindings}) != 3:
+            raise ValueError("live-provider runtime requires three distinct secret containers")
         return self
 
 
 class AttachmentResolution(_ClosedModel):
-    """Immutable generated values required to compile one attachment plan."""
+    """Immutable generated values required to compile one attachment plan.
+
+    Historical checkpoint-4 credential-free records omit the provider fields and continue to load
+    with their explicit credential-free defaults. Every newly generated record includes foundation
+    secret metadata; a live record additionally binds one immutable capability activation and its
+    complete backend-only runtime projection. The record contains selectors only, never payloads.
+    """
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-attachment-resolution"] = "finance-attachment-resolution"
@@ -215,8 +365,44 @@ class AttachmentResolution(_ClosedModel):
     qdrant_url: str = Field(pattern=r"^https://[^\s]+$")
     qdrant_secret_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     qdrant_secret_version: str = Field(pattern=r"^[1-9][0-9]*$")
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
+    provider_secret_metadata: ProviderSecretMetadata | None = None
+    live_provider_capability_activation_digest: Digest | None = None
+    live_provider_runtime: LiveProviderRuntimeProjection | None = None
     resolved_at: AwareDatetime
     secret_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_provider_projection(self) -> AttachmentResolution:
+        """Require complete live projection or an explicitly binding-free credential-free one."""
+
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_capability_activation_digest,
+                    self.live_provider_runtime,
+                )
+            ):
+                raise ValueError("credential-free resolution contains live-provider projection")
+        elif (
+            self.model_mode != "openai_live"
+            or self.provider_secret_metadata is None
+            or self.live_provider_capability_activation_digest is None
+            or self.live_provider_runtime is None
+        ):
+            raise ValueError("live attachment resolution is incomplete")
+        if self.provider_secret_metadata is not None and self.live_provider_runtime is not None:
+            expected = self.provider_secret_metadata
+            runtime = self.live_provider_runtime
+            if (
+                runtime.model_secret.id != expected.model
+                or runtime.market_secret.id != expected.market
+                or runtime.news_secret.id != expected.news
+            ):
+                raise ValueError("live runtime secret bindings disagree with foundation metadata")
+        return self
 
 
 class ImagePublicationRecord(_ClosedModel):
@@ -291,6 +477,13 @@ class CandidateQualificationOutcome(_ClosedModel):
         "anonymous_and_direct_origin_denial",
         "detachment_refusal",
         "credential_free_runtime",
+        "live_provider_capability",
+        "live_provider_rights_and_budgets",
+        "live_provider_readiness",
+        "live_model_usage",
+        "live_market_provenance",
+        "live_news_attribution",
+        "log_and_trace_redaction",
         "knowledge_and_schema",
         "temporary_capability_cleanup",
         "owner_app_platform_identity",
@@ -304,7 +497,7 @@ class CandidateQualificationOutcome(_ClosedModel):
 
 
 class CandidateQualificationResult(_ClosedModel):
-    """Immutable secret-free result for one exact credential-free M12 Candidate."""
+    """Immutable least-data result for one exact credential-free or live M12 Candidate."""
 
     contract_version: Literal[1] = 1
     document_kind: Literal["finance-app-platform-candidate-qualification"] = (
@@ -327,15 +520,19 @@ class CandidateQualificationResult(_ClosedModel):
     frontend_image: ImageReference
     handoff_digest: Digest
     handoff_request_digest: Digest
+    application_activation_digest: Digest | None = None
     attachment_readback_digest: Digest
+    live_provider_capability_activation_digest: Digest | None = None
+    provider_policy_digest: Digest | None = None
+    live_provider_configuration_digest: Digest | None = None
     knowledge_release_evidence_digest: Digest
     migration_readback_digest: Digest
     database_privilege_result_digest: Digest
     registration_generation: StrictInt = Field(ge=1, le=2_147_483_647)
     registration_generation_digest: Digest
     active_revision_name: str = Field(pattern=r"^app-platform-edge-g[1-9][0-9]*-[0-9a-f]{12}$")
-    provider_mode: Literal["credential_free"] = "credential_free"
-    model_mode: Literal["credential_free"] = "credential_free"
+    provider_mode: Literal["credential_free", "live"] = "credential_free"
+    model_mode: Literal["credential_free", "openai_live"] = "credential_free"
     outcomes: tuple[CandidateQualificationOutcome, ...]
     cleanup: Literal["passed"] = "passed"
     failures: tuple[str, ...] = ()
@@ -346,6 +543,8 @@ class CandidateQualificationResult(_ClosedModel):
             "owner-only Candidate qualification; ordinary-user admission remains unqualified",
             "live providers are not enabled or called by this credential-free result",
             "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+            "future market-data Feature Entitlement is not implemented or qualified",
+            "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
         ],
         ...,
     ]
@@ -360,13 +559,14 @@ class CandidateQualificationResult(_ClosedModel):
     def validate_complete_result(self) -> CandidateQualificationResult:
         """Require the complete canonical successful outcome set and no failure residue."""
 
-        expected = (
+        common_prefix = (
             "source_and_transaction",
             "active_registration",
             "attachment_posture",
             "anonymous_and_direct_origin_denial",
             "detachment_refusal",
-            "credential_free_runtime",
+        )
+        common_suffix = (
             "knowledge_and_schema",
             "temporary_capability_cleanup",
             "owner_app_platform_identity",
@@ -376,15 +576,60 @@ class CandidateQualificationResult(_ClosedModel):
             "accessibility",
             "synthetic_state_cleanup",
         )
+        credential_free_expected = (
+            *common_prefix,
+            "credential_free_runtime",
+            *common_suffix,
+        )
+        live_expected = (
+            *common_prefix,
+            "live_provider_capability",
+            "live_provider_rights_and_budgets",
+            "live_provider_readiness",
+            "live_model_usage",
+            "live_market_provenance",
+            "live_news_attribution",
+            "log_and_trace_redaction",
+            *common_suffix,
+        )
+        expected = (
+            credential_free_expected if self.provider_mode == "credential_free" else live_expected
+        )
         if tuple(outcome.name for outcome in self.outcomes) != expected:
             raise ValueError("Candidate qualification outcomes are incomplete or unordered")
         if self.failures or self.warnings or self.skips:
             raise ValueError("qualified Candidate result cannot contain unresolved findings")
-        expected_limitations = (
-            "owner-only Candidate qualification; ordinary-user admission remains unqualified",
-            "live providers are not enabled or called by this credential-free result",
-            "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
-        )
+        if self.provider_mode == "credential_free":
+            if self.model_mode != "credential_free" or any(
+                value is not None
+                for value in (
+                    self.live_provider_capability_activation_digest,
+                    self.provider_policy_digest,
+                    self.live_provider_configuration_digest,
+                )
+            ):
+                raise ValueError("credential-free Candidate contains live-provider evidence")
+            expected_limitations = (
+                "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+                "live providers are not enabled or called by this credential-free result",
+                "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
+            )
+        else:
+            if self.model_mode != "openai_live" or any(
+                value is None
+                for value in (
+                    self.application_activation_digest,
+                    self.live_provider_capability_activation_digest,
+                    self.provider_policy_digest,
+                    self.live_provider_configuration_digest,
+                )
+            ):
+                raise ValueError("live Candidate evidence is incomplete")
+            expected_limitations = (
+                "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+                "future market-data Feature Entitlement is not implemented or qualified",
+                "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
+            )
         if self.limitations != expected_limitations:
             raise ValueError("Candidate qualification limitations are incomplete or unordered")
         return self
@@ -458,10 +703,72 @@ class MigrationAttemptRecord(_ClosedModel):
 
 
 class SecretVersionBinding(_ClosedModel):
-    """Non-secret Secret Manager resource and positive numeric version binding."""
+    """Protected Secret Manager resource metadata and positive numeric version binding."""
 
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,255}$")
     version: str = Field(pattern=r"^[1-9][0-9]*$")
+
+
+class LiveProviderCapabilityActivationRecord(_ClosedModel):
+    """Immutable proof that the durable staging live-provider capability is ready.
+
+    The private record contains non-payload selections, exact dependency digests, positive enabled
+    Secret Manager version selectors, and current operator attestations. It deliberately records
+    no provider payload, runtime environment binding, or runtime IAM grant; those release-specific
+    effects remain owned by the later attachments checkpoint. Protected resource IDs and selectors
+    are never terminal presentation fields.
+    """
+
+    contract_version: Literal[1] = 1
+    document_kind: Literal["finance-live-provider-capability-activation"] = (
+        "finance-live-provider-capability-activation"
+    )
+    deployment_id: DeploymentId
+    application_source_revision: SourceRevision
+    target_environment: Literal["staging"] = "staging"
+    qualification_kind: QualificationKind
+    project_id: str = Field(pattern=r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+    project_number: str = Field(pattern=r"^[1-9][0-9]{5,18}$")
+    provider_mode: Literal["live"] = "live"
+    model_mode: Literal["openai_live"] = "openai_live"
+    model_provider: Literal["openai"] = "openai"
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    market_provider: Literal["alpha_vantage", "massive"]
+    news_provider: Literal["tavily"] = "tavily"
+    intent_digest: Digest
+    runtime_profile_digest: Digest
+    preflight_result_digest: Digest
+    live_requirements_digest: Digest
+    provider_policy_digest: Digest
+    live_provider_configuration_digest: Digest
+    foundation_output_record_digest: Digest
+    foundation_output_digest: Digest
+    migration_readback_digest: Digest
+    model_secret: SecretVersionBinding
+    market_secret: SecretVersionBinding
+    news_secret: SecretVersionBinding
+    rights_reconfirmed_at: AwareDatetime
+    activated_at: AwareDatetime
+    status: Literal["succeeded"] = "succeeded"
+    automatic_fallback_allowed: Literal[False] = False
+    feature_entitlement_status: Literal["not_implemented_out_of_scope"] = (
+        "not_implemented_out_of_scope"
+    )
+    runtime_bindings_created: Literal[False] = False
+    runtime_iam_grants_created: Literal[False] = False
+    secret_payloads_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+
+    @model_validator(mode="after")
+    def validate_activation(self) -> LiveProviderCapabilityActivationRecord:
+        """Require distinct containers and a non-retroactive activation timestamp."""
+
+        secret_ids = (self.model_secret.id, self.market_secret.id, self.news_secret.id)
+        if len(set(secret_ids)) != 3:
+            raise ValueError("live-provider activation requires three distinct secret resources")
+        if self.activated_at < self.rights_reconfirmed_at:
+            raise ValueError("live-provider activation predates its rights confirmation")
+        return self
 
 
 class QualifiedKnowledgeReleaseSource(_ClosedModel):
@@ -896,13 +1203,35 @@ def build_runtime_profile(
     *,
     qualification_kind: QualificationKind,
     runtime_overrides: Mapping[str, str],
+    preflight_result: DeploymentProfilePreflightResult | None = None,
+    preflight_result_digest: str | None = None,
 ) -> RuntimeProfile:
-    """Derive the fixed M12 credential-free runtime profile from bounded overrides."""
+    """Derive one runtime profile from bounded overrides and an optional Stage 1 result.
+
+    Existing credential-free transactions that predate M12-W5 remain representable when both
+    preflight arguments are absent. New intent execution supplies the validated durable Stage 1
+    result and its canonical digest; live mode is never constructible without that binding. The
+    function performs no file, provider, prompt, environment, or mutation operation.
+    """
 
     deployment_stage = _deployment_stage(qualification_kind)
+    if (preflight_result is None) != (preflight_result_digest is None):
+        raise OperatorRecordError("runtime profile preflight binding is incomplete")
+    if preflight_result is not None:
+        if preflight_result.qualification_kind != qualification_kind:
+            raise OperatorRecordError("runtime profile preflight qualification kind disagrees")
+        if document_digest(preflight_result) != preflight_result_digest:
+            raise OperatorRecordError("runtime profile preflight digest disagrees")
     return RuntimeProfile(
         qualification_kind=qualification_kind,
         deployment_stage=deployment_stage,
+        provider_mode=(
+            preflight_result.provider_mode if preflight_result is not None else "credential_free"
+        ),
+        model_mode=(
+            preflight_result.model_mode if preflight_result is not None else "credential_free"
+        ),
+        preflight_result_digest=preflight_result_digest,
         backend_overrides=dict(sorted(runtime_overrides.items())),
     )
 
@@ -917,11 +1246,42 @@ def build_deployment_intent(
     previous_attachment_revision: int | None,
     runtime_profile: RuntimeProfile,
     approved_at: datetime,
+    preflight_result: DeploymentProfilePreflightResult | None = None,
 ) -> DeploymentIntent:
-    """Build one immutable intent after all displayed values receive approval."""
+    """Build one immutable intent after all displayed values receive approval.
+
+    New M12-W5 executions pass the exact selected Stage 1 model already bound by the runtime
+    profile. Legacy credential-free test and historical construction may omit it only when the
+    runtime profile has no preflight digest. The function validates all source, project, profile,
+    and digest relationships in memory and performs no external access or mutation.
+    """
 
     if approved_at.tzinfo is None or approved_at.utcoffset() is None:
         raise OperatorRecordError("approval time must be timezone-aware")
+    if (preflight_result is None) != (runtime_profile.preflight_result_digest is None):
+        raise OperatorRecordError("deployment intent preflight binding is incomplete")
+    if preflight_result is not None:
+        bindings = {
+            "qualification kind": preflight_result.qualification_kind == qualification_kind,
+            "source revision": (
+                preflight_result.application_source_revision == repository_state.revision
+            ),
+            "source snapshot": (
+                preflight_result.source_snapshot_digest == repository_state.source_snapshot_digest
+            ),
+            "project ID": preflight_result.project_id == project_id,
+            "project number": preflight_result.project_number == project_number,
+            "provider mode": preflight_result.provider_mode == runtime_profile.provider_mode,
+            "model mode": preflight_result.model_mode == runtime_profile.model_mode,
+            "digest": (
+                document_digest(preflight_result) == runtime_profile.preflight_result_digest
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "deployment intent preflight disagrees: " + ", ".join(failures)
+            )
     attachment_revision = (previous_attachment_revision or 0) + 1
     timestamp = approved_at.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     deployment_id = f"{timestamp}-{repository_state.revision[:12]}-r{attachment_revision}"
@@ -940,6 +1300,27 @@ def build_deployment_intent(
             attachment_revision=attachment_revision,
             previous_attachment_revision=previous_attachment_revision,
             runtime_profile_digest=document_digest(runtime_profile),
+            provider_mode=(
+                preflight_result.provider_mode if preflight_result is not None else None
+            ),
+            model_mode=(preflight_result.model_mode if preflight_result is not None else None),
+            preflight_result_digest=runtime_profile.preflight_result_digest,
+            provider_policy_digest=(
+                preflight_result.provider_policy_digest if preflight_result is not None else None
+            ),
+            live_provider_configuration_digest=(
+                preflight_result.live_provider_configuration_digest
+                if preflight_result is not None
+                else None
+            ),
+            predecessor_activation_digest=(
+                preflight_result.predecessor_activation_digest
+                if preflight_result is not None
+                else None
+            ),
+            predecessor_deployment_id=(
+                preflight_result.predecessor_deployment_id if preflight_result is not None else None
+            ),
             authenticated_gcloud_account=authenticated_gcloud_account,
             approved_at=approved_at,
         )
@@ -963,6 +1344,118 @@ class OperatorRecordStore:
         return (
             self.root / intent.target_environment / intent.qualification_kind / intent.deployment_id
         )
+
+    def preflight_record_path(
+        self,
+        result: DeploymentProfilePreflightResult,
+    ) -> Path:
+        """Return the canonical append-only history path for one validated Stage 1 result.
+
+        The embedded aware timestamp and source revision derive the run identifier. This method
+        performs no filesystem access or mutation and never treats a mutable pointer or file
+        modification time as ordering authority.
+        """
+
+        timestamp = result.resolved_at.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        record_id = f"{timestamp}-{result.application_source_revision[:12]}"
+        return (
+            self.root
+            / "staging"
+            / "preflight"
+            / result.qualification_kind
+            / record_id
+            / PREFLIGHT_RESULT_RELATIVE_PATH
+        )
+
+    def latest_preflight_result(
+        self,
+        qualification_kind: QualificationKind,
+        *,
+        diagnostics: OperatorDiagnostics | None = None,
+    ) -> PreflightResultSelection:
+        """Load the newest canonical durable preflight result for one qualification kind.
+
+        Every discovered append-only record is required to be an owner-private regular file whose
+        closed content agrees with its deterministic path and requested qualification kind. The
+        newest result is selected by its embedded aware ``resolved_at`` value, never filesystem
+        modification time. A missing set, malformed or misplaced record, or tied newest timestamp
+        is an expected ``OperatorRecordError``. Unexpected filesystem/parser failures are recorded
+        once when diagnostics are supplied. No file, provider, environment, or cloud state is
+        changed.
+        """
+
+        from finance_assistant_infrastructure.deployment_profile import (
+            DeploymentProfilePreflightResult,
+        )
+
+        qualification_root = self.root / "staging" / "preflight" / qualification_kind
+        try:
+            if not qualification_root.exists():
+                raise OperatorRecordError(
+                    "no approved preflight result exists for the requested qualification kind"
+                )
+            history_directories = (
+                self.root,
+                self.root / "staging",
+                self.root / "staging" / "preflight",
+                qualification_root,
+            )
+            for directory in history_directories:
+                if (
+                    directory.is_symlink()
+                    or not directory.is_dir()
+                    or directory.stat().st_mode & 0o077
+                ):
+                    raise OperatorRecordError("preflight result root is not owner-private")
+            paths = sorted(
+                qualification_root.glob(f"*/{PREFLIGHT_RESULT_RELATIVE_PATH.as_posix()}")
+            )
+            if not paths:
+                raise OperatorRecordError(
+                    "no approved preflight result exists for the requested qualification kind"
+                )
+            selections: list[PreflightResultSelection] = []
+            for path in paths:
+                for directory in (path.parent.parent, path.parent):
+                    if (
+                        directory.is_symlink()
+                        or not directory.is_dir()
+                        or directory.stat().st_mode & 0o077
+                    ):
+                        raise OperatorRecordError("preflight result path is not owner-private")
+                result = _read_model(
+                    path,
+                    DeploymentProfilePreflightResult,
+                    "preflight result",
+                )
+                if result.qualification_kind != qualification_kind:
+                    raise OperatorRecordError(
+                        "preflight result disagrees with its qualification namespace"
+                    )
+                if path != self.preflight_record_path(result):
+                    raise OperatorRecordError("preflight result disagrees with its canonical path")
+                selections.append(
+                    PreflightResultSelection(
+                        path=path,
+                        result=result,
+                        digest=document_digest(result),
+                    )
+                )
+            newest_at = max(selection.result.resolved_at for selection in selections)
+            newest = [
+                selection for selection in selections if selection.result.resolved_at == newest_at
+            ]
+            if len(newest) != 1:
+                raise OperatorRecordError("newest preflight result is ambiguous")
+            return newest[0]
+        except OperatorRecordError:
+            raise
+        except OSError as error:
+            raise OperatorRecordError("preflight result history could not be inspected") from error
+        except Exception as error:
+            if diagnostics is None:
+                raise
+            raise diagnostics.unexpected("select-preflight-result", error) from error
 
     def latest_attachment_revision(
         self, target_environment: Literal["staging"] = "staging"
@@ -1007,11 +1500,49 @@ class OperatorRecordStore:
         self,
         intent: DeploymentIntent,
         runtime_profile: RuntimeProfile,
+        preflight_result: DeploymentProfilePreflightResult | None = None,
     ) -> Path:
-        """Atomically create one private immutable transaction directory."""
+        """Atomically create one private immutable transaction directory.
+
+        A preflight-bound intent requires the exact validated Stage 1 model and stores a canonical
+        copy under ``inputs/``. Legacy credential-free records without a preflight digest remain
+        writable for deterministic compatibility tests and readable historical transactions. The
+        operation creates only the new owner-private transaction and never modifies its selected
+        durable preflight-history source.
+        """
 
         if document_digest(runtime_profile) != intent.runtime_profile_digest:
             raise OperatorRecordError("runtime profile digest does not match deployment intent")
+        if (preflight_result is None) != (intent.preflight_result_digest is None):
+            raise OperatorRecordError("deployment transaction preflight binding is incomplete")
+        if preflight_result is not None:
+            bindings = {
+                "intent digest": (
+                    document_digest(preflight_result) == intent.preflight_result_digest
+                ),
+                "runtime digest": (
+                    document_digest(preflight_result) == runtime_profile.preflight_result_digest
+                ),
+                "qualification kind": (
+                    preflight_result.qualification_kind == intent.qualification_kind
+                ),
+                "source revision": (
+                    preflight_result.application_source_revision
+                    == intent.application_source_revision
+                ),
+                "source snapshot": (
+                    preflight_result.source_snapshot_digest == intent.source_snapshot_digest
+                ),
+                "project ID": preflight_result.project_id == intent.project_id,
+                "project number": preflight_result.project_number == intent.project_number,
+                "provider mode": preflight_result.provider_mode == intent.provider_mode,
+                "model mode": preflight_result.model_mode == intent.model_mode,
+            }
+            failures = sorted(name for name, valid in bindings.items() if not valid)
+            if failures:
+                raise OperatorRecordError(
+                    "deployment transaction preflight disagrees: " + ", ".join(failures)
+                )
         destination = self.deployment_directory(intent)
         if destination.exists():
             raise OperatorRecordError("deployment transaction already exists")
@@ -1027,6 +1558,11 @@ class OperatorRecordStore:
                 temporary / RUNTIME_PROFILE_RELATIVE_PATH,
                 runtime_profile.model_dump(mode="json"),
             )
+            if preflight_result is not None:
+                _write_private_json(
+                    temporary / PREFLIGHT_INPUT_RELATIVE_PATH,
+                    preflight_result.model_dump(mode="json"),
+                )
             for relative in (
                 Path("inputs"),
                 Path("terraform/bootstrap"),
@@ -1041,9 +1577,15 @@ class OperatorRecordStore:
             ):
                 (temporary / relative).mkdir(mode=0o700, parents=True, exist_ok=True)
             os.replace(temporary, destination)
+        except OperatorRecordError:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
         except OSError as error:
             shutil.rmtree(temporary, ignore_errors=True)
             raise OperatorRecordError("deployment transaction could not be created") from error
+        except Exception:
+            shutil.rmtree(temporary, ignore_errors=True)
+            raise
         return destination
 
     def load_intent(self, deployment_directory: Path) -> DeploymentIntent:
@@ -1075,6 +1617,54 @@ class OperatorRecordStore:
         ):
             raise OperatorRecordError("runtime profile disagrees with deployment intent")
         return profile
+
+    def load_preflight_result(
+        self,
+        deployment_directory: Path,
+    ) -> DeploymentProfilePreflightResult:
+        """Load and cross-check the exact Stage 1 result bound into one new transaction.
+
+        Historical credential-free transactions without this M12-W5 binding are refused by this
+        accessor but remain loadable through their intent and runtime-profile accessors. The method
+        reads only the canonical owner-private transaction input and performs no mutation or
+        provider access.
+        """
+
+        from finance_assistant_infrastructure.deployment_profile import (
+            DeploymentProfilePreflightResult,
+        )
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        if intent.preflight_result_digest is None or profile.preflight_result_digest is None:
+            raise OperatorRecordError("deployment transaction has no bound preflight result")
+        result = _read_model(
+            directory / PREFLIGHT_INPUT_RELATIVE_PATH,
+            DeploymentProfilePreflightResult,
+            "deployment preflight input",
+        )
+        bindings = {
+            "intent digest": document_digest(result) == intent.preflight_result_digest,
+            "runtime digest": document_digest(result) == profile.preflight_result_digest,
+            "qualification kind": result.qualification_kind == intent.qualification_kind,
+            "source revision": (
+                result.application_source_revision == intent.application_source_revision
+            ),
+            "source snapshot": result.source_snapshot_digest == intent.source_snapshot_digest,
+            "project ID": result.project_id == intent.project_id,
+            "project number": result.project_number == intent.project_number,
+            "provider mode": (
+                result.provider_mode == intent.provider_mode == profile.provider_mode
+            ),
+            "model mode": result.model_mode == intent.model_mode == profile.model_mode,
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "deployment preflight input disagrees: " + ", ".join(failures)
+            )
+        return result
 
     def find_deployment(self, deployment_id: str) -> Path:
         """Resolve one exact transaction ID without a mutable latest/current pointer."""
@@ -1295,13 +1885,20 @@ class OperatorRecordStore:
         directory: Path,
         record: CandidateQualificationResult,
     ) -> dict[str, bool]:
-        """Return every local immutable binding required by a Candidate result."""
+        """Return every local immutable binding required by a Candidate result.
+
+        Both profile families bind the same source, images, Platform integration, handoff,
+        attachment, knowledge, migration, and cleanup records. New results also bind the release's
+        own Application Activation Record. Live results additionally bind the transaction-copied
+        policy/configuration and successful capability activation; historical credential-free
+        results without the later activation digest remain readable.
+        """
 
         intent = self.load_intent(directory)
         profile = self.load_runtime_profile(directory)
         images = self.load_image_publication(directory)
         integration = self.load_platform_integration(directory)
-        return {
+        bindings = {
             "Candidate": intent.qualification_kind == "candidate",
             "deployment": record.deployment_id == intent.deployment_id,
             "source revision": record.application_source_revision
@@ -1315,6 +1912,8 @@ class OperatorRecordStore:
             == integration.integration_bundle_digest,
             "intent": record.intent_digest == document_digest(intent),
             "runtime profile": record.runtime_profile_digest == document_digest(profile),
+            "provider mode": record.provider_mode == profile.provider_mode,
+            "model mode": record.model_mode == profile.model_mode,
             "image publication": record.image_publication_digest == document_digest(images),
             "backend image": record.backend_image == images.backend_image,
             "frontend image": record.frontend_image == images.frontend_image,
@@ -1346,6 +1945,72 @@ class OperatorRecordStore:
                 "Finance database privilege result",
             ),
         }
+        if record.application_activation_digest is not None:
+            from finance_assistant_infrastructure.deployment_profile import (
+                ApplicationActivationRecord,
+            )
+
+            activation = ApplicationActivationRecord.model_validate(
+                read_private_json(
+                    directory / "records/application-activation.v1.json",
+                    "Application Activation Record",
+                )
+            )
+            bindings["application activation"] = (
+                record.application_activation_digest == document_digest(activation)
+            )
+            bindings.update(
+                {
+                    "activation deployment": activation.deployment_id == intent.deployment_id,
+                    "activation source": (
+                        activation.application_source_revision == intent.application_source_revision
+                    ),
+                    "activation Candidate": activation.qualification_kind == "candidate",
+                    "activation project": activation.project_id == intent.project_id,
+                    "activation project number": (
+                        activation.project_number == intent.project_number
+                    ),
+                    "activation provider mode": (activation.provider_mode == profile.provider_mode),
+                    "activation model mode": activation.model_mode == profile.model_mode,
+                    "activation intent": activation.intent_digest == document_digest(intent),
+                    "activation runtime profile": (
+                        activation.runtime_profile_digest == document_digest(profile)
+                    ),
+                    "activation attachment readback": (
+                        activation.attachment_readback_digest == record.attachment_readback_digest
+                    ),
+                    "activation handoff": activation.handoff_digest == record.handoff_digest,
+                    "activation generation": (
+                        activation.registration_generation == record.registration_generation
+                    ),
+                    "activation generation digest": (
+                        activation.registration_generation_digest
+                        == record.registration_generation_digest
+                    ),
+                }
+            )
+        if record.provider_mode == "live":
+            capability = self.load_live_provider_capability_activation(directory)
+            preflight = self.load_preflight_result(directory)
+            bindings.update(
+                {
+                    "live-provider capability activation": (
+                        record.live_provider_capability_activation_digest
+                        == document_digest(capability)
+                    ),
+                    "provider policy": (
+                        record.provider_policy_digest
+                        == capability.provider_policy_digest
+                        == preflight.provider_policy_digest
+                    ),
+                    "live-provider configuration": (
+                        record.live_provider_configuration_digest
+                        == capability.live_provider_configuration_digest
+                        == preflight.live_provider_configuration_digest
+                    ),
+                }
+            )
+        return bindings
 
     def write_candidate_qualification(
         self,
@@ -1652,6 +2317,175 @@ class OperatorRecordStore:
             raise OperatorRecordError("database privilege result disagrees")
         return record
 
+    def _validate_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+        record: LiveProviderCapabilityActivationRecord,
+    ) -> None:
+        """Rebind one activation record to every immutable local prerequisite.
+
+        The canonical transaction and a closed non-secret activation record are inputs. The method
+        reads the intent, runtime profile, copied preflight result, foundation output and its digest
+        record, and successful migration readback. It performs no provider access or mutation and
+        returns ``None`` only when every digest, provider selection, secret ID, optional preflight
+        version, and rights timestamp agrees. Any missing or contradictory prerequisite raises
+        ``OperatorRecordError`` before a record can be accepted or reused.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        profile = self.load_runtime_profile(directory)
+        preflight = self.load_preflight_result(directory)
+        requirements = preflight.live_requirements
+        if requirements is None:
+            raise OperatorRecordError("live-provider activation requires live preflight inputs")
+        foundation_output_path = directory / "terraform/foundation/output.json"
+        foundation_output = read_private_json(
+            foundation_output_path,
+            "foundation Terraform output",
+        )
+        foundation_record = _read_model(
+            directory / "records/foundation-output.v1.json",
+            TerraformOutputRecord,
+            "foundation Terraform output record",
+        )
+        migration = read_private_json(
+            directory / MIGRATION_READBACK_RELATIVE_PATH,
+            "Finance migration readback",
+        )
+        configured_versions = {
+            "model": requirements.model.secret.version,
+            "market": requirements.market.secret.version,
+            "news": requirements.news.secret.version,
+        }
+        selected_versions = {
+            "model": record.model_secret.version,
+            "market": record.market_secret.version,
+            "news": record.news_secret.version,
+        }
+        foundation_entry = foundation_output.get("foundation")
+        foundation_value = (
+            foundation_entry.get("value") if isinstance(foundation_entry, Mapping) else None
+        )
+        foundation_secrets = (
+            foundation_value.get("live_provider_secrets")
+            if isinstance(foundation_value, Mapping)
+            else None
+        )
+        foundation_secret_ids = (
+            {
+                role: metadata.get("secret_id")
+                for role, metadata in foundation_secrets.items()
+                if isinstance(role, str) and isinstance(metadata, Mapping)
+            }
+            if isinstance(foundation_secrets, Mapping)
+            else {}
+        )
+        selected_secret_ids = {
+            "model": record.model_secret.id,
+            "market": record.market_secret.id,
+            "news": record.news_secret.id,
+        }
+        expected_secret_ids = {
+            "model": requirements.model.secret.secret_id,
+            "market": requirements.market.secret.secret_id,
+            "news": requirements.news.secret.secret_id,
+        }
+        bindings = {
+            "deployment": record.deployment_id == intent.deployment_id,
+            "source revision": (
+                record.application_source_revision == intent.application_source_revision
+            ),
+            "qualification kind": record.qualification_kind == intent.qualification_kind,
+            "project": record.project_id == intent.project_id,
+            "project number": record.project_number == intent.project_number,
+            "live intent": intent.provider_mode == profile.provider_mode == "live",
+            "live model mode": intent.model_mode == profile.model_mode == "openai_live",
+            "intent digest": record.intent_digest == document_digest(intent),
+            "runtime profile digest": (record.runtime_profile_digest == document_digest(profile)),
+            "preflight digest": record.preflight_result_digest == document_digest(preflight),
+            "requirements digest": (
+                record.live_requirements_digest == document_digest(requirements)
+            ),
+            "provider policy": (
+                record.provider_policy_digest
+                == intent.provider_policy_digest
+                == preflight.provider_policy_digest
+            ),
+            "provider configuration": (
+                record.live_provider_configuration_digest
+                == intent.live_provider_configuration_digest
+                == preflight.live_provider_configuration_digest
+            ),
+            "foundation output kind": foundation_record.plan_kind == "foundation",
+            "foundation output deployment": (
+                foundation_record.deployment_id == intent.deployment_id
+            ),
+            "foundation output record": (
+                record.foundation_output_record_digest == document_digest(foundation_record)
+            ),
+            "foundation output digest": (
+                record.foundation_output_digest
+                == foundation_record.output_digest
+                == file_digest(foundation_output_path, "foundation Terraform output")
+            ),
+            "foundation secret IDs": (
+                foundation_secret_ids == selected_secret_ids == expected_secret_ids
+            ),
+            "migration": record.migration_readback_digest == document_digest(migration),
+            "model selection": (
+                record.model_provider == requirements.model.provider
+                and record.model_mode == requirements.model.model_mode
+                and record.model == requirements.model.model
+            ),
+            "market selection": record.market_provider == requirements.market.provider,
+            "news selection": record.news_provider == requirements.news.provider,
+            "rights timestamp": record.rights_reconfirmed_at >= requirements.rights_reviewed_at,
+            "feature entitlement": (
+                record.feature_entitlement_status == requirements.feature_entitlement_status
+            ),
+            "automatic fallback": (
+                record.automatic_fallback_allowed == requirements.automatic_fallback_allowed
+            ),
+            "configured versions": all(
+                configured is None or selected_versions[role] == configured
+                for role, configured in configured_versions.items()
+            ),
+        }
+        failures = sorted(name for name, valid in bindings.items() if not valid)
+        if failures:
+            raise OperatorRecordError(
+                "live-provider capability activation disagrees: " + ", ".join(failures)
+            )
+
+    def write_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+        record: LiveProviderCapabilityActivationRecord,
+    ) -> Path:
+        """Append one successful capability activation after all local bindings validate."""
+
+        directory = self._require_directory(deployment_directory)
+        self._validate_live_provider_capability_activation(directory, record)
+        path = directory / LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH
+        _write_private_json(path, record.model_dump(mode="json"))
+        return path
+
+    def load_live_provider_capability_activation(
+        self,
+        deployment_directory: Path,
+    ) -> LiveProviderCapabilityActivationRecord:
+        """Load and rebind one immutable live-provider capability activation record."""
+
+        directory = self._require_directory(deployment_directory)
+        record = _read_model(
+            directory / LIVE_PROVIDER_CAPABILITY_ACTIVATION_RELATIVE_PATH,
+            LiveProviderCapabilityActivationRecord,
+            "live-provider capability activation",
+        )
+        self._validate_live_provider_capability_activation(directory, record)
+        return record
+
     def write_migration_attempt(
         self,
         deployment_directory: Path,
@@ -1803,6 +2637,17 @@ class OperatorRecordStore:
             "migration readback": resolution.migration_readback_digest
             == document_digest(migration),
         }
+        if intent.provider_mode == "live":
+            activation = self.load_live_provider_capability_activation(directory)
+            bindings["live-provider capability activation"] = (
+                resolution.live_provider_capability_activation_digest == document_digest(activation)
+            )
+        else:
+            bindings["credential-free provider projection"] = (
+                resolution.provider_mode == "credential_free"
+                and resolution.live_provider_capability_activation_digest is None
+                and resolution.live_provider_runtime is None
+            )
         failures = sorted(name for name, valid in bindings.items() if not valid)
         if failures:
             raise OperatorRecordError(f"attachment resolution disagrees: {', '.join(failures)}")

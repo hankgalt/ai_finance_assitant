@@ -15,7 +15,8 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
 	app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
-	app-platform-migrate app-platform-attachment-resolution app-platform-images-publish \
+	app-platform-migrate app-platform-live-provider-capability-activate \
+	app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify app-platform-candidate-qualify bootstrap-owner \
 	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
@@ -43,6 +44,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-layer-output \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create \
+	app-platform-live-provider-capability-activate \
 	app-platform-handoff-create \
 	app-platform-registration-verify app-platform-candidate-qualify \
 	deploy-prepare-finance \
@@ -241,6 +243,7 @@ app-platform-infrastructure-check: infrastructure-format-check infrastructure-py
 	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.foundation_plan
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan --input ../../backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.live.synthetic.v1.json
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_delivery_workflows.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Run both the historical M11 and current M12 infrastructure regression gates.
@@ -274,22 +277,28 @@ rotate-qdrant-runtime-key-staging:
 	app-platform-bundle-import app-platform-source-images-create \
 	app-platform-layer-deploy app-platform-image-publish \
 	finance-knowledge-release app-platform-database-privileges \
-	app-platform-migrate app-platform-attachment-resolution \
+	app-platform-migrate app-platform-live-provider-capability-activate \
+	app-platform-attachment-resolution \
 	app-platform-attachments-readback
 
 ### Finance deployment & platform handoff runs preflight
 app-platform-candidate-runs-preflight:
-	@echo "Running Finance handoff-preparation preflight checks...\n"
-	@echo "\n Running verification...\n"
-	$(MAKE) verify
-	@echo "\n Running GCP project check...\n"
-	$(MAKE) gcp-project-check
-	@echo "\n Running Finance $(QUALIFICATION_KIND) source/project preflight...\n"
-	$(MAKE) app-platform-candidate-preflight QUALIFICATION_KIND="$(QUALIFICATION_KIND)"
+	@echo "Running Finance handoff-preparation preflight checks..."
+	@echo
+	@echo "Resolving and validating the deployment profile..."
+	@$(MAKE) app-platform-candidate-preflight \
+		QUALIFICATION_KIND="$(QUALIFICATION_KIND)" \
+		$(if $(filter true,$(PREFLIGHT_RECORD_APPROVED)),PREFLIGHT_RECORD_APPROVED=true,)
+	@echo
+	@echo "Running verification..."
+	@$(MAKE) verify
+	@echo
+	@echo "Running GCP project check..."
+	@$(MAKE) gcp-project-check
 
 ## Create one approved immutable staging Candidate, Release, or dirty-test deployment intent.
 app-platform-deployment-intent:
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_cli \
 		intent-create \
 		--qualification-kind "$(QUALIFICATION_KIND)" \
 		--target-environment "$(TARGET_ENVIRONMENT)" $(if $(strip $(DEPLOYMENT_INTENT_RESULT_FILE)),--result-file "$(abspath $(DEPLOYMENT_INTENT_RESULT_FILE))",)
@@ -334,12 +343,19 @@ app-platform-database-privileges:
 	$(MAKE) platform-connect-check
 	./infrastructure/terraform/scripts/app-platform-database-privileges.sh --deployment-id "$(DEPLOYMENT_ID)" --operation base
 
-## Execute and bind the exact schema-v6 migration job after privilege cleanup evidence.
+## Reuse a freshly verified schema or execute the exact migration after privilege cleanup evidence.
 app-platform-migrate:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.migration_operator --deployment-id "$(DEPLOYMENT_ID)"
+
+## Verify and record the durable live-provider capability without reading provider payloads.
+app-platform-live-provider-capability-activate:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) platform-connect-check
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.capability_activation --deployment-id "$(DEPLOYMENT_ID)"
 
 ## Resolve exact foundation, knowledge, image, and migration values for attachments.
 app-platform-attachment-resolution:
@@ -380,15 +396,15 @@ platform-connect-check: gcp-project-check
 enable-platform-connect:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.gcp_project_cli enable-platform-connect
 
-## Verify exact active Candidate registration from durable App Platform-owned state.
+## Verify exact active registration and create or reuse its Finance activation record.
 app-platform-registration-verify:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.registration_verification \
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.application_activation \
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
-## Qualify one exact owner-only credential-free Candidate through the active App Platform route.
+## Qualify a Candidate or run a non-persisted dirty diagnostic for its immutable runtime profile.
 app-platform-candidate-qualify:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@test -n "$(APPS_PLATFORM_REPOSITORY)" || (echo "APPS_PLATFORM_REPOSITORY is required" >&2; exit 2)
@@ -468,6 +484,7 @@ app-platform-attachments-check:
 	cd infrastructure/terraform/qualification/app-platform-attachments-plan && terraform init -backend=false && terraform validate
 	cd infrastructure/python && uv run pytest -q tests/test_attachments.py tests/test_operator_records.py tests/test_package_boundary.py
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.attachment_plan --input ../../backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.live.synthetic.v1.json
 	cd backend && uv run pytest -q tests/test_app_platform_handoff.py tests/test_runtime_config.py tests/test_platform_identity.py
 
 ## Validate one exact immutable deployment transaction after read-only project validation.
@@ -494,6 +511,7 @@ deploy-prepare-finance:
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-migrate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-live-provider-capability-activate DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-attachment-resolution DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="attachments"
 	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
@@ -507,7 +525,9 @@ app-platform-handoff-create:
 
 ## Verify exact source, CLI authentication, Finance project, and current Terraform contracts.
 app-platform-candidate-preflight:
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight --qualification-kind "$(QUALIFICATION_KIND)"
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.candidate_preflight \
+		--qualification-kind "$(QUALIFICATION_KIND)" \
+		$(if $(filter true,$(PREFLIGHT_RECORD_APPROVED)),--result-write-approved,)
 	$(MAKE) app-platform-infrastructure-check
 	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
 

@@ -8,7 +8,7 @@ Sequence: `018`
 Status: **Planned — not implemented; M13 is the required predecessor. Preliminary M12 inventory
 and draft manifest are supporting input only.**
 
-Scope: PR-018; ADR-031, ADR-033; destructive-operation evidence extension to EVAL-21
+Scope: PR-018; ADR-031, ADR-033, ADR-036; destructive-operation evidence extension to EVAL-21
 
 ## Outcome
 
@@ -17,6 +17,10 @@ After M13 completes, reconcile the owner-reported destruction of former project
 runtime or rollback dependency. Refresh the preliminary inventory, classify every observed item,
 and delete only confirmed Finance-owned residue named by a separately owner-approved exact
 manifest.
+
+M14 does not implement or test Feature Entitlement, change provider access by Principal, or create
+a credential-free production profile. Those product behaviors are unrelated to the former-project
+inventory and cleanup boundary.
 
 ## Dependencies and entry gates
 

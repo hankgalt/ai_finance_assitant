@@ -46,3 +46,11 @@ variable "database_tier" {
   type    = string
   default = "db-g1-small"
 }
+
+variable "live_provider_secret_ids" {
+  type = object({
+    model  = string
+    market = string
+    news   = string
+  })
+}

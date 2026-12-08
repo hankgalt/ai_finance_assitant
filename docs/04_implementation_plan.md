@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.6 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-04
+Version 4.15 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-07
 
 ## 1. Delivery rules
 
@@ -81,6 +81,17 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 017 | M13 | [App Platform production activation](plans/017_M13_app_platform_production_activation.md) |
 | 018 | M14 | [Former-project residual audit and authorized cleanup](plans/018_M14_former_project_residual_audit_and_cleanup.md) |
 
+The completed M12-W5 implementation order and exit record are owned by the
+[M12-W5 work-item plan](plans/work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+That file consolidates the original six dependent implementation phases plus the approved Phase 7
+durable-schema-reuse addition, their produced dependencies, and the satisfied Work-Item exit gate.
+Candidate r42 (`20261208T012152Z-8b6a26586457-r42`, exact source
+`8b6a2658645700f6825c9b744464c1c71c3db680`) completed that gate with all 20 live Candidate
+outcomes and cleanup passed and no failures, warnings, or skips. This qualification-neutral
+documentation revision does not inherit that result. M12-W6 is now current and owns the separately
+qualified integration-branch and accepted-main staging progression; only its exact live Release
+result can complete M12.
+
 ## 3. Dependency sequence
 
 ~~~text
@@ -93,7 +104,7 @@ M1–M7 + M4.1 + M6.1 → M8 → M9 → M9.1
 M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
-M9.1 + accepted PR-018/ADR-031–ADR-035 authority → M12, independent of M10
+M9.1 + accepted PR-018/ADR-031–ADR-036 authority → M12, independent of M10
 M12 → M13 → M14
 ~~~
 

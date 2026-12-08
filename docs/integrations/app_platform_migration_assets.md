@@ -15,6 +15,9 @@ live-edge preservation, retained-data, and pre-ADR-017 readiness assumptions are
 historical inventory. Do not use its provisional project numbers, target references, lifecycle
 values, or cutover sequence as current instructions.
 
+This inventory retains its original Slice labels as historical source terminology. They are not
+current Finance Work-Item identifiers; current M12 delivery increments use `M12-Wn`.
+
 This Finance-owned inventory makes the proposed App Platform migration discoverable and safe to
 plan from a new Codex chat. It is not an adopted registration, machine contract, migration runbook,
 state command, or authorization to change code or live resources. Read the

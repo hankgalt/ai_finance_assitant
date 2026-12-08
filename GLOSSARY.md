@@ -7,7 +7,8 @@ _Avoid_: User email, login account, tenant email
 
 **Accepted Source:** The exact Finance `main` revision reconciled and release-qualified in its
 declared staging or production environment. Candidate evidence from any non-`main` branch does not
-qualify the Accepted Source.
+qualify the Accepted Source, and a later staging successor does not inherit or invalidate an
+earlier result.
 
 **App Platform:** The separately governed Comfforts platform that owns shared edge routing,
 Platform Identity, project connection, and application-registration lifecycle. It does not own
@@ -44,11 +45,11 @@ registration records.
 
 **Cash-flow import profile:** A versioned mapping from a bank or credit-card export's columns and date, amount, sign, and category conventions to canonical cash-flow transaction fields. It does not imply a live connection to the financial institution.
 
-**Candidate Source:** An exact frozen Finance revision on a branch other than `main`, including a
-work branch or the integration branch, used for Candidate Qualification before acceptance. A source
-change invalidates affected Candidate evidence unless it is a Qualification-neutral Documentation
-Change. That exception does not qualify the descendant revision or turn Candidate evidence into
-release evidence. The branch targeted by a pull request does not change this classification.
+**Candidate Source:** The exact Finance source identity evaluated on a branch other than `main`,
+including a work branch or the integration branch. Candidate evidence remains truthful only for
+that source, profile, and artifact set, but a later staging Candidate may select a successor without
+inheriting or invalidating the earlier result. The branch targeted by a pull request does not change
+this classification.
 
 **Compatibility Qualification:** Credential-free, non-mutating validation of Finance and platform
 contracts, adapters, fixtures, and policies. It does not register Finance or prove a deployed
@@ -61,10 +62,39 @@ require clean published source; a **Dirty Test Deployment** may bind clean or mo
 Later plan, apply, readback, handoff, and qualification records refer to its digest; they never
 update it.
 
+**Deployment Environment Profile:** The immutable `credential_free` or `live` runtime selection
+for one deployment execution. It is distinct from the durable **Live Provider Capability** and the
+source-bound **Application Release**.
+
+**Application Release:** One exact Finance source, image set, **Deployment Environment Profile**,
+runtime requirements, attachment readback, handoff, and App Platform registration. A later release
+may reuse the **Environment Foundation** and **Live Provider Capability** without inheriting an earlier
+qualification.
+
+**Environment Foundation:** The durable Finance-owned project, Application State, connectivity,
+knowledge, identities, and service boundary shared by multiple **Application Releases**.
+
+**Application Activation Record:** An immutable result proving that one **Application Release** was
+registered and validated in its selected **Deployment Environment Profile**. It grants no
+qualification or production authority by itself.
+
 **Dirty Test Deployment:** A staging-only operator transaction bound to an exact local-source
-snapshot from any branch, whether clean or modified. It may exercise deployment machinery but is
-neither Candidate nor Release Qualification and grants no acceptance authority.
+snapshot from any branch, whether clean or modified. It may exercise deployment, registration,
+validation, and qualification journeys diagnostically, but it persists no qualification result,
+cannot satisfy a Candidate baseline, and grants no acceptance authority.
 _Avoid_: Dirty qualification, local Candidate
+
+**Live Provider Capability:** Durable environment-level setup for every required live provider,
+including current rights, secret references, access, budgets, configuration, and readiness.
+Detaching an **Application Release** from it does not destroy it.
+
+**Candidate Baseline:** A successful Candidate qualification result bound to its exact
+**Application Release** and **Deployment Environment Profile**. Production activation requires both
+the one-time credential-free and live-provider baselines in the selected live runtime lineage.
+
+**Feature Entitlement:** A future Finance-owned permission that may control access to
+market-data-backed features for an **Application Principal**. It is independent of the
+**Deployment Environment Profile** and does not govern model or news providers.
 
 **Operator Record:** One immutable private document in a Finance deployment transaction. Operator
 records establish approved intent and execution history, while Terraform/provider readback remains
@@ -72,14 +102,19 @@ authoritative for current cloud state and committed least-data evidence remains 
 qualification claim. Operator records, saved plans, expanded plan JSON, and private handoff
 artifacts stay outside Git.
 
+**Work-Item:** A numbered, bounded delivery increment within one Finance milestone, identified as
+`<milestone>-W<number>`; for example, `M12-W5` is the fifth Work-Item in M12. Historical Finance
+records and external projects may retain their original Slice names.
+_Avoid_: Slice for a current Finance milestone increment
+
 **Qualification-neutral Documentation Change:** A post-qualification committed change limited to
 truthfully recording observed delivery status or evidence, maintaining documentation links and
 indexes, correcting non-executable prose, or synchronizing a deterministic assertion that checks
 only those documentation facts. It changes no requirement, accepted decision, evaluation semantic,
 security control, public contract, product/evaluation test, fixture, dependency, build or workflow
 input, infrastructure, runtime configuration, operator behavior, or machine evidence. It does not
-invalidate the recorded qualification, inherit that qualification, or replace the exact qualified
-source revision.
+invalidate the recorded qualification, inherit that qualification, replace the exact qualified
+source revision, or prevent a later staging operation from selecting a successor source.
 
 **Platform Source Authority:** App Platform's independent classification of the exact platform
 revision named by a Platform Integration Bundle as `candidate` or `accepted`. It does not classify
@@ -160,7 +195,9 @@ whole.
 
 **Release Qualification:** Qualification bound to an exact Finance `main` revision in its declared
 staging or production environment. A revision that exists only on a work or integration branch can
-run Candidate Qualification only, even when its pull request targets `main`.
+run Candidate Qualification only, even when its pull request targets `main`. A later staging
+Release may select a successor and must produce its own result. Production activation is rigidly
+bound to the exact selected live runtime and its Candidate-baseline lineage.
 
 **Production hardening:** Controls required before operating as a public multi-user financial product, beyond the initial local release.
 

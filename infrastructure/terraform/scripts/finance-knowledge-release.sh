@@ -345,12 +345,16 @@ jq -e --arg deployment_id "$DEPLOYMENT_ID" '
       (.source_snapshot_digest | test("^sha256:[0-9a-f]{64}$"))) or
     (.qualification_kind != "dirty" and .source_clean == true and
       .source_pushed == true and .source_snapshot_digest == null)) and
+  ((.provider_mode == "credential_free" and .model_mode == "credential_free") or
+    (.provider_mode == "live" and .model_mode == "openai_live")) and
   .approved == true
 ' "$INTENT" >/dev/null || { warn "deployment intent is invalid"; exit 1; }
 QUALIFICATION_KIND=$(jq -er '.qualification_kind' "$INTENT")
 DEPLOYMENT_STAGE=$(jq -er '.deployment_stage' "$INTENT")
 SOURCE_REVISION=$(jq -er '.application_source_revision' "$INTENT")
 PROJECT_ID=$(jq -er '.project_id' "$INTENT")
+PROVIDER_MODE=$(jq -er '.provider_mode' "$INTENT")
+MODEL_MODE=$(jq -er '.model_mode' "$INTENT")
 jq -e --arg deployment_id "$DEPLOYMENT_ID" --arg revision "$SOURCE_REVISION" '
   .document_kind == "finance-terraform-apply" and
   .deployment_id == $deployment_id and .plan_kind == "foundation" and
@@ -360,10 +364,14 @@ jq -e --arg deployment_id "$DEPLOYMENT_ID" '
   .document_kind == "finance-terraform-output" and
   .deployment_id == $deployment_id and .plan_kind == "foundation"
 ' "$FOUNDATION_OUTPUT" >/dev/null || { warn "foundation output record is invalid"; exit 1; }
-jq -e --arg qualification "$QUALIFICATION_KIND" --arg stage "$DEPLOYMENT_STAGE" '
+jq -e --arg qualification "$QUALIFICATION_KIND" --arg stage "$DEPLOYMENT_STAGE" \
+  --arg provider_mode "$PROVIDER_MODE" --arg model_mode "$MODEL_MODE" '
   .document_kind == "finance-runtime-profile" and
   .qualification_kind == $qualification and .deployment_stage == $stage and
-  .provider_mode == "credential_free" and .model_mode == "credential_free" and
+  .provider_mode == $provider_mode and .model_mode == $model_mode and
+  (($provider_mode == "credential_free" and $model_mode == "credential_free") or
+    ($provider_mode == "live" and $model_mode == "openai_live" and
+      (.preflight_result_digest | test("^sha256:[0-9a-f]{64}$")))) and
   .secret_payloads_recorded == false
 ' "$RUNTIME_PROFILE" >/dev/null || { warn "runtime profile is invalid"; exit 1; }
 (

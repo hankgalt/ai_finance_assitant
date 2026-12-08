@@ -6,18 +6,23 @@ Sequence: `016`
 [M11](015_M11_iap_protected_gcp_private_multi_user_deployment.md) · Next:
 [M13](017_M13_app_platform_production_activation.md)
 
-Status: **In progress — Slices 0 through 4 are complete; Slice 5 is current. Candidate r35
+Status: **In progress — Work-Items M12-W0 through M12-W5 are complete; M12-W6 is current. Candidate r35
 (`20261205T070416Z-ab52a1bfca82-r35`, source
 `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed owner-only credential-free staging
 qualification at `https://apps-staging.comfforts.com/finance_assistant` against App Platform
 generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result records all 14 required
 outcomes as passed with complete cleanup and no failures, warnings, or skips. The latest standalone
 owner-bootstrap operation reread the original active owner and consumed singleton unchanged while
-proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Slice 5 must use the
-exact r35 Candidate Source for the separately activated owner-only live-provider profile.**
+proving temporary IAM database-user removal and a disabled Cloud SQL Data API. Candidate r42
+(`20261208T012152Z-8b6a26586457-r42`, source
+`8b6a2658645700f6825c9b744464c1c71c3db680`) then passed owner-only live-provider staging
+qualification against the same active generation. Its immutable result records all 20 required
+outcomes plus cleanup as passed with no failures, warnings, or skips, and leaves the durable Live
+Provider Capability installed with `live` as the desired staging profile. M12-W6 now owns the
+separately qualified integration-branch and accepted-main staging progression.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
-ADR-035; EVAL-21
+ADR-035, ADR-036; EVAL-21
 
 ## Outcome
 
@@ -35,33 +40,37 @@ host and project connection, registration/generation lifecycle, and Platform Sta
 validates and routes to the targets; it does not create, update, scale, secure, deploy, destroy, or
 roll back them.
 
-M12 is owner-only. It qualifies two mutually exclusive runtime profiles sequentially at the same
-staging route: deterministic `credential_free` and separately activated owner-only `live`
-providers. It does not attempt principal-aware mixed-mode serving. Slice 4 qualifies the
-credential-free Candidate, Slice 5 qualifies live providers on the same exact Candidate revision,
-and Slice 6 repeats both qualifications sequentially for the distinct exact accepted `main`
-revision. M12 ends only after both Accepted Source staging records are accepted. It does not admit
-additional Finance Principals, activate production DNS, claim production readiness, migrate former
-Principal-owned data, or authorize former-project cleanup.
+M12 is owner-only. M12-W4 qualified the one-time deterministic `credential_free` pre-live
+Candidate. M12-W5 installs the durable Live Provider Capability, deploys and registers a complete
+owner-only `live` Application Release, and qualifies the model, market, news, and product journeys.
+That release may select a successor source and must reference a successful registered and validated
+credential-free predecessor activation; it does not inherit predecessor qualification. Successful
+M12-W5 leaves live capability installed and `live` as the desired staging profile. M12-W6 runs one
+live-enabled staging Release Qualification from an accepted `main` revision and does not repeat or
+restore credential-free. M12 does not attempt request-time profile fallback, admit additional
+Finance Principals, implement the future market-data Feature Entitlement, activate production DNS,
+claim production readiness, migrate former Principal-owned data, or authorize former-project
+cleanup.
 
 A Qualification-neutral Documentation Change may record a completed M12 qualification without
-changing its exact source. The descendant documentation revision is not qualified and cannot alter
-requirements, accepted decisions, evaluation semantics, controls, executable inputs, machine
-evidence, or the evaluated runtime. Slice 5 remains bound to the exact r35 source recorded by the
-Slice 4 result; any other tracked change returns the affected flow to Slice 4.
+changing its exact result. The descendant documentation revision is not qualified and cannot alter
+the historical evidence or evaluated runtime, but it does not prevent a later staging operation
+from selecting a successor source. Every deployment and qualification binds its own exact source,
+profile, artifacts, registration, and capability posture without inheriting or invalidating a
+predecessor result.
 
-The owner accepted this status-recording rule after r35 qualified. This one-time authority
-clarification establishes the documentation exception and changes no r35 input, required outcome,
-runtime behavior, security control, or machine result; r35 therefore remains the qualified source.
+The owner accepted this staging-successor and profile-lifecycle clarification after r35 qualified.
+It changes no r35 input, required outcome, runtime behavior, security control, or machine result;
+r35 remains truthful M12-W4 evidence rather than mandatory M12-W5 source authority.
 
 ## Dependencies and entry decisions
 
-Before Slice 1 begins, this authority must pass the required checks and be accepted into the
-protected `feat/app-platform-migration` integration branch. Slice 0 requires no App Platform source,
+Before M12-W1 begins, this authority must pass the required checks and be accepted into the
+protected `feat/app-platform-migration` integration branch. M12-W0 requires no App Platform source,
 plan, selection, registration, deployment, or infrastructure change. The current accepted platform
 interfaces and qualification evidence are external inputs that Finance implements against.
 
-Slice 3 explicitly authorizes the bounded `make gcp-project-bootstrap` external operation after:
+M12-W3 explicitly authorizes the bounded `make gcp-project-bootstrap` external operation after:
 
 1. the exact helper revision is reviewed and accepted into the protected integration branch;
 2. the owner selects the destination project ID/name, organization/folder, billing account, and
@@ -75,7 +84,7 @@ link, and minimum bootstrap APIs. It does not authorize Terraform state, Applica
 connectivity, workload, App Platform, registration, or route mutation. The provider-assigned
 project number must pass `make gcp-project-check` before any later infrastructure action.
 
-Slice 4 additionally authorizes Finance-owned repair of the prerequisites that must exist before
+M12-W4 additionally authorizes Finance-owned repair of the prerequisites that must exist before
 App Platform can connect that project: enabling the Resource Manager, Compute, IAM, Cloud Run, and
 Service Usage APIs; materializing the exact project-number-derived Google-managed Cloud Run service
 identity when absent; and additively ensuring its normal `roles/run.serviceAgent` binding in the
@@ -92,7 +101,7 @@ bootstrap:
 2. the owner must confirm the provider-assigned destination project number and select the region,
    budget, and remaining foundation inputs;
 3. the exact destination project and live Platform Shared VPC permissions must pass readback for
-   the ADR-035 topology before an apply or Candidate deployment; Slice 3 credential-free evidence
+   the ADR-035 topology before an apply or Candidate deployment; M12-W3 credential-free evidence
    selects the design but does not assert those external prerequisites;
 4. the owner must select the fresh Qdrant destination and approve the catalogue summary;
 5. Finance and App Platform must agree on the least-data detachment evidence accepted by Finance
@@ -103,21 +112,24 @@ bootstrap:
 Missing or stale inputs block external work. They do not block credential-free contract,
 identity, policy, or Terraform-prototype implementation.
 
-Before Slice 5 live-provider activation, the owner must additionally select the exact OpenAI model,
-market provider, and news provider accounts; re-confirm current terms, display/retention rights,
-request and cost limits, and outbound-data minimization; and place positive numeric secret versions
-in Finance-owned Secret Manager through a separately approved activation path. Historical M11
-provider evidence is design input only and does not qualify the new project, App Platform route,
-Candidate revision, secrets, or current account rights. Slice 5 may start only after the exact Slice
-4 Candidate evidence is readable and current. Qualification-neutral documentation descendants do
-not replace that source; the Slice 5 flow must derive and retain the exact qualified SHA from the
-immutable Slice 4 result and reject every intervening material change.
+Before M12-W5 live-provider activation, the owner must additionally select the exact supported
+live model mode and model, market provider, and news provider accounts; re-confirm current terms,
+display/retention rights, request and cost limits, and outbound-data minimization; and place
+positive numeric secret versions in Finance-owned Secret Manager through a separately approved
+activation path. Historical M11 provider evidence is design input only and does not qualify the new
+project, App Platform route, selected source, secrets, or current account rights. M12-W5 may start
+only after an immutable successful credential-free predecessor activation record is readable, its
+recorded source revision exists, and its registration and validation passed. Predecessor
+qualification and source-revision equality are not required. The live successor must itself pass
+registration and validation before qualification. A live selection requires every configured model,
+market, and news provider input; missing or mixed live configuration is an error and never selects
+credential-free automatically.
 
-Before Slice 6 Accepted Source qualification begins, App Platform must expose its reviewed
+Before M12-W6 Accepted Source qualification begins, App Platform must expose its reviewed
 whole-generation rollback/restoration lifecycle through a canonical operator interface and exact
 source- and generation-bound evidence contract accepted by Finance. Candidate qualification does
-not exercise that generation mutation. Missing rollback/restoration capability blocks Slice 6,
-not Slice 4 or Slice 5.
+not exercise that generation mutation. Missing rollback/restoration capability blocks M12-W6,
+not M12-W4 or M12-W5.
 
 The preliminary former-project inventory and draft cleanup manifest committed with this authority
 are M12 supporting documents only. They record a reviewable future cleanup boundary, do not start
@@ -127,16 +139,22 @@ M14, and must be refreshed after M13 before any M14 action can be proposed or ap
 
 - The App Platform route uses `restricted` admission and required Identity Delivery.
 - Platform Membership is coarse route admission only. Finance retains Principal provisioning,
-  owner/viewer roles, disabled status, Feature Entitlements, provider rights, and resource
-  authorization.
+  owner/viewer roles, disabled status, and resource authorization. M12 through M14 restrict
+  membership to the intended owner and additionally require the retained active Finance owner
+  Principal. The current product has no Feature Entitlement or feature-hiding behavior; the owner
+  receives the complete implemented feature set in live mode. A future Finance permission may gate
+  only market-data-backed features without changing the deployed live profile. Model and news
+  providers are not governed by that future permission.
 - The Shared Edge replaces visitor-controlled identity input with a short-lived application-bound
   assertion. Both attachments independently verify it using the exact issuer, audience, time,
   algorithm, contract-version, key, and JWKS rules in ADR-032.
 - The frontend is a verifying runtime; static Nginx alone is not a valid protected attachment.
-- After App Platform activates the candidate route, Finance may run the read-only
-  `make app-platform-registration-verify` Candidate-qualification check against durable artifacts
-  that remain in the App Platform repository. The check writes no Finance record and is not an
-  owner-bootstrap prerequisite. `make bootstrap-owner` independently obtains a temporary operator
+- After App Platform activates the candidate route, Finance may run
+  `make app-platform-registration-verify` against durable artifacts that remain in the App
+  Platform repository. The command is read-only with respect to Platform and cloud state and
+  idempotently creates or reuses the Finance-owned
+  `records/application-activation.v1.json`; it is not an owner-bootstrap prerequisite.
+  `make bootstrap-owner` independently obtains a temporary operator
   database capability, validates and arms the existing singleton state, opens the logout/login
   journey, creates the initial owner from the independently verified assertion, and removes the
   temporary capability. It has no deployment-record or App Platform repository input.
@@ -204,20 +222,24 @@ Candidate request at the staging route. Any clean, pushed non-`main` branch may 
 latest exact revision; work-branch evidence does not transfer to a later integration revision.
 The App Platform operator retains its produced handoff, registration, generation, and provider
 artifacts in App Platform state. Finance runs `make app-platform-registration-verify` as a
-read-only Candidate-qualification step and separately runs
+read-only Platform-validation step that appends or reuses the bounded Finance Application
+Activation Record, and separately runs
 `make bootstrap-owner` to complete the standalone logout/login journey against deployed Finance
-state. Neither operation creates or copies Platform-owned artifacts,
+state. Neither operation mutates or copies Platform-owned artifacts; only registration verification
+may write the closed Finance-owned activation result,
 and owner bootstrap does not depend on the registration-verification result. Both must succeed
 before the credential-free layer of EVAL-21 can pass. The exact route
 `https://apps-staging.comfforts.com/finance_assistant` must be owner-accessible with both mounts,
 real Platform login/session/membership, assertion/JWKS verification, Shared VPC and caller IAM,
 longest-mount routing, direct-origin denial, product journeys, failure isolation, complete-
 generation activation, and invalid-target refusal. Model and data-provider modes remain
-`credential_free` and no live provider secret is present. This is the Slice 4 exit gate.
+`credential_free` and no live provider secret is present. This is the M12-W4 exit gate.
 
 After this gate passes, a Qualification-neutral Documentation Change may update the delivery record,
 milestone dashboard, links, or non-executable prose. It does not become a Candidate Source, inherit
-the result, or permit Slice 5 to select repository `HEAD` instead of the exact qualified SHA.
+the result, or change the exact source bound to that historical result. M12-W5 may independently
+select a clean successor source under its own activation, registration, validation, and
+qualification rules.
 
 The explicit operator handoff is:
 
@@ -228,38 +250,47 @@ make app-platform-registration-verify \
 make bootstrap-owner
 ```
 
-The first command performs no provider, network, registration, generation, copy, or Finance-record
-operation. It verifies the exact Finance request, current handoff family, attachment bundle,
-registration intent, registration record, compiled generation, provider readback, and stable active
-generation directly from durable App Platform-owned state. The two commands are independent after
-the candidate route is active; the displayed ordering is convenient, not a bootstrap dependency.
+The first command performs no provider, network, registration, generation, or copy operation. It
+verifies the exact Finance request, current handoff family, attachment bundle, registration intent,
+registration record, compiled generation, provider readback, and stable active generation directly
+from durable App Platform-owned state, then creates or exactly reuses the mode-0600 Finance
+Application Activation Record through the shared closed schema. The two commands are independent
+after the candidate route is active; the displayed ordering is convenient, not a bootstrap
+dependency.
 
-### Live-provider Candidate Source Qualification
+### Live Provider Capability Candidate Qualification
 
-Slice 5 uses the same exact Candidate source revision and route. A separate immutable activation
-record selects the reviewed model, market, and news provider profile and positive Secret Manager
-versions; it never edits the credential-free Deployment Intent or places a credential in an
-environment file, Terraform plan/state, handoff, evidence, or operator output. Finance reconciles
-both services as one complete attachment successor, App Platform validates and atomically
-registers the complete set when required by the changed service posture, and the owner repeats the
-provider-specific readiness and critical product journeys. Evidence records measured model usage,
-market provenance, news attribution, rights/budget/readiness results, and direct-origin denial
-without prompts, provider payloads, application values, or secrets. The gate must also prove an
-explicit restoration to the credential-free profile. Slice 5 exit permits that exact Candidate
-revision to proceed toward `main`; it is not staging Release Qualification.
+M12-W5 may select a successor source at the same staging route. A separate immutable capability
+activation record selects the reviewed model, market, and news providers, current rights and
+budgets, positive Secret Manager versions, IAM, adapter configuration, and outbound-data policy.
+It names and digest-binds an immutable successful credential-free predecessor activation whose
+recorded source revision exists and whose registration and validation passed; predecessor
+qualification and source-revision equality are not required. It never edits the predecessor
+Deployment Intent or places a credential in an environment file, Terraform plan/state, handoff,
+evidence, or operator output.
+
+Finance reconciles both services as one complete live-enabled Application Release. App Platform
+validates and atomically registers the complete set, Finance validates the resulting registration,
+and only then may the owner run the provider-specific readiness and critical product journeys.
+Evidence records measured model usage, market provenance, news attribution,
+rights/budget/readiness results, owner-only admission, and direct-origin denial without prompts,
+provider payloads, application values, or secrets. A dirty execution may run the same journey
+diagnostically but persists no qualification result and cannot satisfy a Candidate baseline.
+Successful Candidate qualification leaves the Live Provider Capability installed and `live` as
+the desired staging profile. The result is bound to its exact source and capability posture and is
+not staging Release Qualification.
 
 ### Accepted Source Qualification
 
-After the Candidate revision has passed both sequential qualifications and merges to `main`, the
-merge result is a distinct Accepted Source revision with no inherited release claim. Finance
-first requires the canonical whole-generation rollback/restoration operator interface and accepted
-evidence contract. It then reconciles both targets to `environment=staging`, emits a monotonic
-request bound to that exact `main` revision, exercises and restores the complete-generation
-lifecycle, and repeats the complete credential-free joint gate. It then separately
-activates and qualifies the owner-only live-provider profile and proves the reviewed profile
-transition/rollback. The two least-data records bind the same exact `main` SHA but remain separate;
-neither substitutes for the other. Staging Release Qualification and application adoption are
-established only when both revision-scoped results pass.
+After live Candidate qualification merges, the `main` result is a distinct Accepted Source with no
+inherited release claim. Finance first requires the canonical whole-generation
+rollback/restoration operator interface and accepted evidence contract. It then selects one clean
+`main` source whose Application Release requires the qualified Live Provider Capability,
+reconciles both targets to `environment=staging`, emits a monotonic complete request, exercises
+rollback to a retained live-enabled predecessor, restores and rereads the selected generation, and
+runs one live-enabled staging Release gate. It does not redeploy or requalify credential-free.
+Staging adoption is established only when that exact live Release result and current capability
+readback pass.
 
 ## Integration-branch workflow
 
@@ -267,32 +298,31 @@ The protected integration branch is `feat/app-platform-migration`.
 
 1. `docs/app-platform-adoption-authority` targets the integration branch.
 2. Required checks and review pass, the authority revision merges into the protected integration
-   branch, and Slice 0 exits without a deployment, registration, or cloud mutation.
-3. Slices 1–5 start sequentially from the latest clean integration branch and target it by pull
-   request; each preceding slice merges before the next branch is created.
-4. Slice 4 freezes one exact clean, committed, pushed non-`main` revision after Compatibility
+   branch, and M12-W0 exits without a deployment, registration, or cloud mutation.
+3. Work-Items M12-W1 through M12-W5 start sequentially from the latest clean integration branch
+   and target it by pull request; each preceding Work-Item merges before the next branch is created.
+4. M12-W4 freezes one exact clean, committed, pushed non-`main` revision after Compatibility
    Qualification and runs the credential-free Candidate deployment and joint route gate. A later
-   Qualification-neutral Documentation Change may record the result without qualifying its own
-   SHA; every other tracked change invalidates the affected evidence and requires a new Candidate
-   transaction. A pull request's base branch does not make its head revision Accepted Source or
-   release-qualified.
-5. Slice 5 activates and qualifies live providers against that same exact Candidate SHA, then
-   proves restoration to credential-free. It derives that SHA from the Slice 4 result rather than
-   a later documentation-only `HEAD`. If Slice 5 discovers a required material source change,
-   return to Slice 4 and repeat both Candidate layers for the successor SHA.
-6. Only after the exact revision passes both Candidate layers may its pull request merge to `main`.
-   The merge and main ruleset produce a distinct Accepted Source SHA; neither Candidate record
-   qualifies it for release. Candidate evidence is never release evidence.
-7. Slice 6 first requires and exercises the supported complete-generation rollback/restoration
-   lifecycle, then runs credential-free and owner-only live-provider staging Release Qualification
-   from that exact clean `main` revision—not from an evidence branch. After both runs complete, an
-   evidence-only branch based on that revision records the Accepted Source results. Its branch SHA
-   is not release-qualified. A defect returns to a new implementation slice and invalidates the
-   affected evidence. M12 exits only when both records are accepted on `main`.
+   source revision does not inherit or invalidate that historical result. A pull request's base
+   branch does not make its head revision Accepted Source or release-qualified.
+5. M12-W5 may select a successor source. It requires a successful registered and validated
+   credential-free predecessor activation, installs the complete Live Provider Capability,
+   registers and validates the live-enabled successor, and then qualifies it. Predecessor
+   qualification and SHA equality are not required. A dirty execution may run the journey but
+   persists no qualification result.
+6. Only after the selected live-enabled Candidate passes may its pull request merge to `main`.
+   The merge and main ruleset produce a distinct Accepted Source identity; Candidate evidence does
+   not qualify it for release. Candidate evidence is never release evidence.
+7. M12-W6 first requires and exercises the supported complete-generation rollback/restoration
+   lifecycle between live-enabled generations, then runs one owner-only live staging Release
+   Qualification from the selected clean `main` revision—not from an evidence branch. An
+   evidence-only branch may record that result. Its branch SHA is not release-qualified. A defect
+   requires a successor result; it does not rewrite earlier evidence. M12 exits only when the live
+   Release record is accepted on `main`.
 
-## Ordered Finance slices
+## Ordered Finance Work-Items
 
-### Slice 0 — authority and destination decisions
+### M12-W0 — authority and destination decisions
 
 Branch: `docs/app-platform-adoption-authority`
 
@@ -302,7 +332,7 @@ remaining entry decisions above. Exit requires this authority to pass required c
 the protected integration branch. It requires no App Platform repository change, registration,
 deployment, cleanup, or cloud mutation.
 
-### Slice 1 — handoff contracts and lifecycle guards
+### M12-W1 — handoff contracts and lifecycle guards
 
 Branch: `feat/app-platform-handoff-contracts`
 
@@ -318,7 +348,7 @@ The platform-to-Finance producer mapping for normalized detachment evidence rema
 Candidate-operation entry decision; the guard does not read Platform State or authorize external
 destruction.
 
-### Slice 2 — Platform Identity and empty-store Principal
+### M12-W2 — Platform Identity and empty-store Principal
 
 Branch: `feat/platform-identity-bootstrap`
 
@@ -328,10 +358,10 @@ Authority: PR-018; ADR-032 and ADR-034; credential-free Compatibility Qualificat
 
 Status: **complete on the protected integration branch**.
 
-Slice 2 established independent Platform Identity verification at both Finance attachments and the
+M12-W2 established independent Platform Identity verification at both Finance attachments and the
 Application Principal schema/lifecycle required for an empty new store. It delivered the
 application-owned challenge and atomic owner-creation seam later orchestrated by the standalone
-ADR-034 Slice 4 operator flow; it did not deploy a target, activate a route, contact live Platform
+ADR-034 M12-W4 operator flow; it did not deploy a target, activate a route, contact live Platform
 keys, or create a live owner.
 
 #### Delivered identity and Principal model
@@ -383,11 +413,11 @@ Finance authority.
 
 Retained limitations: this evidence is Compatibility Qualification only. Project selection,
 live-key rotation, visitor-header replacement, deployment, Shared Edge registration, direct-origin
-denial, the Slice 4 standalone `bootstrap-owner` ceremony, later-login owner resolution, retained
-Principal readback, and Candidate/Accepted Source evidence remained later gates. Slice 3 was the
+denial, the M12-W4 standalone `bootstrap-owner` ceremony, later-login owner resolution, retained
+Principal readback, and Candidate/Accepted Source evidence remained later gates. M12-W3 was the
 next permitted work and was limited to the Finance-owned project foundation and its entry decisions.
 
-### Slice 3 — new-project foundation
+### M12-W3 — new-project foundation
 
 Branch: `feat/platform-project-foundation`
 
@@ -397,10 +427,10 @@ Authority: PR-018; ADR-033 and ADR-035; credential-free Compatibility Qualificat
 
 Status: **complete on the protected integration branch at revision `6aa98b2`**.
 
-Slice 3 made the Finance-owned project foundation reproducible and project-parameterized. Its
+M12-W3 made the Finance-owned project foundation reproducible and project-parameterized. Its
 reviewed credential-free plan contains only Finance resources, and ADR-035 selects and structurally
-validates the private-connectivity topology. The slice authorized one optional, bounded project
-creation/repair operation. No real project is required as Slice 3 completion evidence.
+validates the private-connectivity topology. The Work-Item authorized one optional, bounded project
+creation/repair operation. No real project is required as M12-W3 completion evidence.
 
 At exit, no Terraform apply is required; no Cloud Run attachment is deployed; no App Platform
 registration exists; no DNS/OAuth or former-project cleanup operation occurs; and no Platform State
@@ -419,7 +449,7 @@ foundation.
 
 The bootstrap authority creates no Terraform state bucket, WIF identity, registry, service account,
 secret, database, VPC, App Platform connection, route, attachment, or registration. Running the
-three project targets during Slice 3 was permitted behind their approvals, but none was an exit
+three project targets during M12-W3 was permitted behind their approvals, but none was an exit
 requirement.
 
 #### Foundation and connectivity model
@@ -439,12 +469,13 @@ grants.
 | `app-platform-bootstrap/` | Protected staging Terraform-state bucket only. |
 | `environments/app-platform-staging-foundation/` | Finance APIs, immutable registry, staging WIF, service identities/IAM, budget, secret metadata, Cloud SQL, PSC/private DNS, and migration/qualification/retention jobs in isolated foundation state. |
 | `qualification/app-platform-foundation-plan/` | Backend-free, refresh-disabled credential-free state-plus-foundation plan qualification. |
-| `contracts/deployment/app-platform-foundation.v1.json` | Pinned 56-resource Slice 3 baseline; now tracks the Slice 4 foundation without a durable owner-bootstrap job, identity, or secret while preserving topology and negative claims. |
+| `contracts/deployment/app-platform-foundation.v1.json` | Pinned foundation policy; the historical M12-W3 plan contained 56 resources, while the current M12-W5 policy contains 59 after adding three durable live-provider secret-metadata containers without a payload, version, runtime binding, or runtime IAM grant. |
 | Bundle adapter and `app-platform-foundation-check` | Validate bundle-to-Terraform expansion using temporary provider data and retain only a secret-free review summary. |
 | Infrastructure gates | `app-platform-infrastructure-check` owns current M12 roots/contracts; `historical-infrastructure-check` preserves M11 regression coverage; `infrastructure-check` aggregates them without making M11 part of M12. CI keeps current and historical Terraform validation separate. |
 
-Static policy rejects non-Finance projects, arbitrary Platform references, later-slice Cloud Run
-services, destructive actions, public or non-TLS Cloud SQL, topology drift, and resource drift.
+Static policy rejects non-Finance projects, arbitrary Platform references, Cloud Run services owned
+by a later Work-Item, destructive actions, public or non-TLS Cloud SQL, topology drift, and resource
+drift.
 
 #### Exit evidence and retained limitations
 
@@ -469,9 +500,9 @@ quota, apply, connectivity, attachment, registration, Candidate, or Accepted Sou
 credential, expanded variable file, binary plan, provider state, secret payload, billing identifier,
 assertion, or user data is retained. Live cross-project IAM, Qdrant release/selection, destination
 values, detachment mapping, and Candidate inputs remain later external-operation gates rather than
-reopening Slice 3.
+reopening M12-W3.
 
-### Slice 4 — credential-free live staging Candidate
+### M12-W4 — credential-free live staging Candidate
 
 Branch: `feat/platform-application-attachments`
 
@@ -493,10 +524,10 @@ Qualify one exact clean, committed, pushed non-`main` Finance revision as the ow
 - the Candidate-applicable EVAL-21 registration, route, identity, origin, product, cleanup, and
   least-data evidence.
 
-Slice 4 does not activate live providers, admit another Finance Principal, qualify an ordinary
+M12-W4 does not activate live providers, admit another Finance Principal, qualify an ordinary
 Google account, exercise App Platform whole-generation rollback/restoration, establish Accepted
-Source staging qualification, mutate DNS/OAuth, or clean the former project. Slice 5 owns the
-live-provider Candidate and credential-free profile restoration. Slice 6 begins only when the
+Source staging qualification, mutate DNS/OAuth, or clean the former project. M12-W5 owns the
+live-provider Candidate and durable Live Provider Capability. M12-W6 begins only when the
 canonical whole-generation rollback/restoration interface and evidence contract are available.
 
 #### Completion status
@@ -522,8 +553,9 @@ bound to a deployment transaction.
 
 The operator reported one reliability limitation outside the immutable result: initial shell
 loading sometimes required a manual browser refresh before the qualification journey continued.
-The refreshed journey then passed. Slice 5 must preserve the r35 source binding and may improve
-this interaction only through a successor that repeats the affected Slice 4 qualification.
+The refreshed journey then passed. M12-W5 preserves the r35 result as historical evidence while
+allowing a successor to improve the interaction; that successor receives no inherited
+credential-free or live qualification claim.
 
 #### Implemented operator and ownership model
 
@@ -531,17 +563,18 @@ this interaction only through a successor that repeats the affected Slice 4 qual
 |---|---|---|
 | Project selection and prerequisites | `.env/.gcp.env`, `gcp-project-check`, `enable-platform-connect` | Exact project ID/number and provider readback; minimum APIs and the normal Cloud Run service-agent role; no ambient `gcloud` project dependency |
 | Application/infrastructure seam | `backend/src/ai_finance_assistant/platform_integration/` and `infrastructure/python/` | Closed digest-bound documents; neither package imports or reimplements the other |
-| Deployment identity | `app-platform-deployment-intent` and `finance-deployment-operator-records.v1` | Exact source, project, Candidate kind, attachment revision, and credential-free profile are immutable; generated values remain records rather than environment variables |
+| Deployment identity | `app-platform-deployment-intent` and `finance-deployment-operator-records.v1` | The newest compatible approved durable preflight result is displayed, approved, copied, and digest-bound with exact source, project, qualification kind, attachment revision, and credential-free or live profile; generated values remain records rather than environment variables |
 | Source images | `app-platform-source-images-create`, `app-platform-images-publish` | Exact pushed revision, successful scan/attestation, digest-preserving Artifact Registry copy, and idempotent provider readback |
 | Terraform reconciliation | `app-platform-layer-deploy` for `bootstrap`, `delivery`, `foundation`, and `attachments` | Private input, reviewed saved plan, separate apply approval, no replan, digest-bound output, exact replay or fail-closed drift handling |
-| Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
+| Finance asset preparation | `deploy-prepare-finance` | Images, foundation, knowledge, database privileges, migration, live-provider capability activation, attachment resolution/apply, and all-or-none target readback run in one resumable sequence; granular tasks remain available |
 | Knowledge | `finance-knowledge-release` | Stable knowledge-artifact identity, same-project qualified reuse only after live readback, or full publish/evaluate/rollback/restore; release key revoked and destroyed before migration |
-| Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; migration consumes exact privilege evidence and records bounded failure/readback |
+| Database privileges and schema | `app-platform-database-privileges`, `app-platform-migrate` | Temporary Data API/IAM capability is reused or created, behaviorally verified, and removed on every exit; schema handling consumes exact privilege evidence and writes v2 evidence for either an approved current-image read-only verification of compatible durable schema or the explicit idempotent migration job. Failed verification never silently mutates the database |
+| Live-provider capability | `app-platform-live-provider-capability-activate` | Credential-free intent skips; live intent binds exact policy/configuration, preflight, foundation, and migration evidence. For each absent version it names the provider, requires approval before opening that provider's exact GCP Secret Manager versions page, and separately confirms metadata recheck after direct payload entry. It verifies three enabled numeric versions without payload access, reconfirms provider-specific rights/limits, and writes or exactly reuses one immutable non-secret record; no runtime binding or IAM grant is created |
 | Target posture | `app-platform-attachment-resolution`, `app-platform-layer-deploy ... attachments`, `app-platform-attachments-readback` | Complete `web`/`api` set; internal ingress; exact edge viewer/invoker; service-level audience plus runtime audience; private direct VPC egress; no public invoker |
 | Finance handoff | `app-platform-handoff-create` | Complete request from exact target readback; first creation is approved and immutable; exact replay is `unchanged`; owner-bootstrap state is absent |
-| Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact or Finance write |
+| Platform registration proof | `app-platform-registration-verify` | Read-only comparison of Finance request with durable Platform family, bundle, intent, registration, proposal, provider record, and stable active pointer; no copied Platform artifact; create or exactly reuse one closed Finance Application Activation Record |
 | Initial owner | `bootstrap-owner` | Standalone one-time ADR-034 operation; durable singleton is the idempotency authority; later valid runs return `unchanged`; temporary database capability is always cleaned |
-| Credential-free Candidate qualification | `app-platform-candidate-qualify` | Approval-gated exact-source, registration, target, origin-denial, runtime-cleanup, detachment-refusal, owner product, accessibility, and cleanup checks; stable post-journey reread; one private immutable least-data result; no Platform or infrastructure mutation |
+| Candidate qualification and dirty diagnostics | `app-platform-candidate-qualify` | Immutable-profile-selected credential-free or live checks; Candidate-only activation proof and private least-data result; dirty diagnostic success is never persisted; live capability, exact versions/bindings/grants, rights/budgets, readiness, usage, provenance, attribution, redaction, and cleanup; stable post-journey reread; no Platform or infrastructure mutation |
 | Diagnostics | `FA_DEBUG=1` through the shared infrastructure diagnostics boundary | Normal output is bounded and redacted; raw exception/provider detail is development-terminal-only and never enters immutable evidence |
 
 `make app-platform-candidate` remains a Finance-only handoff-preparation wizard. It performs
@@ -550,9 +583,18 @@ creates exact-source images, delegates to `deploy-prepare-finance`, and creates 
 Handoff Request. It stops before every App Platform repository operation, registration
 verification, owner bootstrap, and product qualification.
 
+The original six ordered M12-W5 implementation phases and the later approved Phase 7
+durable-schema-reuse addition were implemented and deterministically tested for the granular
+operator flow. Phase 7 changes the existing migration/evidence seam without moving it in the
+deployment sequence. Candidate r42 then executed that complete flow and satisfied the M12-W5 exit
+gate. The detailed order, produced dependencies, completed phase status, and exit record are
+consolidated in the
+[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+
 App Platform separately connects the project, compiles the Finance handoff, validates both targets,
 and atomically activates the generation. Finance then verifies that durable state without copying
-it. App Platform registration and Finance owner bootstrap are independent after route activation.
+it and stores only the bounded activation result. App Platform registration and Finance owner
+bootstrap are independent after route activation.
 
 #### Candidate qualification entry point
 
@@ -584,9 +626,9 @@ owner creation, or generation rollback. It fails without a successful result whe
 the active generation changes, either target fails, cleanup is incomplete, or evidence would contain
 a secret, assertion, browser state, provider payload, prompt, or application value.
 
-#### Slice 4 exit gate
+#### M12-W4 exit gate
 
-Slice 4 is complete only when one exact successor Candidate satisfies all of the following:
+M12-W4 is complete only when one exact successor Candidate satisfies all of the following:
 
 - the private transaction contains reviewed applies and fresh successful output/readback for all
   four Terraform layers, knowledge, database privileges, migration, and both attachments;
@@ -598,7 +640,7 @@ Slice 4 is complete only when one exact successor Candidate satisfies all of the
   route and records complete qualification cleanup; and
 - Finance and App Platform retain mutually consistent, source-bound, secret-free Candidate evidence.
 
-No App Platform whole-generation rollback/restoration evidence is required for Slice 4 or Slice 5.
+No App Platform whole-generation rollback/restoration evidence is required for M12-W4 or M12-W5.
 
 Candidate r35 satisfied this gate. A Qualification-neutral Documentation Change may record that
 completion without changing or inheriting the r35 result; the immutable result remains the source
@@ -606,7 +648,7 @@ of truth for its exact evaluated SHA and outcomes.
 
 #### Consolidated delivery record
 
-The Slice 4 implementation established:
+The M12-W4 implementation established:
 
 - schema v6 with immutable Platform issuer/subject Principal identity and one consumed
   `principal_bootstrap_state` singleton;
@@ -642,15 +684,15 @@ part of the operator model:
 | r32 (`8854fcf6dc2f`) | The product journey assumed Platform Identity supplied an email and looked for `null · owner` | Treat email as optional display metadata; qualify the immutable issuer/subject-derived Principal and owner role |
 | r33 (`a3a087b2c7de`) | The market quote passed, but the workstation-relative history window did not include the credential-free fixture's dated observations | Derive a bounded fixture-compatible date window for the deterministic Candidate journey |
 | r34 (`2095cbdd0a9d`) | Playwright's broad `getByLabel("To")` matched navigation and region labels as well as the date input | Use exact role/name selectors for the market date inputs |
-| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as the exact Slice 4 Candidate Source; Slice 5 consumes this result rather than a later documentation-only `HEAD` |
+| r35 (`ab52a1bfca82`) | Registration verification and all 14 credential-free Candidate outcomes passed; cleanup passed with no failures, warnings, or skips | Preserve r35 as the exact historical M12-W4 Candidate Source; a later M12-W5 successor may reference a successful credential-free predecessor activation but does not inherit r35 qualification |
 
 Latest deterministic verification for the qualification implementation:
 
 | Check | Actual result |
 |---|---|
 | `make app-platform-infrastructure-check` | Passed: 236 infrastructure tests, formatting/lint/typing, all six Terraform roots, both plan-policy checks, and 87 scoped backend tests |
-| `make verify` | Passed after the Slice 4 status update: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 237 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
-| focused registration and application-contract tests after the Slice 6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
+| `make verify` | Passed after the M12-W4 status update: 577 backend tests, 10 documented skips, 4 deselections, 73 frontend tests plus production build, and 237 infrastructure tests; the known non-failing Vite `use no memo` warning remained |
+| focused registration and application-contract tests after the M12-W6 rollback resequencing | Passed: 4 infrastructure registration tests and 44 backend delivery/handoff tests |
 | r31 `app-platform-registration-verify` | Passed read-only: source `5f2e0fa1babc703eb6e2af05d81d34fe2e4106c3`, attachment revision 31, active generation 30 |
 | r31 `bootstrap-owner` | Passed: one active owner created, singleton consumed, temporary IAM database user removed, Data API disabled, no secret payload recorded |
 | PR #110 required checks at r31 | Passed: deterministic backend/PostgreSQL and frontend, Terraform static validation, container build/scan, dependency review/audit, secret scan, repository scan, and Python/JavaScript CodeQL |
@@ -663,46 +705,149 @@ issuer, subject, email, browser state, provider payload, prompt, application val
 state enters review artifacts. Direct origins remain non-public, both attachments verify Platform
 Identity independently, and diagnostic output follows the repository redaction standard.
 
-Current limitations: the qualified route is owner-only; live providers are not activated;
+M12-W4 limitations at completion: the qualified route was owner-only; live providers were not
+activated;
 ordinary-user Finance access is not qualified; initial shell loading required one operator browser
 refresh during the successful journey; App Platform whole-generation rollback/restoration is
-intentionally deferred to the Slice 6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting,
-incident rehearsal, production activation, and former-project cleanup remain outside Slice 4.
+intentionally deferred to the M12-W6 entry gate; and backup/PITR, HA, load/soak, SLO/alerting,
+incident rehearsal, production activation, and former-project cleanup remain outside M12-W4.
 
 
-### Slice 5 — owner-only live-provider staging Candidate
+### M12-W5 — owner-only live-provider staging Candidate
 
 Branch: `feat/platform-adoption-qualification`
 
-Status: **current**.
+Status: **complete — Candidate r42 passed the owner-only live-provider staging gate**.
 
-Use exact Slice 4 Candidate source `ab52a1bfca82e6119ca3ecac3f9654f9431e5677` and the retained
-owner Principal. Revalidate current account rights and
-budgets, create a separate immutable live-provider activation record, inject only positive numeric
-Finance Secret Manager versions, reconcile/register the complete attachment successor when its
-runtime posture changes, and qualify the owner-only model, market, and news journeys at the same
-staging route. Retain separate least-data live-provider evidence and prove restoration to the
-credential-free profile. A Qualification-neutral Documentation Change may exist after r35 but is
-not the evaluated source; any material source change returns to Slice 4. Only an exact SHA that
-passed both Slice 4 and Slice 5 may proceed toward `main`; neither result is staging Release
-Qualification.
+Retain r35 as the historical one-time credential-free Candidate baseline and the owner Principal.
+M12-W5 may select a successor source. Require an immutable successful credential-free predecessor
+activation whose source revision exists and whose registration and validation passed; predecessor
+qualification and source equality are not required. Revalidate current account rights and budgets,
+create a separate immutable Live Provider Capability activation record, inject only positive
+numeric Finance Secret Manager versions, and require the complete live model, market, and news
+configuration. Reconcile/register and validate the complete live-enabled attachment successor
+before qualifying the owner-only provider and critical product journeys at the same staging route.
+The deployment executor—not Make—resolves provider and model modes from optional selectors in
+`.env/.finance.env` and then interactive prompts for missing selectors. Only a negative or
+empty-negative live-mode answer selects `credential_free`; after a live answer, an empty response
+to the displayed `openai_live` model-mode prompt accepts that current default, while any non-empty
+unsupported mode fails. Before approval, display the complete profile and terminal-safe binding,
+IAM, and cloud-asset effects. Provider account references, Secret Manager IDs, and exact numeric
+selectors remain in the mode-0600 private record and are redacted from terminal output.
+`AIFA_PROVIDER_MODE` accepts only
+`credential_free|live`; `AIFA_MODEL_MODE=credential_free` is required only with the credential-free
+provider mode, while a live selection requires one explicit supported live model mode and every
+model, market, and news provider value.
+Retain least-data live-provider Candidate evidence and leave `live` as the desired staging profile.
+A dirty execution may run the journey diagnostically but writes no qualification result. M12-W5
+does not restore credential-free, implement Feature Entitlements, or qualify staging Release. A
+later explicit credential-free deployment may detach live runtime bindings and IAM without
+destroying the durable capability; capability destruction remains a separate destructive
+operation.
 
-### Slice 6 — Accepted Source staging evidence
+#### Implementation plan
+
+The detailed phase order, completed implementation status, operational dependencies, and satisfied
+exit gate are owned by the
+[M12-W5 work-item plan](work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
+
+#### Consolidated delivery record
+
+Candidate `20261208T012152Z-8b6a26586457-r42` completed M12-W5 on the exact Finance source
+`8b6a2658645700f6825c9b744464c1c71c3db680` and App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824`. Finance validated registration generation 30 and
+active revision `app-platform-edge-g30-a4eac891e397` at the staging route. The immutable private
+qualification result was written at
+`.operator-records/staging/candidate/20261208T012152Z-8b6a26586457-r42/qualification/candidate-result.v1.json`
+with file digest `sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80`
+and qualification time `2026-12-08T01:41:44.484250Z`.
+
+The operator executed the documented granular Finance sequence rather than the convenience wizard:
+
+```sh
+make app-platform-candidate-runs-preflight QUALIFICATION_KIND=candidate
+make app-platform-deployment-intent QUALIFICATION_KIND=candidate
+make app-platform-bundle-import DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+make app-platform-source-images-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=bootstrap
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=delivery
+make app-platform-images-publish DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=foundation
+make finance-knowledge-release DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-database-privileges DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-migrate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-live-provider-capability-activate DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-attachment-resolution DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-layer-deploy DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 TERRAFORM_LAYER=attachments
+make app-platform-attachments-readback DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-handoff-create DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42
+make app-platform-registration-verify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+make app-platform-candidate-qualify DEPLOYMENT_ID=20261208T012152Z-8b6a26586457-r42 ...
+```
+
+The omitted bundle/check-out arguments remain operator-private; the result binds the imported
+bundle digest `sha256:a56f272643010e9dc9441e06238d64f03b474f72e214f6528f9821c464d93218`
+and handoff-request digest
+`sha256:346df58a3422710645f7b283939f7894797333d583319afd961f2b3bc4621980`.
+App Platform separately compiled and registered the complete handoff before Finance registration
+verification and qualification.
+
+Actual qualification results:
+
+- `provider_mode=live` and `model_mode=openai_live` remained active with no synthetic fallback.
+- All 20 source/transaction, registration, attachment, origin-denial, detachment-refusal,
+  live-capability, provider-rights/budget/readiness, model-usage, market-provenance,
+  news-attribution, redaction, knowledge/schema, temporary-capability-cleanup, owner-identity,
+  routing, product, accessibility, and synthetic-cleanup outcomes passed.
+- Failures, warnings, and skips were empty; cleanup passed.
+- Schema version 6 was reused only after the r42 current backend image completed the approved
+  read-only verifier against the durable database. The transaction-local v2 migration result binds
+  digest `sha256:c7bd2a96ca6f7b0a39c9a0ea0830dbd85a0a95ed3604b41a5328dbd5aa5fe955`
+  and identifies dirty r40 only as prior readback provenance, not inherited qualification.
+- The result binds intent digest
+  `sha256:a0490cbebd29d76b7a177b990f2d948b9033e27c3d5b8c3d51755eaa40d0d0e0`,
+  attachment-readback digest
+  `sha256:eaac1e68ac9c5f929479aa948424866ccf6b5af10bfabfed38040462afabdea3`,
+  live-capability-activation digest
+  `sha256:357e889b2d239da8c3ad812c8b32c8a9c55df746ad2ea98cd825cfcc4fae383c`,
+  application-activation digest
+  `sha256:04a594bfc6df667f77f4701b15728baf8de70f078d45e9f994a9c6535ec1d998`,
+  and active-generation digest
+  `sha256:a4eac891e39756fcbdc5431444a0c183172ad6db30f4aa7d43e4d273cb53e719`.
+
+Security and privacy impact: the result records no provider or secret payload, identity value,
+browser state, prompt, application value, or Terraform state. Runtime secret values remain in
+Finance Secret Manager; exact positive versions and private provider metadata remain only in
+mode-0600 ignored operator records. Both targets remain restricted behind App Platform Identity,
+direct origins remain denied, and temporary database/provider qualification capability plus all
+qualification-created product state passed cleanup.
+
+Known limitations are explicit: r42 qualifies only the owner; ordinary-user admission remains
+unqualified; the future market-data Feature Entitlement is neither implemented nor qualified; and
+whole-generation rollback/restoration remains the M12-W6 entry gate. Backup/PITR, HA, load/soak,
+SLO/alerting, incident rehearsal, production activation, and former-project cleanup remain outside
+M12-W5. The qualification-neutral documentation revision that records this result does not inherit
+it and changes no machine contract. M12-W6 is the next permitted Work-Item.
+
+### M12-W6 — Accepted Source staging evidence
 
 Branch: `evidence/platform-staging-adoption`
 
-Before either Accepted Source profile runs, require the canonical App Platform whole-generation
+Status: **current — integration-branch and accepted-main staging progression pending**.
+
+First carry the completed live-provider changes through the protected integration branch. Any
+contract modernization or integration staging transaction is a distinct successor and inherits no
+r42 qualification. Before Accepted Source qualification runs, require the canonical App Platform whole-generation
 rollback/restoration operator interface and accepted evidence contract. From the distinct exact
-accepted Finance `main` revision, reconcile the targets to `environment=staging`, publish a new
-monotonic complete request, exercise and read back rollback to the retained complete predecessor,
-and restore and reread the selected generation. Then repeat the owner credential-free gate.
-Separately activate and qualify the owner-only live-provider profile against the same `main` SHA and
-prove the reviewed profile transition/rollback. Create the evidence branch only after both
-main-revision runs complete. Record separate results with exact Finance and platform revisions,
-bundle/request/target/image/profile digests, generation, results, failures, warnings, skips, and
-limitations. The evidence-branch SHA is not release-qualified and cannot substitute for the
-recorded `main` SHA. Slice 6 cannot start without the generation lifecycle interface and cannot exit
-without both profile records. No implementation changes are permitted.
+accepted Finance `main` revision, require the qualified Live Provider Capability, reconcile the
+targets to `environment=staging`, publish a new monotonic complete request, exercise and read back
+rollback to a retained live-enabled predecessor, restore and reread the selected generation, and
+run the owner-only live Release gate. Create the evidence branch only after that main-revision run
+completes. Record the exact Finance and platform revisions, bundle/request/target/image/capability
+digests, generation, results, failures, warnings, skips, and limitations. The evidence-branch SHA
+is not release-qualified and cannot substitute for the recorded `main` source. M12-W6 cannot start
+without the generation lifecycle interface and cannot exit without the live Release record. It
+does not repeat credential-free or change implementation during qualification.
 
 ## Acceptance and evidence
 
@@ -715,13 +860,14 @@ M12 is complete only when EVAL-21 passes for Accepted Source staging with:
 - exact project/network/audience/IAM/readiness posture and denied direct origin;
 - product parity for browser, REST, SSE, uploads, Assistant, Portfolio, Market, Goal, History,
   Inspector, accessibility, telemetry, and cleanup;
-- fresh ready Finance/Tax collections, a passing credential-free profile, and a separate passing
-  owner-only live-provider profile with current rights/budget/readiness evidence;
-- explicit transition and rollback between the two mutually exclusive profiles without claiming
-  simultaneous mixed-mode or ordinary-user access;
+- fresh ready Finance/Tax collections, the retained one-time credential-free Candidate baseline,
+  and a passing durable Live Provider Capability with current rights/budget/readiness evidence;
+- one live-enabled Accepted Source staging Release, owner access to the complete implemented
+  feature set, whole-application denial for unknown or disabled identities, and no synthetic
+  fallback or broader-user rights claim;
 - whole-generation and application rollback/restoration plus active-registration destruction
   refusal; and
 - revision-scoped, secret-free EVAL-21 and AP-EVAL-M9-10 evidence.
 
-Production activation, broader users/provider rights, backup/PITR/HA/SLO hardening, and old-project
-cleanup remain outside M12.
+Production activation, broader users, the future market-data Feature Entitlement, feature hiding,
+backup/PITR/HA/SLO hardening, and old-project cleanup remain outside M12.

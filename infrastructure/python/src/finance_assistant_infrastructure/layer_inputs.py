@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from collections.abc import Mapping
@@ -13,6 +14,7 @@ from finance_assistant_infrastructure.attachments import (
     build_attachment_variables,
     load_attachment_configuration_from_project_environment,
 )
+from finance_assistant_infrastructure.deployment_profile import LiveProviderConfiguration
 from finance_assistant_infrastructure.gcp_project import (
     BILLING_ACCOUNT_PATTERN,
     load_project_environment,
@@ -34,6 +36,9 @@ from finance_assistant_infrastructure.operator_records import (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PROJECT_ENVIRONMENT_FILE = REPO_ROOT / ".env" / ".gcp.env"
 IMAGE_POLICY_PATH = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
+LIVE_PROVIDER_CONFIGURATION_PATH = (
+    REPO_ROOT / "contracts/deployment/live-provider-configuration.v1.json"
+)
 LayerWithInputs = Literal["bootstrap", "delivery", "foundation", "attachments"]
 
 
@@ -104,6 +109,74 @@ def _image_policy() -> dict[str, Any]:
     return cast(dict[str, Any], value)
 
 
+def _live_provider_configuration() -> tuple[LiveProviderConfiguration, str]:
+    """Load and digest the closed repository contract that owns stable provider secret IDs.
+
+    The fixed version-controlled path is the only input. The function returns the validated
+    configuration and the SHA-256 digest of its exact bytes, performs no provider access or
+    mutation, and reflects neither document content nor a filesystem error. A missing, symbolic,
+    unreadable, malformed, or contract-invalid file is an expected operator-record refusal.
+    """
+
+    try:
+        if LIVE_PROVIDER_CONFIGURATION_PATH.is_symlink():
+            raise OperatorRecordError("live-provider configuration cannot be a symbolic link")
+        contents = LIVE_PROVIDER_CONFIGURATION_PATH.read_bytes()
+        configuration = LiveProviderConfiguration.model_validate_json(contents)
+    except OperatorRecordError:
+        raise
+    except (OSError, UnicodeError, ValueError) as error:
+        raise OperatorRecordError(
+            "live-provider configuration is unavailable or invalid"
+        ) from error
+    return configuration, f"sha256:{hashlib.sha256(contents).hexdigest()}"
+
+
+def _live_provider_secret_ids(
+    *,
+    store: OperatorRecordStore,
+    deployment_directory: Path,
+) -> dict[str, str]:
+    """Return durable provider container IDs and verify any live transaction binding.
+
+    The immutable transaction and version-controlled configuration are inputs. All profiles
+    receive the same model, market, and news container IDs so a credential-free attachment cannot
+    plan their deletion. A live profile additionally must bind the exact current contract digest
+    and the same IDs in its copied Stage 1 result. The function reads only local non-secret records
+    and contracts, performs no provider access or mutation, and raises before Terraform input is
+    created when any binding is absent or inconsistent.
+    """
+
+    intent = store.load_intent(deployment_directory)
+    configuration, configuration_digest = _live_provider_configuration()
+    secret_ids = {
+        "market": configuration.secrets.market_secret_id,
+        "model": configuration.secrets.model_secret_id,
+        "news": configuration.secrets.news_secret_id,
+    }
+    if intent.provider_mode != "live":
+        return secret_ids
+
+    preflight = store.load_preflight_result(deployment_directory)
+    requirements = preflight.live_requirements
+    if requirements is None:
+        raise OperatorRecordError("live deployment has no bound provider requirements")
+    bound_ids = {
+        "market": requirements.market.secret.secret_id,
+        "model": requirements.model.secret.secret_id,
+        "news": requirements.news.secret.secret_id,
+    }
+    if (
+        intent.live_provider_configuration_digest != configuration_digest
+        or preflight.live_provider_configuration_digest != configuration_digest
+        or bound_ids != secret_ids
+    ):
+        raise OperatorRecordError(
+            "live-provider secret metadata disagrees with the immutable transaction"
+        )
+    return secret_ids
+
+
 def build_layer_variables(
     *,
     store: OperatorRecordStore,
@@ -111,7 +184,14 @@ def build_layer_variables(
     layer: LayerWithInputs,
     project_environment: Mapping[str, str],
 ) -> dict[str, object]:
-    """Return one complete Terraform variable object without provider access or mutation."""
+    """Return one complete Terraform variable object without provider access or mutation.
+
+    The immutable transaction, its prior layer outputs, and strict project environment are inputs.
+    The selected layer's full non-secret variable object is returned without writing a file. The
+    foundation result also binds durable provider container IDs from the repository contract and,
+    for live mode, the copied preflight result. Missing, malformed, stale, or contradictory input
+    raises ``OperatorRecordError`` before Terraform or a provider is invoked.
+    """
 
     intent = store.load_intent(deployment_directory)
     if layer == "attachments":
@@ -223,6 +303,10 @@ def build_layer_variables(
         "backend_image": images.backend_image,
         "cloud_sql_proxy_image": images.cloud_sql_proxy_image,
         "database_tier": "db-g1-small",
+        "live_provider_secret_ids": _live_provider_secret_ids(
+            store=store,
+            deployment_directory=deployment_directory,
+        ),
     }
 
 

@@ -8,7 +8,7 @@ Sequence: `017`
 
 Status: **Planned — not implemented**
 
-Scope: PR-018; QR-001–QR-015; ADR-031 through ADR-034; EVAL-21 production extension
+Scope: PR-018; QR-001–QR-015; ADR-031 through ADR-036; EVAL-21 production extension
 
 ## Outcome
 
@@ -19,7 +19,10 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
 
 ## Dependencies and entry gates
 
-- M12 Accepted Source staging adoption is complete at exact Finance and platform revisions.
+- M12 Accepted Source live staging adoption is complete at exact Finance and platform revisions.
+- The selected production runtime lineage has successful immutable Candidate baselines for both
+  the one-time credential-free profile and the complete live-provider profile. Each baseline keeps
+  its own exact source and record identity; source equality is not required.
 - App Platform has accepted and qualified its production ownership/readiness authority.
 - Production project, state, database, knowledge, secrets, provider rights, budget, retention,
   backup/recovery, availability, and incident objectives are separately selected.
@@ -28,6 +31,13 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
 
 Staging evidence never qualifies production. M13 stops when any production-hardening decision
 required for the claimed release posture is absent.
+
+Production is the first deployment gate that rigidly pins the selected runtime, artifacts, Live
+Provider Capability, registration, and successful qualification-record digests. Production uses
+the complete `live` profile; it does not create a credential-free production variant. Missing any
+required model, market, or news provider input is an activation error. Feature Entitlement and
+feature-hiding behavior remain future work outside M13; the owner receives the complete implemented
+feature set.
 
 Any M13 work-branch or integration-branch revision may run only production Candidate Qualification
 for its exact latest SHA, regardless of whether its pull request targets the integration branch or
@@ -51,7 +61,9 @@ completed main-revision result, but its own SHA is not production-qualified.
 
 Record separate Candidate and Release Qualification evidence. Production release evidence must bind
 the exact accepted Finance `main` revision and platform revision, production
-bundle/request/target/image digests, generation, DNS/TLS and route readback, identity and product
-results, failures, warnings, skips, limitations, and rollback/restoration. Anonymous or broader
+bundle/request/target/image/capability/qualification-record digests, generation, DNS/TLS and route
+readback, identity and product results, failures, warnings, skips, limitations, and
+rollback/restoration. It must also reference the successful credential-free and live Candidate
+baselines for the selected runtime lineage. Anonymous or broader
 availability remains prohibited unless a separate release accepts it. M13 completion opens the M14
 entry gate but does not itself authorize cleanup or any external mutation.

@@ -1,13 +1,14 @@
-"""Qualify one exact owner-only credential-free App Platform Candidate.
+"""Qualify or diagnostically exercise one exact owner-only App Platform transaction.
 
 The operator composes existing Finance seams: immutable transaction/source validation, read-only
-App Platform registration verification, all-or-none Cloud Run readback, Cloud SQL cleanup and
-migration readback, Secret Manager version-state readback, denial probes, and the deployed headed
-Playwright journey. The credential-free browser journey receives the exact synthetic market-data
-fixture window instead of depending on the operator workstation date. It performs no
+App Platform registration verification, release activation, all-or-none Cloud Run readback, Cloud
+SQL cleanup and migration readback, Secret Manager version-state readback, denial probes, and the
+deployed headed Playwright journey. The immutable runtime profile selects the credential-free or
+complete live model/market/news evidence path. Candidate success writes one least-data result;
+dirty success is diagnostic only and writes no qualification record. The operator performs no
 infrastructure apply, provider-profile transition, owner creation, App Platform mutation, or
-generation rollback. Raw provider documents, browser state, identity values, prompts, and
-application values remain ephemeral and are never retained.
+generation rollback. Raw provider documents, browser state, identity values, prompts, provider
+payloads, and application values remain ephemeral and are never retained.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from typing import Any, Literal, Protocol, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError, model_validator
 
 from finance_assistant_infrastructure.attachment_cli import validated_attachment_inputs
 from finance_assistant_infrastructure.attachments import (
@@ -47,6 +48,10 @@ from finance_assistant_infrastructure.database_privileges_operator import (
     DatabasePrivilegeOperatorError,
     validate_qualification_privilege_cleanup,
 )
+from finance_assistant_infrastructure.deployment_profile import (
+    ApplicationActivationRecord,
+    LiveProviderRequirements,
+)
 from finance_assistant_infrastructure.detachment import (
     DestructionExpectation,
     DetachmentRefusal,
@@ -64,7 +69,7 @@ from finance_assistant_infrastructure.integration_input import (
 )
 from finance_assistant_infrastructure.migration_operator import (
     MigrationOperatorError,
-    execution_name,
+    validate_execution_evidence,
 )
 from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
@@ -82,9 +87,12 @@ from finance_assistant_infrastructure.operator_records import (
     REPO_ROOT,
     CandidateQualificationOutcome,
     CandidateQualificationResult,
+    DeploymentIntent,
     KnowledgeReleaseOperationRecord,
+    LiveProviderCapabilityActivationRecord,
     OperatorRecordError,
     OperatorRecordStore,
+    RuntimeProfile,
     file_digest,
     read_attachment_resolution,
     read_private_json,
@@ -102,11 +110,18 @@ CREDENTIAL_FREE_MARKET_START_DATE = "2026-10-23"
 CREDENTIAL_FREE_MARKET_END_DATE = "2026-10-26"
 RUNTIME_SECRET_ID = "finance-staging-qdrant-runtime-api-key"
 RELEASE_SECRET_ID = "finance-staging-qdrant-release-api-key"
-QUALIFICATION_LIMITATIONS = (
+CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS = (
     "owner-only Candidate qualification; ordinary-user admission remains unqualified",
     "live providers are not enabled or called by this credential-free result",
     "whole-generation rollback and restoration are deferred to the Slice 6 entry gate",
 )
+LIVE_QUALIFICATION_LIMITATIONS = (
+    "owner-only Candidate qualification; ordinary-user admission remains unqualified",
+    "future market-data Feature Entitlement is not implemented or qualified",
+    "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
+)
+QUALIFICATION_LIMITATIONS = CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS
+APPLICATION_ACTIVATION_RELATIVE_PATH = Path("records/application-activation.v1.json")
 _LIVE_PROVIDER_CREDENTIAL_ENVIRONMENT_NAMES = frozenset(
     {
         "AIFA_ALPHA_VANTAGE_API_KEY",
@@ -139,9 +154,32 @@ class _BrowserImages(_ClosedModel):
 
 
 class _BrowserProviderBoundary(_ClosedModel):
-    provider_mode: Literal["credential_free"]
-    model_mode: Literal["credential_free"]
-    live_provider_secrets_present: Literal[False]
+    provider_mode: Literal["credential_free", "live"]
+    model_mode: Literal["credential_free", "openai_live"]
+    live_provider_secrets_present: bool
+    model_provider: Literal["openai"] | None = None
+    market_provider: Literal["alpha_vantage", "massive"] | None = None
+    news_provider: Literal["tavily"] | None = None
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> _BrowserProviderBoundary:
+        """Require exact paired selectors and complete live provider identities."""
+
+        provider_selections = (self.model_provider, self.market_provider, self.news_provider)
+        if self.provider_mode == "credential_free":
+            if (
+                self.model_mode != "credential_free"
+                or self.live_provider_secrets_present
+                or any(value is not None for value in provider_selections)
+            ):
+                raise ValueError("credential-free browser provider boundary is invalid")
+        elif (
+            self.model_mode != "openai_live"
+            or not self.live_provider_secrets_present
+            or any(value is None for value in provider_selections)
+        ):
+            raise ValueError("live browser provider boundary is incomplete")
+        return self
 
 
 class _BrowserJourneys(_ClosedModel):
@@ -149,7 +187,12 @@ class _BrowserJourneys(_ClosedModel):
     managed_readiness_and_active_knowledge: Literal["passed"]
     assistant_run_and_sse_replay: Literal["passed"]
     portfolio_import_snapshot_and_context: Literal["passed"]
-    credential_free_market_provenance: Literal["passed"]
+    credential_free_market_provenance: Literal["passed"] | None = None
+    live_provider_readiness: Literal["passed"] | None = None
+    live_model_usage: Literal["passed_measured"] | None = None
+    live_market_provenance: Literal["passed"] | None = None
+    live_news_attribution: Literal["passed"] | None = None
+    log_and_trace_redaction: Literal["passed"] | None = None
     goal_projection: Literal["passed"]
     history_archive_and_delete: Literal["passed"]
     inspector_run_event_reconciliation: Literal["passed"]
@@ -160,7 +203,7 @@ class _BrowserJourneys(_ClosedModel):
 class BrowserQualificationResult(_ClosedModel):
     """Ephemeral least-data Playwright result consumed and removed by the operator."""
 
-    schema_version: Literal["2"]
+    schema_version: Literal["3"]
     status: Literal["qualified"]
     qualification_revision: str
     generated_at: AwareDatetime
@@ -174,13 +217,55 @@ class BrowserQualificationResult(_ClosedModel):
     identity_values_recorded: Literal[False]
     browser_state_recorded: Literal[False]
 
+    @model_validator(mode="after")
+    def validate_profile_journeys(self) -> BrowserQualificationResult:
+        """Require only the profile-specific browser outcomes selected by runtime readback."""
+
+        live_outcomes = (
+            self.journeys.live_provider_readiness,
+            self.journeys.live_model_usage,
+            self.journeys.live_market_provenance,
+            self.journeys.live_news_attribution,
+            self.journeys.log_and_trace_redaction,
+        )
+        if self.provider_boundary.provider_mode == "credential_free":
+            if self.journeys.credential_free_market_provenance != "passed" or any(
+                value is not None for value in live_outcomes
+            ):
+                raise ValueError("credential-free browser journeys are incomplete")
+        elif self.journeys.credential_free_market_provenance is not None or any(
+            value is None for value in live_outcomes
+        ):
+            raise ValueError("live browser journeys are incomplete")
+        return self
+
+
+class DirtyQualificationResult(_ClosedModel):
+    """Ephemeral least-data success summary for one non-baseline dirty journey."""
+
+    deployment_id: str
+    application_source_revision: str
+    provider_mode: Literal["credential_free", "live"]
+    model_mode: Literal["credential_free", "openai_live"]
+    registration_generation: int
+    registration_generation_digest: str
+    active_revision_name: str
+    outcomes: tuple[CandidateQualificationOutcome, ...]
+    cleanup: Literal["passed"] = "passed"
+    status: Literal["diagnostic_passed"] = "diagnostic_passed"
+    persistence: Literal["not_persisted"] = "not_persisted"
+    secret_payloads_recorded: Literal[False] = False
+    provider_payloads_recorded: Literal[False] = False
+    identity_values_recorded: Literal[False] = False
+    browser_state_recorded: Literal[False] = False
+
 
 @dataclass(frozen=True, slots=True)
 class CandidateQualificationExecution:
-    """Terminal result plus whether the immutable record was created or reused."""
+    """Terminal Candidate or dirty result plus its explicit persistence disposition."""
 
-    result: CandidateQualificationResult
-    persistence: Literal["created", "unchanged"]
+    result: CandidateQualificationResult | DirtyQualificationResult
+    persistence: Literal["created", "unchanged", "not_persisted"]
 
 
 class HttpDenialProbe(Protocol):
@@ -243,6 +328,9 @@ class BrowserQualificationRunner(Protocol):
         revision: str,
         backend_image: str,
         frontend_image: str,
+        provider_mode: Literal["credential_free", "live"],
+        model_mode: Literal["credential_free", "openai_live"],
+        market_provider: Literal["alpha_vantage", "massive"] | None,
         result_path: Path,
     ) -> None:
         """Complete the headed journey or raise without retaining authentication state."""
@@ -270,9 +358,17 @@ class PlaywrightQualificationRunner:
         revision: str,
         backend_image: str,
         frontend_image: str,
+        provider_mode: Literal["credential_free", "live"],
+        model_mode: Literal["credential_free", "openai_live"],
+        market_provider: Literal["alpha_vantage", "massive"] | None,
         result_path: Path,
     ) -> None:
-        """Run headed Chrome against the exact synthetic market window and private result path."""
+        """Run headed Chrome for the immutable profile and one private result path.
+
+        Credential-free mode receives the exact synthetic market window. Live mode receives only
+        non-secret provider selectors; deployed credentials remain attached to Cloud Run and are
+        never copied into the operator subprocess environment.
+        """
 
         environment = dict(os.environ)
         environment.update(
@@ -287,8 +383,12 @@ class PlaywrightQualificationRunner:
                 "AIFA_DEPLOYMENT_EVIDENCE_TEMP": str(result_path),
                 "AIFA_DEPLOYED_BACKEND_IMAGE": backend_image,
                 "AIFA_DEPLOYED_FRONTEND_IMAGE": frontend_image,
+                "AIFA_DEPLOYMENT_PROVIDER_MODE": provider_mode,
+                "AIFA_DEPLOYMENT_MODEL_MODE": model_mode,
             }
         )
+        if provider_mode == "live" and market_provider is not None:
+            environment["AIFA_DEPLOYMENT_MARKET_PROVIDER"] = market_provider
         try:
             completed = subprocess.run(
                 [
@@ -520,6 +620,9 @@ def _run_browser(
     revision: str,
     backend_image: str,
     frontend_image: str,
+    provider_mode: Literal["credential_free", "live"],
+    model_mode: Literal["credential_free", "openai_live"],
+    market_provider: Literal["alpha_vantage", "massive"] | None,
 ) -> BrowserQualificationResult:
     """Run, validate, and always remove the ephemeral browser result."""
 
@@ -535,6 +638,9 @@ def _run_browser(
             revision=revision,
             backend_image=backend_image,
             frontend_image=frontend_image,
+            provider_mode=provider_mode,
+            model_mode=model_mode,
+            market_provider=market_provider,
             result_path=result_path,
         )
         result = _read_browser_result(result_path)
@@ -545,6 +651,9 @@ def _run_browser(
         result.qualification_revision != revision
         or result.deployed_images.backend != backend_image
         or result.deployed_images.frontend != frontend_image
+        or result.provider_boundary.provider_mode != provider_mode
+        or result.provider_boundary.model_mode != model_mode
+        or result.provider_boundary.market_provider != market_provider
     ):
         raise CandidateQualificationError("browser qualification result disagrees with Candidate")
     return result
@@ -614,8 +723,12 @@ def _fresh_runtime_state(
         "migration-execution-readback",
         diagnostics,
     )
-    if execution_name(execution) != migration.execution_name:
-        raise CandidateQualificationError("migration execution disagrees with transaction")
+    validate_execution_evidence(
+        execution,
+        expected_execution=migration.execution_name,
+        expected_image=migration.backend_image,
+        result_mode=migration.result_mode or "migrated",
+    )
 
     privilege_operation = store.load_database_privilege_operation(directory)
     store.load_database_privilege_result(directory)
@@ -639,6 +752,188 @@ def _registration_unchanged(
         )
 
 
+def _require_candidate_activation(
+    *,
+    directory: Path,
+    intent: DeploymentIntent,
+    profile: RuntimeProfile,
+    readback: FinanceAttachmentReadback,
+    registration: RegistrationVerification,
+) -> ApplicationActivationRecord:
+    """Require the Candidate's own successful registration and target-validation record.
+
+    The closed owner-private record is rebound to the immutable intent, runtime profile, stored
+    attachment readback, and freshly verified active App Platform generation. The operation reads
+    no Platform artifact directly, creates no missing record, and accepts no dirty transaction or
+    provider payload. Registration verification remains fresh; this local record proves that the
+    separately approved Stage 5 activation step completed for this same Candidate.
+    """
+
+    document = read_private_json(
+        directory / APPLICATION_ACTIVATION_RELATIVE_PATH,
+        "Application Activation Record",
+    )
+    try:
+        activation = ApplicationActivationRecord.model_validate(document)
+    except ValidationError as error:
+        raise CandidateQualificationError("Application Activation Record is invalid") from error
+    bindings = {
+        "deployment": activation.deployment_id == intent.deployment_id,
+        "source": activation.application_source_revision == intent.application_source_revision,
+        "Candidate": activation.qualification_kind == intent.qualification_kind == "candidate",
+        "project": activation.project_id == intent.project_id,
+        "project number": activation.project_number == intent.project_number,
+        "provider mode": activation.provider_mode
+        == profile.provider_mode
+        == readback.provider_mode,
+        "model mode": activation.model_mode == profile.model_mode == readback.model_mode,
+        "intent": activation.intent_digest == document_digest(intent),
+        "runtime profile": activation.runtime_profile_digest == document_digest(profile),
+        "attachment readback": activation.attachment_readback_digest
+        == file_digest(
+            directory / ATTACHMENT_READBACK_RELATIVE_PATH,
+            "Finance attachment readback",
+        ),
+        "handoff": activation.handoff_digest == registration.handoff_digest,
+        "registration generation": (activation.registration_generation == registration.generation),
+        "registration generation digest": (
+            activation.registration_generation_digest == registration.generation_digest
+        ),
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise CandidateQualificationError(
+            "Application Activation Record disagrees: " + ", ".join(failures)
+        )
+    return activation
+
+
+def _require_live_provider_runtime(
+    *,
+    store: OperatorRecordStore,
+    directory: Path,
+    posture: CompleteAttachmentPosture,
+    gcloud: GcloudCommandRunner,
+    diagnostics: OperatorDiagnostics,
+) -> tuple[LiveProviderRequirements, LiveProviderCapabilityActivationRecord]:
+    """Revalidate complete live capability, selectors, versions, rights, budgets, and runtime.
+
+    The record store rebinds the immutable capability to its policy, configuration, preflight,
+    foundation, migration, and rights-review prerequisites. This function additionally compares
+    the exact three runtime selectors and grants from fresh target readback and describes only the
+    selected Secret Manager version states. Secret payloads, provider responses, account values,
+    and raw Cloud Run documents are neither accessed nor retained. Any partial, stale, disabled,
+    fallback, or mismatched input fails before the product journey can qualify.
+    """
+
+    preflight = store.load_preflight_result(directory)
+    requirements = preflight.live_requirements
+    if requirements is None:
+        raise CandidateQualificationError("live qualification requires bound provider requirements")
+    capability = store.load_live_provider_capability_activation(directory)
+    capability_digest = document_digest(capability)
+    readback = posture.readback
+    expected_bindings = {
+        "model": (
+            requirements.model.secret.secret_id,
+            capability.model_secret.version,
+        ),
+        "market": (
+            requirements.market.secret.secret_id,
+            capability.market_secret.version,
+        ),
+        "news": (
+            requirements.news.secret.secret_id,
+            capability.news_secret.version,
+        ),
+    }
+    observed_bindings = {
+        binding.role: (binding.secret_id, binding.version)
+        for binding in readback.provider_secret_bindings
+        if binding.backend_secret_accessor
+    }
+    bindings = {
+        "live readback": readback.provider_mode == "live" and readback.model_mode == "openai_live",
+        "capability digest": (
+            readback.live_provider_capability_activation_digest == capability_digest
+        ),
+        "provider bindings": observed_bindings == expected_bindings,
+        "provider policy": capability.provider_policy_digest == preflight.provider_policy_digest,
+        "provider configuration": (
+            capability.live_provider_configuration_digest
+            == preflight.live_provider_configuration_digest
+        ),
+        "rights review": capability.rights_reconfirmed_at >= requirements.rights_reviewed_at,
+        "model selection": (
+            capability.model_provider == requirements.model.provider
+            and capability.model == requirements.model.model
+        ),
+        "market selection": capability.market_provider == requirements.market.provider,
+        "news selection": capability.news_provider == requirements.news.provider,
+        "no fallback": not requirements.automatic_fallback_allowed,
+        "no feature entitlement": (
+            requirements.feature_entitlement_status == "not_implemented_out_of_scope"
+        ),
+    }
+    failures = sorted(name for name, valid in bindings.items() if not valid)
+    if failures:
+        raise CandidateQualificationError("live-provider runtime disagrees: " + ", ".join(failures))
+    for binding in (
+        capability.model_secret,
+        capability.market_secret,
+        capability.news_secret,
+    ):
+        if (
+            _secret_state(
+                gcloud,
+                diagnostics,
+                project_id=capability.project_id,
+                secret_id=binding.id,
+                version=binding.version,
+            )
+            != "ENABLED"
+        ):
+            raise CandidateQualificationError("live-provider secret version is not enabled")
+    return requirements, capability
+
+
+def _qualification_outcome_names(provider_mode: str) -> tuple[str, ...]:
+    """Return the canonical successful outcome order for one immutable runtime profile."""
+
+    common_prefix = (
+        "source_and_transaction",
+        "active_registration",
+        "attachment_posture",
+        "anonymous_and_direct_origin_denial",
+        "detachment_refusal",
+    )
+    profile = (
+        ("credential_free_runtime",)
+        if provider_mode == "credential_free"
+        else (
+            "live_provider_capability",
+            "live_provider_rights_and_budgets",
+            "live_provider_readiness",
+            "live_model_usage",
+            "live_market_provenance",
+            "live_news_attribution",
+            "log_and_trace_redaction",
+        )
+    )
+    return (
+        *common_prefix,
+        *profile,
+        "knowledge_and_schema",
+        "temporary_capability_cleanup",
+        "owner_app_platform_identity",
+        "longest_mount_routing",
+        "assistant_rag_and_sse",
+        "portfolio_market_goals_history_inspector",
+        "accessibility",
+        "synthetic_state_cleanup",
+    )
+
+
 def qualify_candidate(
     *,
     store: OperatorRecordStore,
@@ -653,35 +948,51 @@ def qualify_candidate(
     repository_root: Path = REPO_ROOT,
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> CandidateQualificationExecution:
-    """Run the complete read-only/provider-safe Candidate qualification transaction.
+    """Run the complete read-only/provider-safe Candidate or dirty transaction journey.
 
-    Inputs select one immutable Candidate and one absolute App Platform checkout. An existing valid
-    result is returned unchanged. A new run requires explicit approval, exact clean/pushed source,
-    a stable active registration, fresh complete target posture before and after the browser
-    journey, anonymous/direct-origin denial, current runtime cleanup and key/migration readbacks,
-    and a complete owner-authenticated Playwright result. Only then is one mode-0600 immutable
-    result written. External calls are read-only except for qualification-created application data,
-    which the Playwright journey must delete before it can report success.
+    Inputs select one immutable Candidate or dirty transaction and one absolute App Platform
+    checkout. An existing valid Candidate result is returned unchanged. A new Candidate run
+    requires exact clean/pushed source and its own successful Application Activation Record; dirty
+    source is rebound to its immutable snapshot and may run without creating that record. Both
+    require explicit approval, stable active registration, fresh complete target posture before and
+    after the browser journey, anonymous/direct-origin denial, current runtime cleanup and
+    key/migration readbacks, and a complete owner-authenticated Playwright result. Live mode also
+    rebinds current rights/budgets, capability evidence, runtime selectors/grants, enabled secret
+    versions, readiness, measured model usage, market provenance, news attribution, and redaction.
+    Only Candidate success writes one mode-0600 immutable result. Dirty success returns an
+    explicitly non-persisted diagnostic summary and satisfies no baseline. External calls are
+    read-only except for qualification-created application data, which the browser journey must
+    delete before it can report success.
     """
 
     directory = store.find_deployment(deployment_id)
     result_path = directory / QUALIFICATION_RESULT_RELATIVE_PATH
     if result_path.exists() or result_path.is_symlink():
+        intent = store.load_intent(directory)
+        if intent.qualification_kind != "candidate":
+            raise CandidateQualificationError(
+                "dirty or Release transaction contains a forbidden Candidate qualification record"
+            )
         return CandidateQualificationExecution(
             result=store.load_candidate_qualification(directory),
             persistence="unchanged",
         )
     if not approved:
-        raise CandidateQualificationError("Candidate qualification was not approved")
+        raise CandidateQualificationError("App Platform qualification journey was not approved")
     intent = store.load_intent(directory)
-    if intent.qualification_kind != "candidate":
-        raise CandidateQualificationError("qualification requires a Candidate transaction")
+    if intent.qualification_kind not in {"candidate", "dirty"}:
+        raise CandidateQualificationError(
+            "qualification requires a Candidate or dirty transaction; Release is owned by M12-W6"
+        )
     source = verify_repository_source(intent, repository_root=repository_root)
-    if not source.clean or not source.pushed:
+    if intent.qualification_kind == "candidate" and (not source.clean or not source.pushed):
         raise CandidateQualificationError("Candidate source must be clean and pushed")
     profile = store.load_runtime_profile(directory)
-    if profile.provider_mode != "credential_free" or profile.model_mode != "credential_free":
-        raise CandidateQualificationError("Candidate runtime is not credential-free")
+    if (profile.provider_mode, profile.model_mode) not in {
+        ("credential_free", "credential_free"),
+        ("live", "openai_live"),
+    }:
+        raise CandidateQualificationError("runtime profile is not supported for qualification")
     images = store.load_image_publication(directory)
     resolution = read_attachment_resolution(directory)
     rebuilt_resolution = build_resolution(
@@ -720,7 +1031,30 @@ def qualify_candidate(
     )
     if not _same_posture(initial_posture.readback, stored_readback):
         raise CandidateQualificationError("current Cloud Run targets drifted from handoff readback")
-    _require_credential_free_environment(initial_posture)
+    candidate_activation = (
+        _require_candidate_activation(
+            directory=directory,
+            intent=intent,
+            profile=profile,
+            readback=stored_readback,
+            registration=registration_before,
+        )
+        if intent.qualification_kind == "candidate"
+        else None
+    )
+    selected_gcloud = gcloud or GcloudCommandRunner(diagnostics=diagnostics)
+    live_requirements: LiveProviderRequirements | None = None
+    live_capability: LiveProviderCapabilityActivationRecord | None = None
+    if profile.provider_mode == "credential_free":
+        _require_credential_free_environment(initial_posture)
+    else:
+        live_requirements, live_capability = _require_live_provider_runtime(
+            store=store,
+            directory=directory,
+            posture=initial_posture,
+            gcloud=selected_gcloud,
+            diagnostics=diagnostics,
+        )
     _require_denial(http_probe or UrllibHttpDenialProbe(diagnostics), initial_posture)
     _prove_detachment_refusal(
         integration=integration,
@@ -729,7 +1063,6 @@ def qualify_candidate(
         now=clock(),
     )
 
-    selected_gcloud = gcloud or GcloudCommandRunner(diagnostics=diagnostics)
     _fresh_runtime_state(
         store=store,
         directory=directory,
@@ -747,6 +1080,11 @@ def qualify_candidate(
         revision=intent.application_source_revision,
         backend_image=images.backend_image,
         frontend_image=images.frontend_image,
+        provider_mode=profile.provider_mode,
+        model_mode=profile.model_mode,
+        market_provider=(
+            live_requirements.market.provider if live_requirements is not None else None
+        ),
     )
 
     final_posture = read_complete_attachment_posture(
@@ -757,7 +1095,20 @@ def qualify_candidate(
     )
     if not _same_posture(initial_posture.readback, final_posture.readback):
         raise CandidateQualificationError("Cloud Run target posture changed during qualification")
-    _require_credential_free_environment(final_posture)
+    if profile.provider_mode == "credential_free":
+        _require_credential_free_environment(final_posture)
+    else:
+        final_requirements, final_capability = _require_live_provider_runtime(
+            store=store,
+            directory=directory,
+            posture=final_posture,
+            gcloud=selected_gcloud,
+            diagnostics=diagnostics,
+        )
+        if final_requirements != live_requirements or final_capability != live_capability:
+            raise CandidateQualificationError(
+                "live-provider capability changed during qualification"
+            )
     _fresh_runtime_state(
         store=store,
         directory=directory,
@@ -771,6 +1122,25 @@ def qualify_candidate(
         diagnostics=diagnostics,
     )
     _registration_unchanged(registration_before, registration_after)
+
+    outcomes = tuple(
+        CandidateQualificationOutcome(name=cast(Any, name))
+        for name in _qualification_outcome_names(profile.provider_mode)
+    )
+    if intent.qualification_kind == "dirty":
+        return CandidateQualificationExecution(
+            result=DirtyQualificationResult(
+                deployment_id=intent.deployment_id,
+                application_source_revision=intent.application_source_revision,
+                provider_mode=profile.provider_mode,
+                model_mode=profile.model_mode,
+                registration_generation=registration_after.generation,
+                registration_generation_digest=registration_after.generation_digest,
+                active_revision_name=registration_after.revision_name,
+                outcomes=outcomes,
+            ),
+            persistence="not_persisted",
+        )
 
     result = CandidateQualificationResult(
         deployment_id=intent.deployment_id,
@@ -792,9 +1162,23 @@ def qualify_candidate(
                 "Finance application handoff request",
             )
         ),
+        application_activation_digest=(
+            document_digest(candidate_activation) if candidate_activation is not None else None
+        ),
         attachment_readback_digest=file_digest(
             directory / ATTACHMENT_READBACK_RELATIVE_PATH,
             "Finance attachment readback",
+        ),
+        live_provider_capability_activation_digest=(
+            document_digest(live_capability) if live_capability is not None else None
+        ),
+        provider_policy_digest=(
+            live_capability.provider_policy_digest if live_capability is not None else None
+        ),
+        live_provider_configuration_digest=(
+            live_capability.live_provider_configuration_digest
+            if live_capability is not None
+            else None
         ),
         knowledge_release_evidence_digest=file_digest(
             directory / KNOWLEDGE_EVIDENCE_RELATIVE_PATH,
@@ -811,26 +1195,14 @@ def qualify_candidate(
         registration_generation=registration_after.generation,
         registration_generation_digest=registration_after.generation_digest,
         active_revision_name=registration_after.revision_name,
-        outcomes=tuple(
-            CandidateQualificationOutcome(name=cast(Any, name))
-            for name in (
-                "source_and_transaction",
-                "active_registration",
-                "attachment_posture",
-                "anonymous_and_direct_origin_denial",
-                "detachment_refusal",
-                "credential_free_runtime",
-                "knowledge_and_schema",
-                "temporary_capability_cleanup",
-                "owner_app_platform_identity",
-                "longest_mount_routing",
-                "assistant_rag_and_sse",
-                "portfolio_market_goals_history_inspector",
-                "accessibility",
-                "synthetic_state_cleanup",
-            )
+        provider_mode=profile.provider_mode,
+        model_mode=profile.model_mode,
+        outcomes=outcomes,
+        limitations=(
+            CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS
+            if profile.provider_mode == "credential_free"
+            else LIVE_QUALIFICATION_LIMITATIONS
         ),
-        limitations=QUALIFICATION_LIMITATIONS,
         qualified_at=clock(),
     )
     store.write_candidate_qualification(directory, result)
@@ -843,22 +1215,48 @@ def _confirm(
     source_revision: str,
     attachment_revision: int,
     apps_platform_repository: Path,
+    qualification_kind: Literal["candidate", "dirty"],
+    provider_mode: Literal["credential_free", "live"],
+    model_mode: Literal["credential_free", "openai_live"],
+    live_requirements: LiveProviderRequirements | None,
 ) -> bool:
-    """Display the fixed mutation boundary and request explicit approval for the live journey."""
+    """Display profile, cost-bearing effects, persistence, and the fixed mutation boundary."""
 
     print("FINANCE APP PLATFORM CANDIDATE QUALIFICATION")
     print(f"Deployment ID: {deployment_id}")
     print(f"Finance source revision: {source_revision}")
     print(f"Attachment revision: {attachment_revision}")
+    print(f"Qualification kind: {qualification_kind}")
     print(f"App Platform repository: {apps_platform_repository}")
     print("Route: https://apps-staging.comfforts.com/finance_assistant")
-    print("Profile: credential_free")
+    print(f"Profile: {provider_mode}/{model_mode}")
+    if live_requirements is not None:
+        print(
+            "Live providers: "
+            f"model=openai/{live_requirements.model.model}, "
+            f"market={live_requirements.market.provider}, news=tavily"
+        )
+        print(
+            "Request budgets: "
+            f"model={live_requirements.model.request_budget_per_run}/run, "
+            f"market={live_requirements.market.request_budget_per_operation}/operation, "
+            f"news={live_requirements.news.request_budget_per_run}/run"
+        )
+        print(
+            "This journey makes bounded calls to all three configured live providers and may "
+            "consume provider quota."
+        )
+    print(
+        "Persistence: immutable Candidate result"
+        if qualification_kind == "candidate"
+        else "Persistence: none; dirty success is diagnostic and satisfies no baseline"
+    )
     print("This reads Finance and App Platform state and creates then deletes synthetic app data.")
     print(
         "It does not apply infrastructure, change providers, create an owner, or mutate Platform."
     )
     try:
-        answer = input("Run the owner-authenticated Candidate qualification? [y/N] ")
+        answer = input("Run the owner-authenticated App Platform qualification journey? [y/N] ")
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}
@@ -883,6 +1281,17 @@ def main(arguments: Sequence[str] | None = None) -> int:
         store = OperatorRecordStore(selected.records_root)
         directory = store.find_deployment(selected.deployment_id)
         intent = store.load_intent(directory)
+        if intent.qualification_kind not in {"candidate", "dirty"}:
+            raise CandidateQualificationError(
+                "qualification requires a Candidate or dirty transaction; "
+                "Release is owned by M12-W6"
+            )
+        profile = store.load_runtime_profile(directory)
+        live_requirements = (
+            store.load_preflight_result(directory).live_requirements
+            if profile.provider_mode == "live"
+            else None
+        )
         if not selected.apps_platform_repository.is_absolute():
             raise CandidateQualificationError("App Platform repository path must be absolute")
         result_path = directory / QUALIFICATION_RESULT_RELATIVE_PATH
@@ -897,6 +1306,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 source_revision=intent.application_source_revision,
                 attachment_revision=intent.attachment_revision,
                 apps_platform_repository=selected.apps_platform_repository,
+                qualification_kind=intent.qualification_kind,
+                provider_mode=profile.provider_mode,
+                model_mode=profile.model_mode,
+                live_requirements=live_requirements,
             ),
             diagnostics=active_diagnostics,
         )

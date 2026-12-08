@@ -75,6 +75,59 @@ def _plan_input() -> dict[str, Any]:
     return _object(PLAN_INPUT)
 
 
+def _live_plan_input() -> dict[str, Any]:
+    """Return the synthetic envelope upgraded to one complete live-provider projection."""
+
+    document = _plan_input()
+    configuration = document["configuration"]
+    configuration.update(
+        {
+            "provider_mode": "live",
+            "model_mode": "openai_live",
+            "provider_secret_metadata": {
+                "model": "aifa-staging-openai-api-key",
+                "market": "aifa-staging-massive-api-key",
+                "news": "aifa-staging-tavily-api-key",
+            },
+            "live_provider_capability_activation_digest": f"sha256:{'9' * 64}",
+            "live_provider_runtime": {
+                "model_provider": "openai",
+                "model": "gpt-6.1-sol",
+                "market_provider": "massive",
+                "news_provider": "tavily",
+                "model_request_budget": 10,
+                "market_request_budget": 5,
+                "market_requests_per_minute": 5,
+                "news_request_budget": 5,
+                "news_requests_per_minute": 10,
+                "run_deadline_seconds": 180,
+                "market_entitlement": "owner-only delayed and real-time market data",
+                "news_entitlement": "owner-only search results",
+                "model_secret": {
+                    "environment_variable": "AIFA_OPENAI_API_KEY",
+                    "id": "aifa-staging-openai-api-key",
+                    "version": "11",
+                },
+                "market_secret": {
+                    "environment_variable": "AIFA_MASSIVE_API_KEY",
+                    "id": "aifa-staging-massive-api-key",
+                    "version": "12",
+                },
+                "news_secret": {
+                    "environment_variable": "AIFA_TAVILY_API_KEY",
+                    "id": "aifa-staging-tavily-api-key",
+                    "version": "13",
+                },
+                "durable_provider_cache_allowed": False,
+                "automatic_fallback_allowed": False,
+                "feature_entitlement_status": "not_implemented_out_of_scope",
+                "secret_payloads_recorded": False,
+            },
+        }
+    )
+    return document
+
+
 def _configuration(document: dict[str, Any] | None = None) -> AttachmentConfiguration:
     """Return the strict configuration from one qualification envelope."""
 
@@ -191,14 +244,41 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
                                     "env": [
                                         *(
                                             [
+                                                {"name": key, "value": value}
+                                                for key, value in cast(
+                                                    dict[str, str],
+                                                    variables["provider_literal_environment"],
+                                                ).items()
+                                            ]
+                                            if name == "finance-backend"
+                                            else []
+                                        ),
+                                        *(
+                                            [
                                                 {
-                                                    "name": "AIFA_PROVIDER_MODE",
-                                                    "value": "credential_free",
-                                                },
-                                                {
-                                                    "name": "AIFA_MODEL_MODE",
-                                                    "value": "credential_free",
-                                                },
+                                                    "name": binding["environment_variable"],
+                                                    "value_source": [
+                                                        {
+                                                            "secret_key_ref": [
+                                                                {
+                                                                    "secret": binding["id"],
+                                                                    "version": binding["version"],
+                                                                }
+                                                            ]
+                                                        }
+                                                    ],
+                                                }
+                                                for role in ("model", "market", "news")
+                                                if isinstance(
+                                                    runtime := variables.get(
+                                                        "live_provider_runtime"
+                                                    ),
+                                                    Mapping,
+                                                )
+                                                and isinstance(
+                                                    binding := runtime.get(f"{role}_secret"),
+                                                    Mapping,
+                                                )
                                             ]
                                             if name == "finance-backend"
                                             else []
@@ -268,6 +348,22 @@ def _plan_document(variables: dict[str, object]) -> dict[str, Any]:
             }
             for service_name in ("finance-backend", "finance-frontend")
             for role in ("roles/run.invoker", "roles/run.viewer")
+        ],
+        *[
+            {
+                "type": "google_secret_manager_secret_iam_member",
+                "change": {
+                    "actions": ["create"],
+                    "after": {
+                        "secret_id": binding["id"],
+                        "role": "roles/secretmanager.secretAccessor",
+                        "member": (f"serviceAccount:{variables['backend_service_account_email']}"),
+                    },
+                },
+            }
+            for role in ("model", "market", "news")
+            if isinstance(runtime := variables.get("live_provider_runtime"), Mapping)
+            and isinstance(binding := runtime.get(f"{role}_secret"), Mapping)
         ],
         {
             "type": "terraform_data",
@@ -557,6 +653,153 @@ def test_exact_attachment_plan_passes_and_policy_drift_fails() -> None:
             review_attachment_plan(invalid, variables)
 
 
+def test_live_attachment_plan_requires_complete_backend_bindings_and_grants() -> None:
+    """Accept exactly three live secret references and backend-only accessor grants."""
+
+    variables = build_qualification_variables(_live_plan_input())
+    plan = _plan_document(variables)
+
+    summary = review_attachment_plan(plan, variables)
+
+    assert summary["resource_count"] == 10
+    resource_counts = cast(dict[str, int], summary["resource_type_counts"])
+    assert resource_counts["google_secret_manager_secret_iam_member"] == 3
+    partial = deepcopy(plan)
+    partial["resource_changes"] = [
+        change
+        for change in partial["resource_changes"]
+        if not (
+            change["type"] == "google_secret_manager_secret_iam_member"
+            and change["change"]["after"]["secret_id"] == "aifa-staging-tavily-api-key"
+        )
+    ]
+    with pytest.raises(AttachmentPlanError):
+        review_attachment_plan(partial, variables)
+
+
+def test_live_provider_readback_requires_exact_backend_only_complete_set() -> None:
+    """Retain live proof only after exact literals, numeric refs, and three IAM policies pass."""
+
+    document = _live_plan_input()
+    configuration = _configuration(document)
+    provider_document = deepcopy(_object(PROVIDER_READBACK))
+    backend = provider_document["api"]["service"]["template"]["containers"][0]
+    literal_environment = cast(
+        dict[str, str],
+        build_qualification_variables(document)["provider_literal_environment"],
+    )
+    backend["env"].extend(
+        {"name": key, "value": value} for key, value in literal_environment.items()
+    )
+    assert configuration.live_provider_runtime is not None
+    runtime = configuration.live_provider_runtime.model_dump(mode="json")
+    backend["env"].extend(
+        {
+            "name": binding["environment_variable"],
+            "valueSource": {
+                "secretKeyRef": {"secret": binding["id"], "version": binding["version"]}
+            },
+        }
+        for binding in (runtime["model_secret"], runtime["market_secret"], runtime["news_secret"])
+    )
+    backend["env"][-1]["valueSource"]["secretKeyRef"]["secret"] = (
+        "projects/finance-app-staging/secrets/aifa-staging-tavily-api-key"
+    )
+    policies = {
+        role: {
+            "bindings": [
+                {
+                    "role": "roles/secretmanager.secretAccessor",
+                    "members": [
+                        "serviceAccount:finance-backend@finance-app-staging.iam.gserviceaccount.com"
+                    ],
+                }
+            ]
+        }
+        for role in ("model", "market", "news")
+    }
+
+    readback = compile_attachment_readback(
+        configuration,
+        _integration(document),
+        _provider_documents(provider_document),
+        provider_secret_policies=policies,
+        observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+    )
+
+    assert readback.provider_mode == "live"
+    assert [binding.role for binding in readback.provider_secret_bindings] == [
+        "model",
+        "market",
+        "news",
+    ]
+    assert all(binding.backend_secret_accessor for binding in readback.provider_secret_bindings)
+    partial = deepcopy(policies)
+    partial.pop("news")
+    with pytest.raises(CloudRunReadbackError, match="incomplete"):
+        compile_attachment_readback(
+            configuration,
+            _integration(document),
+            _provider_documents(provider_document),
+            provider_secret_policies=partial,
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+
+def test_credential_free_successor_readback_proves_provider_access_removed() -> None:
+    """Retain three negative IAM facts after a new credential-free profile removes live access."""
+
+    document = _plan_input()
+    document["configuration"]["provider_secret_metadata"] = {
+        "model": "aifa-staging-openai-api-key",
+        "market": "aifa-staging-massive-api-key",
+        "news": "aifa-staging-tavily-api-key",
+    }
+    configuration = _configuration(document)
+    provider_document = deepcopy(_object(PROVIDER_READBACK))
+    provider_document["api"]["service"]["template"]["containers"][0]["env"].extend(
+        [
+            {"name": "AIFA_PROVIDER_MODE", "value": "credential_free"},
+            {"name": "AIFA_MODEL_MODE", "value": "credential_free"},
+        ]
+    )
+    policies: dict[str, dict[str, list[object]]] = {
+        role: {"bindings": []} for role in ("model", "market", "news")
+    }
+
+    readback = compile_attachment_readback(
+        configuration,
+        _integration(document),
+        _provider_documents(provider_document),
+        provider_secret_policies=policies,
+        observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+    )
+
+    assert [binding.role for binding in readback.provider_secret_bindings] == [
+        "model",
+        "market",
+        "news",
+    ]
+    assert all(
+        binding.environment_variable is None
+        and binding.version is None
+        and not binding.backend_secret_accessor
+        for binding in readback.provider_secret_bindings
+    )
+    unexpected = deepcopy(provider_document)
+    unexpected["api"]["service"]["template"]["containers"][0]["env"].append(
+        {"name": "AIFA_UNSELECTED_API_KEY", "value": "must-not-be-recorded"}
+    )
+    with pytest.raises(CloudRunReadbackError, match="unexpected credential variable"):
+        compile_attachment_readback(
+            configuration,
+            _integration(document),
+            _provider_documents(unexpected),
+            provider_secret_policies=policies,
+            observed_at=datetime(2026, 12, 1, 19, 0, tzinfo=UTC),
+        )
+
+
 def test_provider_readback_emits_complete_canonical_pair_only() -> None:
     """Two valid provider targets produce the exact retained readback fixture."""
 
@@ -679,6 +922,35 @@ def test_cloud_run_provider_failure_is_raw_only_in_development_debug(
             )
         ).run(["run", "services", "describe", "finance-backend"])
     assert "PERMISSION_DENIED: target readback is unavailable" in debug_output.getvalue()
+
+
+def test_provider_secret_iam_readback_uses_metadata_only_command() -> None:
+    """Read one exact secret IAM policy without requesting a version, payload, or mutation."""
+
+    class Runner:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(self, arguments: Sequence[str]) -> str:
+            self.calls.append(tuple(arguments))
+            return json.dumps({"bindings": []})
+
+    runner = Runner()
+    policy = GcloudCloudRunProvider(runner).read_secret_iam_policy(
+        secret_id="aifa-staging-openai-api-key",
+        project_id="finance-app-staging",
+    )
+
+    assert policy == {"bindings": []}
+    assert runner.calls == [
+        (
+            "secrets",
+            "get-iam-policy",
+            "aifa-staging-openai-api-key",
+            "--project=finance-app-staging",
+            "--format=json",
+        )
+    ]
 
 
 @pytest.mark.parametrize(

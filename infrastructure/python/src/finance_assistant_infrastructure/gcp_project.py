@@ -74,6 +74,31 @@ class ProjectExistenceUnconfirmedError(ProjectOperationError):
     """Raised when Google intentionally conflates inaccessible and absent projects."""
 
 
+def secret_manager_resource_names(
+    *,
+    project_id: str,
+    project_number: str,
+    secret_id: str,
+    version: str | None = None,
+) -> frozenset[str]:
+    """Return the two exact GCP names for one intent-bound Secret Manager resource.
+
+    Google provider surfaces may identify the same project by its stable textual ID or canonical
+    numeric project number. The already validated project pair, secret ID, and optional positive
+    version selector are the complete inputs. The function returns only those two equivalent full
+    names, performs no environment, filesystem, provider, payload, logging, or mutation operation,
+    and grants no authority to any other project selector. Callers retain their existing field-shape
+    validation and bounded domain error for an observed name outside the returned set.
+    """
+
+    suffix = f"secrets/{secret_id}"
+    if version is not None:
+        suffix = f"{suffix}/versions/{version}"
+    return frozenset(
+        f"projects/{project_selector}/{suffix}" for project_selector in (project_id, project_number)
+    )
+
+
 def load_project_environment(
     environment: Mapping[str, str],
     environment_file: Path,
@@ -275,14 +300,16 @@ class GcloudCommandRunner:
     def run(self, arguments: Sequence[str]) -> CommandResult:
         """Execute one non-interactive gcloud command and capture its complete result.
 
-        The supplied argument vector is invoked without a shell, with ``--quiet`` appended and a
-        120-second deadline. Stdout, stderr, and the return code are returned without printing in
-        normal mode. When development debug diagnostics are supplied, a nonzero result also prints
-        its original failing provider channel. Missing executables, timeouts, and other subprocess
-        exceptions are recorded once and raised as the canonical unexpected infrastructure error.
-        Callers not yet migrated retain the prior bounded ``ProjectOperationError`` until their
-        entry point adopts the standard. The adapter does not set or change the active gcloud
-        project; mutation authority is constrained by callers.
+        The supplied argument vector is invoked without a shell, with the gcloud-wide ``--quiet``
+        flag before the command group and a 120-second deadline. This placement keeps the global
+        flag outside any later ``--container``-scoped Cloud Run argument boundary. Stdout, stderr,
+        and the return code are returned without printing in normal mode. When development debug
+        diagnostics are supplied, a nonzero result also prints its original failing provider
+        channel. Missing executables, timeouts, and other subprocess exceptions are recorded once
+        and raised as the canonical unexpected infrastructure error. Callers not yet migrated
+        retain the prior bounded ``ProjectOperationError`` until their entry point adopts the
+        standard. The adapter does not set or change the active gcloud project; mutation authority
+        is constrained by callers.
         """
 
         return self._run(arguments, input_text=None)
@@ -301,7 +328,7 @@ class GcloudCommandRunner:
 
         try:
             completed = subprocess.run(
-                [self._executable, *arguments, "--quiet"],
+                [self._executable, "--quiet", *arguments],
                 check=False,
                 capture_output=True,
                 input=input_text,

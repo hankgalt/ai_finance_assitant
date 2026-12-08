@@ -6,6 +6,8 @@
   "oneOf": [
     { "$ref": "#/$defs/deployment_intent" },
     { "$ref": "#/$defs/runtime_profile" },
+    { "$ref": "#/$defs/application_activation" },
+    { "$ref": "#/$defs/live_provider_capability_activation" },
     { "$ref": "#/$defs/attachment_resolution" },
     { "$ref": "#/$defs/image_publication" },
     { "$ref": "#/$defs/database_privilege_operation" },
@@ -43,6 +45,59 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
         "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "provider_secret_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "market", "news"],
+      "properties": {
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "market": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "news": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" }
+      }
+    },
+    "runtime_secret_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment_variable", "id", "version"],
+      "properties": {
+        "environment_variable": { "type": "string", "pattern": "^AIFA_[A-Z0-9_]+$" },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "live_provider_runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_provider", "model", "market_provider", "news_provider",
+        "model_request_budget", "market_request_budget", "market_requests_per_minute",
+        "news_request_budget", "news_requests_per_minute", "run_deadline_seconds",
+        "market_entitlement", "news_entitlement", "model_secret", "market_secret",
+        "news_secret", "durable_provider_cache_allowed", "automatic_fallback_allowed",
+        "feature_entitlement_status", "secret_payloads_recorded"
+      ],
+      "properties": {
+        "model_provider": { "const": "openai" },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "market_provider": { "enum": ["alpha_vantage", "massive"] },
+        "news_provider": { "const": "tavily" },
+        "model_request_budget": { "type": "integer", "minimum": 1, "maximum": 24 },
+        "market_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "market_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "news_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "news_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "run_deadline_seconds": { "type": "integer", "minimum": 5, "maximum": 300 },
+        "market_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "news_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "model_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "market_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "news_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "durable_provider_cache_allowed": { "const": false },
+        "automatic_fallback_allowed": { "const": false },
+        "feature_entitlement_status": { "const": "not_implemented_out_of_scope" },
+        "secret_payloads_recorded": { "const": false }
       }
     },
     "runtime_overrides": {
@@ -117,6 +172,33 @@
           "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1 }]
         },
         "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "provider_mode": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["credential_free", "live"] }
+          ]
+        },
+        "model_mode": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["credential_free", "openai_live"] }
+          ]
+        },
+        "preflight_result_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "provider_policy_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "live_provider_configuration_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "predecessor_activation_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "predecessor_deployment_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/deployment_id" }]
+        },
         "authenticated_gcloud_account": { "type": "string", "minLength": 3, "maxLength": 320 },
         "approved_at": { "type": "string", "format": "date-time" },
         "approved": { "const": true }
@@ -143,6 +225,51 @@
           "if": { "properties": { "qualification_kind": { "const": "release" } } },
           "then": { "properties": { "deployment_stage": { "const": "staging" } } },
           "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        },
+        {
+          "if": {
+            "required": ["preflight_result_digest"],
+            "properties": { "preflight_result_digest": { "$ref": "#/$defs/digest" } }
+          },
+          "then": {
+            "required": ["provider_mode", "model_mode", "provider_policy_digest"],
+            "properties": {
+              "provider_mode": { "enum": ["credential_free", "live"] },
+              "model_mode": { "enum": ["credential_free", "openai_live"] },
+              "provider_policy_digest": { "$ref": "#/$defs/digest" }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider_mode"],
+            "properties": { "provider_mode": { "const": "live" } }
+          },
+          "then": {
+            "required": [
+              "model_mode",
+              "preflight_result_digest",
+              "provider_policy_digest",
+              "live_provider_configuration_digest",
+              "predecessor_activation_digest",
+              "predecessor_deployment_id"
+            ],
+            "properties": { "model_mode": { "const": "openai_live" } }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider_mode"],
+            "properties": { "provider_mode": { "const": "credential_free" } }
+          },
+          "then": {
+            "properties": {
+              "model_mode": { "const": "credential_free" },
+              "live_provider_configuration_digest": { "type": "null" },
+              "predecessor_activation_digest": { "type": "null" },
+              "predecessor_deployment_id": { "type": "null" }
+            }
+          }
         }
       ]
     },
@@ -168,8 +295,11 @@
         "target_environment": { "const": "staging" },
         "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
         "deployment_stage": { "enum": ["qualification", "staging"] },
-        "provider_mode": { "const": "credential_free" },
-        "model_mode": { "const": "credential_free" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "preflight_result_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
         "backend_overrides": { "$ref": "#/$defs/runtime_overrides" },
         "secret_payloads_recorded": { "const": false }
       },
@@ -178,8 +308,165 @@
           "if": { "properties": { "qualification_kind": { "const": "release" } } },
           "then": { "properties": { "deployment_stage": { "const": "staging" } } },
           "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        },
+        {
+          "if": { "properties": { "provider_mode": { "const": "live" } } },
+          "then": {
+            "required": ["preflight_result_digest"],
+            "properties": {
+              "model_mode": { "const": "openai_live" },
+              "preflight_result_digest": { "$ref": "#/$defs/digest" }
+            }
+          },
+          "else": { "properties": { "model_mode": { "const": "credential_free" } } }
         }
       ]
+    },
+    "application_activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "target_environment",
+        "qualification_kind",
+        "project_id",
+        "project_number",
+        "provider_mode",
+        "model_mode",
+        "intent_digest",
+        "runtime_profile_digest",
+        "attachment_readback_digest",
+        "handoff_digest",
+        "registration_generation",
+        "registration_generation_digest",
+        "registration_status",
+        "target_validation_status",
+        "activated_at",
+        "status",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-application-activation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release"] },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "attachment_readback_digest": { "$ref": "#/$defs/digest" },
+        "handoff_digest": { "$ref": "#/$defs/digest" },
+        "registration_generation": { "type": "integer", "minimum": 1 },
+        "registration_generation_digest": { "$ref": "#/$defs/digest" },
+        "registration_status": { "const": "validated" },
+        "target_validation_status": { "const": "validated" },
+        "activated_at": { "type": "string", "format": "date-time" },
+        "status": { "const": "succeeded" },
+        "secret_payloads_recorded": { "const": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "provider_mode": { "const": "live" } } },
+          "then": { "properties": { "model_mode": { "const": "openai_live" } } },
+          "else": { "properties": { "model_mode": { "const": "credential_free" } } }
+        }
+      ]
+    },
+    "live_provider_capability_activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "target_environment",
+        "qualification_kind",
+        "project_id",
+        "project_number",
+        "provider_mode",
+        "model_mode",
+        "model_provider",
+        "model",
+        "market_provider",
+        "news_provider",
+        "intent_digest",
+        "runtime_profile_digest",
+        "preflight_result_digest",
+        "live_requirements_digest",
+        "provider_policy_digest",
+        "live_provider_configuration_digest",
+        "foundation_output_record_digest",
+        "foundation_output_digest",
+        "migration_readback_digest",
+        "model_secret",
+        "market_secret",
+        "news_secret",
+        "rights_reconfirmed_at",
+        "activated_at",
+        "status",
+        "automatic_fallback_allowed",
+        "feature_entitlement_status",
+        "runtime_bindings_created",
+        "runtime_iam_grants_created",
+        "secret_payloads_recorded",
+        "provider_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-live-provider-capability-activation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "provider_mode": { "const": "live" },
+        "model_mode": { "const": "openai_live" },
+        "model_provider": { "const": "openai" },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "market_provider": { "enum": ["alpha_vantage", "massive"] },
+        "news_provider": { "const": "tavily" },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "preflight_result_digest": { "$ref": "#/$defs/digest" },
+        "live_requirements_digest": { "$ref": "#/$defs/digest" },
+        "provider_policy_digest": { "$ref": "#/$defs/digest" },
+        "live_provider_configuration_digest": { "$ref": "#/$defs/digest" },
+        "foundation_output_record_digest": { "$ref": "#/$defs/digest" },
+        "foundation_output_digest": { "$ref": "#/$defs/digest" },
+        "migration_readback_digest": { "$ref": "#/$defs/digest" },
+        "model_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "market_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "news_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "rights_reconfirmed_at": { "type": "string", "format": "date-time" },
+        "activated_at": { "type": "string", "format": "date-time" },
+        "status": { "const": "succeeded" },
+        "automatic_fallback_allowed": { "const": false },
+        "feature_entitlement_status": { "const": "not_implemented_out_of_scope" },
+        "runtime_bindings_created": { "const": false },
+        "runtime_iam_grants_created": { "const": false },
+        "secret_payloads_recorded": { "const": false },
+        "provider_payloads_recorded": { "const": false }
+      }
     },
     "attachment_resolution": {
       "type": "object",
@@ -225,6 +512,17 @@
         "qdrant_url": { "type": "string", "pattern": "^https://[^\\s]+$" },
         "qdrant_secret_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
         "qdrant_secret_version": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "provider_secret_metadata": {
+          "oneOf": [{ "$ref": "#/$defs/provider_secret_metadata" }, { "type": "null" }]
+        },
+        "live_provider_capability_activation_digest": {
+          "oneOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }]
+        },
+        "live_provider_runtime": {
+          "oneOf": [{ "$ref": "#/$defs/live_provider_runtime" }, { "type": "null" }]
+        },
         "resolved_at": { "type": "string", "format": "date-time" },
         "secret_payloads_recorded": { "const": false }
       }

@@ -1,15 +1,16 @@
 {
   "schema_version": "1",
   "status": "compatibility_qualified",
-  "recorded_at": "2026-12-03",
+  "recorded_at": "2026-12-06",
   "environment": "synthetic_staging",
   "authority": {
     "requirement": "PR-018",
-    "milestone_slice": "M12 Slice 4",
+    "work_item": "M12-W5 checkpoint 3",
     "decisions": [
       "ADR-033",
       "ADR-034",
-      "ADR-035"
+      "ADR-035",
+      "ADR-036"
     ],
     "evaluation": "EVAL-21-04"
   },
@@ -17,11 +18,13 @@
     "policy": "contracts/deployment/app-platform-foundation.v1.json",
     "fixture": "backend/data/qualification/deployment/app-platform/foundation-plan-input.staging.synthetic.v1.json",
     "integration_bundle_digest": "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03",
+    "live_provider_configuration": "contracts/deployment/live-provider-configuration.v1.json",
+    "live_provider_configuration_digest": "sha256:c40200cbb753860b55a642d77876d706f4c2a9d4505c326eaf2c1def96f82b69",
     "terraform_root": "infrastructure/terraform/qualification/app-platform-foundation-plan"
   },
   "command": "cd infrastructure/python && .venv/bin/python -m finance_assistant_infrastructure.foundation_plan",
   "topology": "manual_private_service_connect_endpoint",
-  "resource_count": 56,
+  "resource_count": 59,
   "resource_type_counts": {
     "google_artifact_registry_repository": 1,
     "google_artifact_registry_repository_iam_member": 1,
@@ -35,7 +38,7 @@
     "google_iam_workload_identity_pool_provider": 1,
     "google_project_iam_member": 8,
     "google_project_service": 13,
-    "google_secret_manager_secret": 2,
+    "google_secret_manager_secret": 5,
     "google_secret_manager_secret_iam_member": 2,
     "google_service_account": 6,
     "google_service_account_iam_member": 6,
@@ -54,6 +57,7 @@
     "public_dns_or_oauth": false,
     "former_project_cleanup": false,
     "secret_payloads": false,
+    "live_provider_secret_metadata": true,
     "reviewed_iam_roles": true,
     "protected_state_and_registry": true,
     "database_tls_required": true,
@@ -62,6 +66,7 @@
   "limitations": [
     "The plan uses synthetic non-secret project, image, billing, and Platform Integration Bundle inputs.",
     "Provider refresh is disabled and no cloud state, credentials, permissions, quota, or live connectivity is asserted.",
-    "No Terraform apply, Cloud Run attachment service, App Platform registration, public DNS or OAuth operation, or former-project cleanup occurred."
+    "No Terraform apply, Cloud Run attachment service, App Platform registration, public DNS or OAuth operation, or former-project cleanup occurred.",
+    "The three provider resources contain metadata only; no payload, version, runtime binding, or provider-specific secretAccessor grant is planned."
   ]
 }

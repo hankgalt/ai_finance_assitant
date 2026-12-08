@@ -105,6 +105,35 @@ resource "google_secret_manager_secret" "qdrant_release" {
   }
 }
 
+resource "google_secret_manager_secret" "live_provider" {
+  for_each = var.live_provider_secret_ids
+
+  project             = var.project_id
+  secret_id           = each.value
+  deletion_protection = true
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+
+  labels = {
+    application   = "finance-assistant"
+    capability    = "live-provider"
+    environment   = "staging"
+    managed-by    = "terraform"
+    provider-role = each.key
+    state-owner   = "application"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "google_secret_manager_secret_iam_member" "runtime_qdrant" {
   project   = var.project_id
   secret_id = google_secret_manager_secret.qdrant_runtime.secret_id

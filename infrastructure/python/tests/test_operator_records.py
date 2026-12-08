@@ -7,10 +7,17 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from finance_assistant_infrastructure import deployment_cli
+from finance_assistant_infrastructure.deployment_profile import (
+    DeploymentProfileEffects,
+    DeploymentProfilePreflightResult,
+    LiveProviderRequirements,
+    SecretVersionCheck,
+)
 from finance_assistant_infrastructure.environment import (
     FinanceEnvironmentError,
     load_finance_environment,
@@ -27,6 +34,7 @@ from finance_assistant_infrastructure.operator_records import (
     INTEGRATION_INPUT_RELATIVE_PATH,
     INTENT_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
+    PREFLIGHT_INPUT_RELATIVE_PATH,
     RUNTIME_PROFILE_RELATIVE_PATH,
     DatabasePrivilegeOperationRecord,
     DatabasePrivilegeResultRecord,
@@ -45,6 +53,135 @@ from finance_assistant_infrastructure.operator_records import (
 )
 
 REVISION = "5" * 40
+PROJECT_ID = "finance-app-staging"
+PROJECT_NUMBER = "123456789012"
+POLICY_DIGEST = "sha256:" + "1" * 64
+CONFIGURATION_DIGEST = "sha256:" + "2" * 64
+ACTIVATION_DIGEST = "sha256:" + "3" * 64
+PREDECESSOR_ID = "20261205T070416Z-ab52a1bfca82-r35"
+
+
+def _preflight_result(
+    *,
+    qualification_kind: str = "candidate",
+    resolved_at: datetime = datetime(2026, 12, 6, 12, 0, tzinfo=UTC),
+    live: bool = False,
+) -> DeploymentProfilePreflightResult:
+    """Return one complete synthetic Stage 1 result without external access."""
+
+    common = {
+        "qualification_kind": qualification_kind,
+        "application_source_revision": REVISION,
+        "source_snapshot_digest": ("sha256:" + "a" * 64 if qualification_kind == "dirty" else None),
+        "project_id": PROJECT_ID,
+        "project_number": PROJECT_NUMBER,
+        "resolution_source": "environment",
+        "provider_policy_digest": POLICY_DIGEST,
+        "resolved_at": resolved_at,
+    }
+    if not live:
+        return DeploymentProfilePreflightResult(
+            **common,
+            provider_mode="credential_free",
+            model_mode="credential_free",
+            effects=DeploymentProfileEffects(
+                foundation_secret_metadata="create_or_reuse_three_provider_secrets",
+                runtime_secret_bindings="none",
+                backend_secret_accessor_iam="none",
+                provider_runtime_configuration="credential_free",
+            ),
+        )
+    requirements = LiveProviderRequirements.model_validate(
+        {
+            "provider_policy_version": "provider-policy-v6",
+            "rights_reviewed_at": resolved_at.isoformat(),
+            "rights_currently_confirmed": True,
+            "model": {
+                "model": "gpt-6.1-sol",
+                "account_reference": "owner-openai-project",
+                "usage_tier": "Build",
+                "terms_approved": True,
+                "real_application_prompts_allowed": True,
+                "retrieved_finance_tax_context_allowed": True,
+                "portfolio_goal_facts_allowed": True,
+                "provider_storage_enabled": False,
+                "api_training_opt_in_approved": False,
+                "default_abuse_monitoring_retention_accepted": True,
+                "outbound_data_policy": "approved_finance_context_only",
+                "request_budget_per_run": 10,
+                "monthly_usd_hard_limit": 20,
+                "provider_hard_limit_attested": True,
+                "secret": {"secret_id": "openai-key", "version": "1"},
+            },
+            "market": {
+                "provider": "massive",
+                "account_reference": "owner-massive-account",
+                "plan": "Stocks Basic",
+                "entitlement": "owner-only end-of-day data",
+                "terms_approved": True,
+                "display_policy": "owner_only_no_redistribution",
+                "retention_policy": "process_local_cache_only",
+                "redistribution_allowed": False,
+                "durable_provider_cache_allowed": False,
+                "outbound_data_policy": "public_symbols_and_date_ranges_only",
+                "request_budget_per_operation": 5,
+                "requests_per_minute": 5,
+                "monthly_usd_hard_limit": 0,
+                "overage_enabled": False,
+                "secret": {"secret_id": "massive-key", "version": "2"},
+            },
+            "news": {
+                "account_reference": "owner-tavily-account",
+                "plan": "Researcher",
+                "entitlement": "owner-only public news discovery",
+                "terms_approved": True,
+                "display_policy": "owner_only_attributed_links_and_bounded_snippets",
+                "retention_policy": "process_local_cache_only",
+                "personal_financial_context_allowed": False,
+                "generated_answers_enabled": False,
+                "raw_content_enabled": False,
+                "durable_cache_allowed": False,
+                "outbound_data_policy": "public_topics_and_security_symbols_only",
+                "source_rights_remain_separate": True,
+                "request_budget_per_run": 5,
+                "requests_per_minute": 10,
+                "monthly_credits": 1000,
+                "monthly_usd_hard_limit": 0,
+                "pay_as_you_go_enabled": False,
+                "secret": {"secret_id": "tavily-key", "version": "3"},
+            },
+            "run_deadline_seconds": 180,
+            "automatic_fallback_allowed": False,
+            "feature_entitlement_status": "not_implemented_out_of_scope",
+        }
+    )
+    return DeploymentProfilePreflightResult(
+        **common,
+        provider_mode="live",
+        model_mode="openai_live",
+        live_requirements=requirements,
+        predecessor_activation_digest=ACTIVATION_DIGEST,
+        predecessor_deployment_id=PREDECESSOR_ID,
+        predecessor_source_revision="4" * 40,
+        secret_version_checks=(
+            SecretVersionCheck(
+                provider="openai", secret_id="openai-key", version="1", status="enabled"
+            ),
+            SecretVersionCheck(
+                provider="massive", secret_id="massive-key", version="2", status="enabled"
+            ),
+            SecretVersionCheck(
+                provider="tavily", secret_id="tavily-key", version="3", status="enabled"
+            ),
+        ),
+        effects=DeploymentProfileEffects(
+            foundation_secret_metadata="create_or_reuse_three_provider_secrets",
+            runtime_secret_bindings="attach_three_exact_numeric_versions",
+            backend_secret_accessor_iam="grant_three_selected_secrets",
+            provider_runtime_configuration="complete_live",
+        ),
+        live_provider_configuration_digest=CONFIGURATION_DIGEST,
+    )
 
 
 class FakeGitRunner:
@@ -123,6 +260,27 @@ def _candidate_intent(previous: int | None = None):  # type: ignore[no-untyped-d
     return intent, profile
 
 
+def _write_preflight_history(
+    store: OperatorRecordStore,
+    result: DeploymentProfilePreflightResult,
+) -> Path:
+    """Write one canonical owner-private history fixture at its deterministic path."""
+
+    path = store.preflight_record_path(result)
+    path.parent.mkdir(parents=True, mode=0o700)
+    directory = store.root
+    directory.chmod(0o700)
+    for part in path.parent.relative_to(store.root).parts:
+        directory /= part
+        directory.chmod(0o700)
+    path.write_text(
+        json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o600)
+    return path
+
+
 def test_repository_state_requires_clean_exact_upstream_revision(tmp_path: Path) -> None:
     """Derive the exact Candidate source without allowing dirty or unpushed work."""
 
@@ -185,10 +343,10 @@ def test_dirty_repository_state_binds_clean_or_modified_source_on_any_staging_br
     assert no_upstream.pushed is False
 
 
-def test_runtime_environment_accepts_only_non_secret_diagnostic_overrides(
+def test_runtime_environment_accepts_profile_selectors_and_non_secret_overrides(
     tmp_path: Path,
 ) -> None:
-    """Keep deployment selectors, generated values, and credentials out of .finance.env."""
+    """Allow profile selectors while keeping generated values and credentials out."""
 
     path = tmp_path / ".finance.env"
     path.write_text(
@@ -199,6 +357,47 @@ def test_runtime_environment_accepts_only_non_secret_diagnostic_overrides(
     assert load_finance_environment({}, path) == {
         "AIFA_LOG_LEVEL": "INFO",
         "AIFA_OTEL_EXPORT_ENABLED": "false",
+    }
+
+    path.write_text(
+        "AIFA_PROVIDER_MODE=live\n"
+        "AIFA_MODEL_PROVIDER=openai\n"
+        "AIFA_MODEL_MODE=openai_live\n"
+        "AIFA_MODEL=gpt-6.1-sol\n"
+        "AIFA_PREDECESSOR_DEPLOYMENT_ID=20261205T070416Z-ab52a1bfca82-r35\n"
+        "AIFA_OPENAI_SECRET_VERSION=1\n"
+        "AIFA_MARKET_SECRET_VERSION=2\n"
+        "AIFA_NEWS_SECRET_VERSION=3\n",
+        encoding="utf-8",
+    )
+    assert load_finance_environment({}, path) == {
+        "AIFA_PROVIDER_MODE": "live",
+        "AIFA_MODEL_PROVIDER": "openai",
+        "AIFA_MODEL_MODE": "openai_live",
+        "AIFA_MODEL": "gpt-6.1-sol",
+        "AIFA_PREDECESSOR_DEPLOYMENT_ID": "20261205T070416Z-ab52a1bfca82-r35",
+        "AIFA_OPENAI_SECRET_VERSION": "1",
+        "AIFA_MARKET_SECRET_VERSION": "2",
+        "AIFA_NEWS_SECRET_VERSION": "3",
+    }
+    assert load_finance_environment(
+        {
+            "AIFA_PROVIDER_MODE": "credential_free",
+            "AIFA_MODEL_PROVIDER": "ignored-process-value",
+            "AIFA_MODEL_MODE": "credential_free",
+            "AIFA_MODEL": "ignored-process-value",
+            "AIFA_PREDECESSOR_DEPLOYMENT_ID": "ignored-process-value",
+        },
+        path,
+    ) == {
+        "AIFA_PROVIDER_MODE": "live",
+        "AIFA_MODEL_PROVIDER": "openai",
+        "AIFA_MODEL_MODE": "openai_live",
+        "AIFA_MODEL": "gpt-6.1-sol",
+        "AIFA_PREDECESSOR_DEPLOYMENT_ID": "20261205T070416Z-ab52a1bfca82-r35",
+        "AIFA_OPENAI_SECRET_VERSION": "1",
+        "AIFA_MARKET_SECRET_VERSION": "2",
+        "AIFA_NEWS_SECRET_VERSION": "3",
     }
 
     build_runtime_profile(
@@ -218,12 +417,33 @@ def test_runtime_environment_accepts_only_non_secret_diagnostic_overrides(
     for prohibited in (
         "FA_DEPLOYMENT_STAGE=qualification",
         "FA_BACKEND_IMAGE_DIGEST=sha256:abc",
-        "AIFA_PROVIDER_MODE=live",
         "AIFA_OPENAI_API_KEY=secret",
     ):
         path.write_text(prohibited + "\n", encoding="utf-8")
         with pytest.raises(FinanceEnvironmentError, match="unsupported key"):
             load_finance_environment({}, path)
+
+
+def test_intent_writer_takes_profile_only_from_the_selected_preflight_result() -> None:
+    """Keep every Stage 1 selector out of the runtime-override projection."""
+
+    assert deployment_cli._runtime_overrides_from_finance_environment(
+        {
+            "AIFA_PROVIDER_MODE": "credential_free",
+            "AIFA_MODEL_MODE": "credential_free",
+            "AIFA_LOG_LEVEL": "INFO",
+        }
+    ) == {"AIFA_LOG_LEVEL": "INFO"}
+
+    assert deployment_cli._runtime_overrides_from_finance_environment(
+        {
+            "AIFA_PROVIDER_MODE": "live",
+            "AIFA_MODEL_MODE": "openai_live",
+            "AIFA_PREDECESSOR_DEPLOYMENT_ID": ("20261205T070416Z-ab52a1bfca82-r35"),
+            "AIFA_OPENAI_SECRET_VERSION": "7",
+            "AIFA_LOG_LEVEL": "INFO",
+        }
+    ) == {"AIFA_LOG_LEVEL": "INFO"}
 
 
 def test_intent_store_is_environment_and_kind_scoped_private_and_immutable(
@@ -247,6 +467,287 @@ def test_intent_store_is_environment_and_kind_scoped_private_and_immutable(
     assert not (root / "latest").exists()
     with pytest.raises(OperatorRecordError, match="already exists"):
         store.write_intent(intent, profile)
+
+
+def test_latest_preflight_result_uses_validated_resolved_time_not_file_mtime(
+    tmp_path: Path,
+) -> None:
+    """Select the newest embedded Stage 1 time while ignoring mutable filesystem timestamps."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    older = _preflight_result(resolved_at=datetime(2026, 12, 6, 12, 0, tzinfo=UTC))
+    newer = _preflight_result(resolved_at=datetime(2026, 12, 6, 12, 1, tzinfo=UTC))
+    older_path = _write_preflight_history(store, older)
+    newer_path = _write_preflight_history(store, newer)
+    older_path.touch()
+
+    selected = store.latest_preflight_result("candidate")
+
+    assert selected.path == newer_path
+    assert selected.result == newer
+    assert selected.digest == document_digest(newer)
+
+
+def test_latest_preflight_result_records_unexpected_filesystem_failure_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Record an unforeseen history traversal failure at its first repository boundary."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    _write_preflight_history(store, _preflight_result())
+    output = StringIO()
+    diagnostics = OperatorDiagnostics(
+        "deployment-intent",
+        output=output,
+        diagnostic_id_factory=lambda: "9" * 32,
+        clock=lambda: datetime(2026, 12, 6, 12, 1, tzinfo=UTC),
+    )
+
+    def fail_glob(path: Path, pattern: str):  # type: ignore[no-untyped-def]
+        del path, pattern
+        raise RuntimeError("private preflight traversal failure")
+
+    monkeypatch.setattr(Path, "glob", fail_glob)
+
+    with pytest.raises(UnexpectedInfrastructureError) as raised:
+        store.latest_preflight_result("candidate", diagnostics=diagnostics)
+
+    assert raised.value.diagnostic_id == "9" * 32
+    assert output.getvalue().count("event=unexpected-error") == 1
+    assert "private preflight traversal failure" not in output.getvalue()
+
+
+def test_live_intent_copies_and_digest_binds_the_selected_preflight_result(
+    tmp_path: Path,
+) -> None:
+    """Freeze the complete live Stage 1 input in the immutable Stage 3.1 transaction."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    preflight = _preflight_result(live=True)
+    _write_preflight_history(store, preflight)
+    selected = store.latest_preflight_result("candidate")
+    profile = build_runtime_profile(
+        qualification_kind="candidate",
+        runtime_overrides={"AIFA_LOG_LEVEL": "INFO"},
+        preflight_result=selected.result,
+        preflight_result_digest=selected.digest,
+    )
+    repository = RepositoryState(
+        revision=REVISION,
+        branch="feat/app-platform-migration",
+        clean=True,
+        pushed=True,
+    )
+    intent = build_deployment_intent(
+        qualification_kind="candidate",
+        repository_state=repository,
+        project_id=PROJECT_ID,
+        project_number=PROJECT_NUMBER,
+        authenticated_gcloud_account="finance-operator@example.com",
+        previous_attachment_revision=None,
+        runtime_profile=profile,
+        approved_at=datetime(2026, 12, 6, 12, 2, tzinfo=UTC),
+        preflight_result=selected.result,
+    )
+
+    directory = store.write_intent(intent, profile, selected.result)
+
+    assert intent.provider_mode == "live"
+    assert intent.model_mode == "openai_live"
+    assert intent.preflight_result_digest == selected.digest
+    assert intent.provider_policy_digest == POLICY_DIGEST
+    assert intent.live_provider_configuration_digest == CONFIGURATION_DIGEST
+    assert intent.predecessor_activation_digest == ACTIVATION_DIGEST
+    assert intent.predecessor_deployment_id == PREDECESSOR_ID
+    assert profile.provider_mode == "live"
+    assert store.load_preflight_result(directory) == preflight
+    assert (directory / PREFLIGHT_INPUT_RELATIVE_PATH).stat().st_mode & 0o777 == 0o600
+
+
+def test_intent_refuses_the_newest_preflight_when_current_source_changed(
+    tmp_path: Path,
+) -> None:
+    """Never fall back to an older record or approve a stale newest Stage 1 result."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    preflight = _preflight_result()
+    _write_preflight_history(store, preflight)
+    selected = store.latest_preflight_result("candidate")
+
+    with pytest.raises(OperatorRecordError, match="source revision"):
+        deployment_cli._validate_preflight_result(
+            selected,
+            qualification_kind="candidate",
+            repository=RepositoryState(
+                revision="6" * 40,
+                branch="feat/app-platform-migration",
+                clean=True,
+                pushed=True,
+            ),
+            project_id=PROJECT_ID,
+            project_number=PROJECT_NUMBER,
+        )
+
+
+def test_preflight_selection_prompt_displays_redacted_live_values_before_approval(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Review the discovered live record without reflecting protected provider configuration."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    preflight = _preflight_result(live=True)
+    _write_preflight_history(store, preflight)
+    selected = store.latest_preflight_result("candidate")
+    prompts: list[str] = []
+
+    def approve(message: str) -> str:
+        prompts.append(message)
+        return "yes"
+
+    monkeypatch.setattr("builtins.input", approve)
+
+    assert deployment_cli._confirm_preflight_result(
+        selected,
+        records_root=store.root,
+    )
+
+    output = capsys.readouterr().err
+    assert "FINANCE PREFLIGHT RESULT" in output
+    assert "Provider mode: live" in output
+    assert "model=openai/gpt-6.1-sol; market=massive; news=tavily" in output
+    assert f"Credential-free predecessor: {PREDECESSOR_ID}" in output
+    assert "Provider credential metadata: openai (enabled; selector configured)" in output
+    for protected_value in (
+        "owner-openai-project",
+        "owner-massive-account",
+        "owner-tavily-account",
+        "openai-key",
+        "massive-key",
+        "tavily-key",
+        "version=1",
+        "version=2",
+        "version=3",
+    ):
+        assert protected_value not in output
+    assert prompts == ["Use this exact preflight result for deployment intent? [y/N] "]
+
+
+def test_preflight_selection_prompt_preserves_operator_interrupt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Never translate an operator interrupt into an intent refusal or diagnostic."""
+
+    store = OperatorRecordStore((tmp_path / ".operator-records").resolve())
+    _write_preflight_history(store, _preflight_result())
+    selected = store.latest_preflight_result("candidate")
+
+    def interrupt(prompt: str) -> str:
+        del prompt
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("builtins.input", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        deployment_cli._confirm_preflight_result(selected, records_root=store.root)
+
+
+def test_independent_intent_entrypoint_discovers_and_binds_latest_live_preflight(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exercise the standalone Stage 3.1 entry point without a supplied result path."""
+
+    records_root = (tmp_path / ".operator-records").resolve()
+    store = OperatorRecordStore(records_root)
+    preflight = _preflight_result(live=True)
+    _write_preflight_history(store, preflight)
+    repository = RepositoryState(
+        revision=REVISION,
+        branch="feat/app-platform-migration",
+        clean=True,
+        pushed=True,
+    )
+    monkeypatch.setattr(
+        deployment_cli,
+        "load_project_environment",
+        lambda *args, **kwargs: {
+            "FA_GCP_PROJECT_ID": PROJECT_ID,
+            "FA_GCP_PROJECT_NUMBER": PROJECT_NUMBER,
+            "FA_GCP_BILLING_ACCOUNT_ID": "000000-000000-000000",
+            "FA_GCP_FOLDER_ID": "1234567890",
+        },
+    )
+    monkeypatch.setattr(
+        deployment_cli,
+        "load_finance_environment",
+        lambda *args, **kwargs: {
+            "AIFA_PROVIDER_MODE": "credential_free",
+            "AIFA_MODEL_MODE": "credential_free",
+            "AIFA_LOG_LEVEL": "INFO",
+        },
+    )
+    monkeypatch.setattr(
+        "finance_assistant_infrastructure.deployment_cli.GcpProjectLifecycle.check",
+        lambda self, project: SimpleNamespace(
+            readback=SimpleNamespace(project_id=PROJECT_ID, project_number=PROJECT_NUMBER)
+        ),
+    )
+    monkeypatch.setattr(
+        deployment_cli,
+        "_active_gcloud_account",
+        lambda runner: "finance-operator@example.com",
+    )
+    monkeypatch.setattr(
+        deployment_cli,
+        "inspect_repository_state",
+        lambda **kwargs: repository,
+    )
+    monkeypatch.setattr("builtins.input", lambda prompt: "yes")
+
+    assert (
+        deployment_cli.main(
+            [
+                "intent-create",
+                "--qualification-kind",
+                "candidate",
+                "--records-root",
+                str(records_root),
+            ]
+        )
+        == 0
+    )
+
+    result = json.loads(capsys.readouterr().out)
+    directory = records_root / result["record_directory"]
+    assert result["provider_mode"] == "live"
+    assert result["model_mode"] == "openai_live"
+    assert result["preflight_result_digest"] == document_digest(preflight)
+    assert store.load_preflight_result(directory) == preflight
+
+
+def test_operator_record_schema_exposes_live_preflight_bindings() -> None:
+    """Keep the public record schema synchronized with the Stage 3.1 models."""
+
+    schema = json.loads(
+        (
+            Path(__file__).resolve().parents[3]
+            / "contracts/deployment/finance-deployment-operator-records.v1.schema.json"
+        ).read_text(encoding="utf-8")
+    )
+    intent = schema["$defs"]["deployment_intent"]["properties"]
+    profile = schema["$defs"]["runtime_profile"]["properties"]
+
+    assert {"enum": ["credential_free", "live"]} in intent["provider_mode"]["oneOf"]
+    assert {"enum": ["credential_free", "openai_live"]} in intent["model_mode"]["oneOf"]
+    assert intent["preflight_result_digest"]["oneOf"][1] == {"$ref": "#/$defs/digest"}
+    assert intent["predecessor_activation_digest"]["oneOf"][1] == {"$ref": "#/$defs/digest"}
+    assert profile["provider_mode"] == {"enum": ["credential_free", "live"]}
+    assert profile["model_mode"] == {"enum": ["credential_free", "openai_live"]}
 
 
 def test_candidate_and_release_intents_derive_stage_and_enforce_branch() -> None:
@@ -608,6 +1109,27 @@ def test_intent_confirmation_displays_scope_and_requires_explicit_yes(
     assert "does not create a Terraform plan" in output
     monkeypatch.setattr("builtins.input", lambda _: "")
     assert deployment_cli._confirm_intent(intent) is False
+
+
+def test_deployment_readiness_uses_an_intent_specific_review_heading(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Present the read-only access prompt without the former ambiguous access banner."""
+
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+
+    assert (
+        deployment_cli._confirm_readiness_access(
+            project_id="finance-app-staging",
+            qualification_kind="dirty",
+        )
+        is True
+    )
+
+    output = capsys.readouterr().err
+    assert "FINANCE DEPLOYMENT INTENT READINESS REVIEW" in output
+    assert "FINANCE DEPLOYMENT READINESS ACCESS" not in output
 
 
 def test_deployment_result_file_is_private_new_and_exact(tmp_path: Path) -> None:

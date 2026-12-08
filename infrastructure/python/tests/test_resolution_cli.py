@@ -13,6 +13,11 @@ from typing import Any, cast
 import pytest
 
 from finance_assistant_infrastructure import resolution_cli
+from finance_assistant_infrastructure.candidate_preflight import _requirements_from_configuration
+from finance_assistant_infrastructure.deployment_profile import (
+    LiveProviderConfiguration,
+    SecretVersionSelection,
+)
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_records import (
     IMAGE_PUBLICATION_RELATIVE_PATH,
@@ -23,6 +28,8 @@ from finance_assistant_infrastructure.operator_records import (
     MIGRATION_READBACK_RELATIVE_PATH,
     ImagePublicationRecord,
     KnowledgeReleaseOperationRecord,
+    LiveProviderCapabilityActivationRecord,
+    OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
     QualifiedKnowledgeReleaseSource,
@@ -33,6 +40,8 @@ from finance_assistant_infrastructure.operator_records import (
 )
 from finance_assistant_infrastructure.resolution_cli import (
     ResolutionError,
+    _live_runtime_projection,
+    _provider_secret_metadata,
     _success_document,
     build_resolution,
 )
@@ -49,6 +58,152 @@ DIGEST = "a" * 64
 def _write(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, sort_keys=True) + "\n", encoding="utf-8")
     path.chmod(0o600)
+
+
+def test_live_resolution_requires_capability_activation(
+    tmp_path: Path,
+) -> None:
+    """Refuse live attachment resolution before the immutable capability record exists."""
+
+    class LiveStore:
+        def load_intent(self, directory: Path) -> SimpleNamespace:
+            del directory
+            return SimpleNamespace(provider_mode="live", model_mode="openai_live")
+
+        def load_runtime_profile(self, directory: Path) -> SimpleNamespace:
+            del directory
+            return SimpleNamespace(provider_mode="live", model_mode="openai_live")
+
+        def load_live_provider_capability_activation(self, directory: Path) -> object:
+            del directory
+            raise OperatorRecordError("activation unavailable")
+
+    with pytest.raises(ResolutionError, match="capability activation is required"):
+        build_resolution(
+            store=cast(OperatorRecordStore, LiveStore()),
+            directory=tmp_path,
+        )
+
+
+def test_live_runtime_projection_binds_complete_exact_activation() -> None:
+    """Project the closed requirements into three exact backend-only numeric secret bindings."""
+
+    configuration = LiveProviderConfiguration.model_validate_json(
+        (REPO_ROOT / "contracts/deployment/live-provider-configuration.v1.json").read_bytes()
+    )
+    requirements = _requirements_from_configuration(
+        configuration=configuration,
+        reviewed_at=datetime(2026, 12, 6, 20, 0, tzinfo=UTC),
+        model_secret=SecretVersionSelection(
+            secret_id=configuration.secrets.model_secret_id,
+            version="11",
+        ),
+        market_secret=SecretVersionSelection(
+            secret_id=configuration.secrets.market_secret_id,
+            version="12",
+        ),
+        news_secret=SecretVersionSelection(
+            secret_id=configuration.secrets.news_secret_id,
+            version="13",
+        ),
+    )
+    digest = f"sha256:{'d' * 64}"
+    activation = LiveProviderCapabilityActivationRecord(
+        deployment_id="20261206T200000Z-aaaaaaaaaaaa-r1",
+        application_source_revision=REVISION,
+        qualification_kind="candidate",
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        model=requirements.model.model,
+        market_provider=requirements.market.provider,
+        intent_digest=digest,
+        runtime_profile_digest=digest,
+        preflight_result_digest=digest,
+        live_requirements_digest=digest,
+        provider_policy_digest=digest,
+        live_provider_configuration_digest=digest,
+        foundation_output_record_digest=digest,
+        foundation_output_digest=digest,
+        migration_readback_digest=digest,
+        model_secret=SecretVersionBinding(
+            id=requirements.model.secret.secret_id,
+            version="11",
+        ),
+        market_secret=SecretVersionBinding(
+            id=requirements.market.secret.secret_id,
+            version="12",
+        ),
+        news_secret=SecretVersionBinding(
+            id=requirements.news.secret.secret_id,
+            version="13",
+        ),
+        rights_reconfirmed_at=datetime(2026, 12, 6, 20, 30, tzinfo=UTC),
+        activated_at=datetime(2026, 12, 6, 20, 31, tzinfo=UTC),
+    )
+
+    projection = _live_runtime_projection(requirements=requirements, activation=activation)
+
+    assert projection.model_secret.environment_variable == "AIFA_OPENAI_API_KEY"
+    assert projection.market_secret.environment_variable in {
+        "AIFA_ALPHA_VANTAGE_API_KEY",
+        "AIFA_MASSIVE_API_KEY",
+    }
+    assert projection.news_secret.environment_variable == "AIFA_TAVILY_API_KEY"
+    assert [
+        projection.model_secret.version,
+        projection.market_secret.version,
+        projection.news_secret.version,
+    ] == ["11", "12", "13"]
+
+
+@pytest.mark.parametrize("project_selector", ["finance-app-staging", "123456789012"])
+def test_provider_secret_metadata_accepts_intent_project_aliases(
+    project_selector: str,
+) -> None:
+    """Accept only the intent-bound project ID or canonical project number from Terraform."""
+
+    foundation = {
+        "live_provider_secrets": {
+            role: {
+                "replication_region": "us-west1",
+                "resource_name": f"projects/{project_selector}/secrets/finance-{role}",
+                "secret_id": f"finance-{role}",
+            }
+            for role in ("model", "market", "news")
+        }
+    }
+
+    metadata = _provider_secret_metadata(
+        foundation,
+        project_id="finance-app-staging",
+        project_number="123456789012",
+        region="us-west1",
+    )
+
+    assert metadata.model == "finance-model"
+
+
+def test_provider_secret_metadata_rejects_a_foreign_project() -> None:
+    """Reject a well-formed provider container name outside the intent-bound project."""
+
+    foundation = {
+        "live_provider_secrets": {
+            role: {
+                "replication_region": "us-west1",
+                "resource_name": f"projects/999999999999/secrets/finance-{role}",
+                "secret_id": f"finance-{role}",
+            }
+            for role in ("model", "market", "news")
+        }
+    }
+
+    with pytest.raises(ResolutionError, match="metadata disagrees"):
+        _provider_secret_metadata(
+            foundation,
+            project_id="finance-app-staging",
+            project_number="123456789012",
+            region="us-west1",
+        )
 
 
 def test_resolution_is_derived_only_from_qualified_transaction_records(
@@ -152,6 +307,14 @@ def test_resolution_is_derived_only_from_qualified_transaction_records(
                             "finance-app-staging:us-west1:finance-staging-postgres"
                         ),
                         "database_name": "finance_assistant",
+                    },
+                    "live_provider_secrets": {
+                        role: {
+                            "replication_region": "us-west1",
+                            "resource_name": (f"projects/123456789012/secrets/finance-{role}"),
+                            "secret_id": f"finance-{role}",
+                        }
+                        for role in ("model", "market", "news")
                     },
                 },
             }
@@ -344,7 +507,11 @@ def test_resolution_cli_debug_reveals_original_failed_provider_error(
     monkeypatch.setattr(
         resolution_cli,
         "build_resolution",
-        lambda **_kwargs: SimpleNamespace(qdrant_secret_version="3"),
+        lambda **_kwargs: SimpleNamespace(
+            qdrant_secret_id="finance-staging-qdrant-runtime-api-key",
+            qdrant_secret_version="3",
+            live_provider_runtime=None,
+        ),
     )
     monkeypatch.setattr(
         "finance_assistant_infrastructure.gcp_project.subprocess.run",
@@ -358,4 +525,4 @@ def test_resolution_cli_debug_reveals_original_failed_provider_error(
     assert exit_code == 2
     stderr = capsys.readouterr().err
     assert "PERMISSION_DENIED: secret version readback was refused" in stderr
-    assert "Qdrant runtime secret version is not enabled" in stderr
+    assert "required runtime secret version is not enabled" in stderr
