@@ -15,6 +15,7 @@ import { HealthStatus } from "../features/health/HealthStatus";
 import { useSession } from "../hooks/useSession";
 import { ClientApiError } from "../lib/api";
 import { recordNavigation, type BrowserPage } from "../lib/telemetry";
+import { formatPrincipalLabel } from "./identityPresentation";
 
 type PageId =
   "assistant" | "portfolio" | "market" | "goals" | "history" | "inspector";
@@ -203,14 +204,21 @@ export function App() {
           <div className="local-note">
             <strong>
               {session.identity
-                ? `${session.identity.email} · ${session.identity.role}`
+                ? formatPrincipalLabel(session.identity)
                 : "Private demo identity"}
             </strong>
             <span>
               {session.identity?.identity_mode === "iap"
                 ? "Access verified by Google IAP. Your application resources are isolated from other viewers."
-                : "Explicit loopback-development identity. Data stays in the configured local application store."}
+                : session.identity?.identity_mode === "app_platform"
+                  ? "Access verified through App Platform. Finance Assistant controls your application Principal and data access."
+                  : "Explicit loopback-development identity. Data stays in the configured local application store."}
             </span>
+            {session.identity?.identity_mode === "app_platform" ? (
+              <a href="/_platform/logout?return_to=/finance_assistant/">
+                Sign out
+              </a>
+            ) : null}
             {clearConfirmationOpen ? (
               <div
                 aria-labelledby="clear-session-title"

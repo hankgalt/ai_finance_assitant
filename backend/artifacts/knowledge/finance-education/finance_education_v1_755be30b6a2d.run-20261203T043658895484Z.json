@@ -1,0 +1,17 @@
+{
+  "activation": {
+    "active_collection": "finance_education_v1_755be30b6a2d",
+    "alias": "finance_education_active",
+    "previous_collection": "finance_education_v1_755be30b6a2d"
+  },
+  "activation_requested": true,
+  "collection_name": "finance_education_v1_755be30b6a2d",
+  "evaluation_artifact": "artifacts/knowledge/finance-education/finance_education_v1_755be30b6a2d.evaluation.json",
+  "evaluation_passed": true,
+  "recorded_at": "2026-12-03T04:36:58.895484+00:00",
+  "schema_version": "1",
+  "write": {
+    "created": false,
+    "points_written": 0
+  }
+}

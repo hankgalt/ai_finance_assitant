@@ -1,6 +1,6 @@
 # Provider activation policy
 
-Version: `provider-policy-v5`
+Version: `provider-policy-v6`
 
 Status: Credential-free and owner-only Massive/Tavily deployment postures qualified
 
@@ -16,7 +16,17 @@ This document is the current provider-mode, execution, rights, privacy, and acti
 | `live` + `alpha_vantage` | `AlphaVantageMarketDataProvider` | `TavilyNewsProvider` | Conditional private demonstration after the activation gate passes |
 | `live` + `massive` | `MassiveMarketDataProvider` | `TavilyNewsProvider` | Owner-only testing, or a shared demonstration covered by approved Business/commercial rights |
 
-`AIFA_PROVIDER_MODE` selects one mode and `AIFA_MARKET_DATA_PROVIDER=alpha_vantage|massive` selects one live market adapter before a workflow. `ProviderBundle` rejects mixed live/synthetic modes. Each live adapter additionally requires its explicit `AIFA_*_TERMS_APPROVED=true` activation flag; setting the flag records an operator decision but does not itself create legal rights. Missing credentials, an unapproved flag, an open circuit, or insufficient request budget makes live readiness fail and prevents a call; it does not silently select fake data or the other live market adapter. The M4 workflow must create one bundle per Run and retain its mode and actual provider in RunEvents.
+`AIFA_PROVIDER_MODE` has exactly two current values, `credential_free|live`, and
+`AIFA_MARKET_DATA_PROVIDER=alpha_vantage|massive` selects one live market adapter before a
+workflow. `AIFA_MODEL_MODE=credential_free` is valid and required exactly when
+`AIFA_PROVIDER_MODE=credential_free`; live model modes are extensible and currently include
+`openai_live`. `ProviderBundle` rejects mixed live/synthetic modes. Each live adapter additionally
+requires its explicit `AIFA_*_TERMS_APPROVED=true` activation flag; setting the flag records an
+operator decision but does not itself create legal rights. Missing credentials, an unapproved flag,
+an open circuit, or insufficient request budget makes live readiness fail and prevents a call; it
+does not silently select fake data or the other live market adapter. A selected live deployment
+requires every configured model, market, and news provider input. The M4 workflow must create one
+bundle per Run and retain its mode and actual provider in RunEvents.
 
 Alpha Vantage supplies symbol search, `GLOBAL_QUOTE`, and compact `TIME_SERIES_DAILY`. Massive supplies ticker search, the previous-day aggregate, and unadjusted one-day aggregate ranges. Both quote paths are labeled end-of-day. Daily bars are historical unless Massive returns HTTP 200 with a body status of `DELAYED` and schema-valid bars; that is a successful delayed result and remains labeled `delayed` in provenance. Currency comes from the validated request when the price response does not establish it. Daily-bar volume is a bounded nonnegative Decimal because Massive's documented numeric `v` field can contain fractional values; adapters never truncate it. Massive authentication uses an authorization header rather than a URL query value. Tavily uses Search with `topic=finance`, basic depth, a maximum of ten results, an explicit date window, `include_answer=false`, and `include_raw_content=false`. It preserves article URL/host attribution and treats `published_date` as a provider estimate, not publisher-confirmed fact.
 
@@ -69,6 +79,24 @@ supersede the historical M3 result. The merged-main M11 activation for revision
 `9f9c9c88b15139ebb19ed93dd76f8510ea5f9b20` subsequently recorded Massive provenance and Tavily
 attribution without retaining their payloads, qualifying only the approved owner-only posture.
 Credential-free remains the default and rollback target.
+
+M12 does not inherit that live result. App Platform staging adoption first qualifies a one-time
+owner-only `credential_free` Candidate. M12-W5 may select a successor Application Release after
+validating an immutable successful credential-free predecessor activation whose recorded source
+exists and whose registration and validation passed; predecessor qualification and source equality
+are not required. It then installs a separate durable Live Provider Capability and qualifies one
+complete owner-only `live` Application Release against the new Finance project, App Platform route,
+current provider accounts, positive numeric Secret Manager versions, and current rights/budgets.
+Missing required live configuration is an error rather than a configuration variant or automatic
+credential-free fallback. Successful live qualification leaves `live` as the desired deployment
+profile; later releases ordinarily remain live and need not restore or requalify credential-free.
+An explicit later credential-free deployment may detach live bindings and runtime IAM but does not
+implicitly destroy the durable capability. Capability destruction is a separate destructive
+operation. The current app has no Feature Entitlement or feature-hiding behavior and exposes the
+complete implemented feature set to its owner. A future permission may gate only market-data-backed
+features; model and news providers remain outside that boundary. Additional Finance Principals,
+feature-entitlement implementation or testing, per-Principal caches/budgets, and non-owner live
+rights remain separately gated work and are outside M12 through M14.
 
 ## Opt-in live account qualification
 

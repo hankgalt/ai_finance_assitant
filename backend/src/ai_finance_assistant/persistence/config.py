@@ -48,9 +48,10 @@ class PersistenceOperatorSettings(BaseSettings):
     postgres_pool_max_size: int = Field(default=2, ge=1, le=20)
     postgres_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     postgres_schema: str = Field(default="public", min_length=1, max_length=63)
+    postgres_bootstrap_role: str | None = Field(default=None, min_length=1, max_length=63)
     postgres_runtime_role: str | None = Field(default=None, min_length=1, max_length=63)
     postgres_retention_role: str | None = Field(default=None, min_length=1, max_length=63)
-    storage_expected_schema_version: int = Field(default=4, ge=1, le=1000)
+    storage_expected_schema_version: int = Field(default=6, ge=1, le=1000)
     response_cache_adapter: Literal["disabled", "in_memory", "redis"] = "disabled"
     session_retention_days: int = Field(default=30, ge=1, le=3650)
     portfolio_retention_days: int = Field(default=365, ge=1, le=3650)
@@ -58,16 +59,23 @@ class PersistenceOperatorSettings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_storage(self) -> PersistenceOperatorSettings:
-        if self.storage_expected_schema_version != 4:
-            raise ValueError("operator storage schema version must be 4")
+        if self.storage_expected_schema_version != 6:
+            raise ValueError("operator storage schema version must be 6")
         if self.postgres_pool_min_size > self.postgres_pool_max_size:
             raise ValueError("PostgreSQL pool minimum cannot exceed its maximum")
         if self.storage_backend == "postgres" and self.postgres_dsn is None:
             raise ValueError("PostgreSQL storage requires a DSN")
         if self.storage_backend == "sqlite" and self.postgres_dsn is not None:
             raise ValueError("PostgreSQL DSN cannot be configured for SQLite storage")
+        configured_roles = (
+            self.postgres_bootstrap_role,
+            self.postgres_runtime_role,
+            self.postgres_retention_role,
+        )
         if (self.postgres_runtime_role is None) != (self.postgres_retention_role is None):
             raise ValueError("PostgreSQL runtime and retention roles must be configured together")
-        if self.storage_backend == "sqlite" and self.postgres_runtime_role is not None:
+        if self.postgres_bootstrap_role is not None and self.postgres_runtime_role is None:
+            raise ValueError("PostgreSQL bootstrap role requires runtime and retention roles")
+        if self.storage_backend == "sqlite" and any(role is not None for role in configured_roles):
             raise ValueError("PostgreSQL roles cannot be configured for SQLite storage")
         return self

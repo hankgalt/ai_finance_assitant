@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:finance-attachment-readback:v1",
+  "title": "Finance Attachment Readback v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "document_kind",
+    "platform_environment",
+    "application_id",
+    "application_source_revision",
+    "attachment_revision",
+    "integration_bundle_digest",
+    "observed_at",
+    "targets"
+  ],
+  "properties": {
+    "contract_version": { "const": 1 },
+    "document_kind": { "const": "finance-attachment-readback" },
+    "platform_environment": { "enum": ["staging", "production"] },
+    "application_id": { "const": "finance-assistant" },
+    "application_source_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "attachment_revision": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "integration_bundle_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "provider_mode": { "enum": ["credential_free", "live"] },
+    "model_mode": { "enum": ["credential_free", "openai_live"] },
+    "live_provider_capability_activation_digest": {
+      "oneOf": [
+        { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        { "type": "null" }
+      ]
+    },
+    "provider_secret_bindings": {
+      "type": "array",
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/provider_secret_binding" }
+    },
+    "provider_configuration_verified": { "const": true },
+    "secret_payloads_recorded": { "const": false },
+    "observed_at": { "type": "string", "format": "date-time" },
+    "targets": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [
+        {
+          "allOf": [
+            { "$ref": "#/$defs/target" },
+            {
+              "properties": {
+                "attachment_id": { "const": "api" },
+                "mount_path": { "const": "/api" },
+                "forwarding_mode": { "const": "strip_application_prefix" }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            { "$ref": "#/$defs/target" },
+            {
+              "properties": {
+                "attachment_id": { "const": "web" },
+                "mount_path": { "const": "/" },
+                "forwarding_mode": { "const": "preserve" }
+              }
+            }
+          ]
+        }
+      ],
+      "items": false
+    }
+  },
+  "$defs": {
+    "provider_secret_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role", "secret_id", "environment_variable", "version", "backend_secret_accessor"
+      ],
+      "properties": {
+        "role": { "enum": ["model", "market", "news"] },
+        "secret_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "environment_variable": {
+          "oneOf": [
+            { "type": "string", "pattern": "^AIFA_[A-Z0-9_]+$" },
+            { "type": "null" }
+          ]
+        },
+        "version": {
+          "oneOf": [
+            { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            { "type": "null" }
+          ]
+        },
+        "backend_secret_accessor": { "type": "boolean" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attachment_id",
+        "resource_reference",
+        "mount_path",
+        "forwarding_mode",
+        "owner_application_id",
+        "adapter_kind",
+        "application_project_id",
+        "network_reference",
+        "subnetwork_reference",
+        "egress_mode",
+        "ingress_mode",
+        "caller_grant",
+        "audience",
+        "environment_label",
+        "ready",
+        "public_invoker",
+        "service_account_email",
+        "image",
+        "latest_ready_revision"
+      ],
+      "properties": {
+        "attachment_id": { "enum": ["api", "web"] },
+        "resource_reference": {
+          "type": "string",
+          "pattern": "^urn:comfforts:app-platform:gcp:cloud-run:[1-9][0-9]{5,18}:[a-z][a-z0-9-]{1,61}[a-z0-9]:[a-z][a-z0-9-]{1,61}[a-z0-9]$"
+        },
+        "mount_path": { "enum": ["/", "/api"] },
+        "forwarding_mode": { "enum": ["preserve", "strip_application_prefix"] },
+        "owner_application_id": { "const": "finance-assistant" },
+        "adapter_kind": { "const": "gcp-cloud-run-v1" },
+        "application_project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "network_reference": { "type": "string", "minLength": 1 },
+        "subnetwork_reference": { "type": "string", "minLength": 1 },
+        "egress_mode": { "const": "all-traffic" },
+        "ingress_mode": { "const": "shared_edge_only" },
+        "caller_grant": { "type": "string", "minLength": 1 },
+        "audience": { "const": "urn:comfforts:app-platform:audience:finance-assistant" },
+        "environment_label": { "enum": ["qualification", "staging", "production"] },
+        "ready": { "const": true },
+        "public_invoker": { "const": false },
+        "service_account_email": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com$"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"
+        },
+        "latest_ready_revision": { "type": "string", "minLength": 1, "maxLength": 255 }
+      }
+    }
+  }
+}

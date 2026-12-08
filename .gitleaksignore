@@ -1,0 +1,4 @@
+# Public former-project identifier in an exact draft cleanup command; not a credential.
+1c5a36d754989e7e8e06a6d30e9722da107960d1:backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json:generic-api-key:108
+# Same public identifier after the migration-authority squash commit; not a credential.
+7f39f8ffebc472d7c66fa1fec36cb4df7273e0c0:backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json:generic-api-key:113

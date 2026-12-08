@@ -15,8 +15,18 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: pip
+    directory: "/infrastructure/python"
+    schedule:
+      interval: weekly
+
   - package-ecosystem: npm
     directory: "/frontend"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directory: "/infrastructure/container/frontend/runtime"
     schedule:
       interval: weekly
 
@@ -40,8 +50,8 @@ updates:
       - dependency-name: node
         update-types:
           - version-update:semver-major
-      # NGINX stable-line upgrades require a fresh runtime scan and HTTP smoke.
-      - dependency-name: nginx/nginx-unprivileged
+      # Python verifier runtime-line upgrades require compatibility qualification.
+      - dependency-name: python
         update-types:
           - version-update:semver-major
           - version-update:semver-minor

@@ -5,26 +5,51 @@ the current milestone selection, the next milestone, the next work item, and the
 every adopted milestone. The [implementation-plan index](../04_implementation_plan.md) separately
 owns shared delivery rules, milestone ordering, dependencies, release sequencing, and stop
 conditions. Each sequenced file in this directory owns the complete specification and delivery
-history for its listed milestone or consolidated parent/extension milestone group. Consolidation
-does not merge milestone identities, status, dependencies, acceptance gates, or delivery records.
+history for its listed milestone or consolidated parent/extension milestone group. A milestone may
+delegate one active Work-Item's detailed implementation order and phase status to a single
+file under `work-items/` when the milestone links that file as the sole implementation-plan
+authority. Consolidation or delegation does not merge milestone identities, status, dependencies,
+acceptance gates, or delivery records.
 
 ## Current repository work status
 
-Status snapshot: 2026-11-29
+Status snapshot: 2026-12-07
 
-- **Milestone in progress:** None. No adopted milestone currently has implementation work recorded
-  as started.
-- **Next milestone:** M10 — Provider-independent bank and credit-card cash-flow import. Its
-  dependencies are satisfied, but the milestone is planned and not implemented.
-- **Next work item:** Resolve the initial Cash-flow import-profile scope, then deliver the first M10
-  contract-and-parser slice: `CashFlowImport` v1, its canonical JSON schema, a versioned profile
-  registry, bounded UTF-8 JSON/CSV parsing, and valid/adversarial equivalence fixtures.
-- **Entry decision:** Initial institution-specific profiles remain open. The first M10 change must
-  either select reviewed profiles and fixtures or explicitly scope v1 to generic synthetic bank and
-  credit-card profiles; parser behavior must not guess unsupported mappings.
-- **Not current work:** The proposed App Platform adoption identifiers PR-018, ADR-031, M12, and
-  EVAL-21 are inactive reservations. They are not an adopted milestone or authorized implementation
-  work.
+- **Milestone in progress:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W5
+  are complete; M12-W6 is current. Candidate r35
+  (`20261205T070416Z-ab52a1bfca82-r35`, source
+  `ab52a1bfca82e6119ca3ecac3f9654f9431e5677`) passed the owner-only credential-free staging gate
+  against App Platform generation 30 (`app-platform-edge-g30-a4eac891e397`). Its immutable result
+  records all 14 registration, attachment, identity, origin-denial, credential-free runtime,
+  knowledge/schema, owner, routing, product, accessibility, cleanup, and evidence outcomes as
+  passed, with no failures, warnings, or skips. The latest standalone `bootstrap-owner` observation
+  reread the original active owner and consumed bootstrap singleton unchanged, removed the
+  temporary IAM database user, and left the Cloud SQL Data API disabled. Candidate r42
+  (`20261208T012152Z-8b6a26586457-r42`, source
+  `8b6a2658645700f6825c9b744464c1c71c3db680`) then passed the owner-only live-provider staging
+  gate against the same active generation. Its immutable result records all 20 source,
+  registration, attachment, identity, origin-denial, capability, provider, privacy,
+  knowledge/schema, routing, product, accessibility, and cleanup outcomes as passed with no
+  failures, warnings, or skips. Live remains the desired staging profile.
+- **Current Work-Item:** M12-W6 — carry the qualified live-provider changes through the protected
+  integration branch and then the distinct accepted `main` source on staging. Refresh the active
+  deployment manifests as separately qualified successor inputs, require the canonical App
+  Platform whole-generation rollback/restoration interface and evidence contract, and qualify the
+  exact live-enabled `main` revision as one staging Release. Neither the integration successor nor
+  the accepted source inherits r42 qualification.
+- **Immediate next step:** Merge the qualification-neutral M12-W5 completion record through the
+  protected integration workflow, then define and execute the M12-W6 integration/main staging
+  sequence. Contract modernization belongs to that new successor transaction and therefore must
+  be qualified with its exact source. Whole-generation rollback/restoration remains the mandatory
+  gate before the accepted-main Release qualification can pass.
+- **Next milestone:** M13 — after M12-W6 completes M12, activate and separately qualify App Platform
+  production.
+- **Following milestone:** M14 begins only after M13 completes, refreshes the preliminary
+  former-project inventory, and may clean only a newly validated and separately approved exact
+  manifest.
+- **Independent planned work:** M10 remains planned and dependency-ready, but it is not the current
+  milestone. Its first slice still begins by resolving Cash-flow import profiles and delivering the
+  v1 contract/parser/fixture foundation.
 
 ## Status meanings
 
@@ -36,8 +61,8 @@ Status snapshot: 2026-11-29
 - **Planned — not implemented:** The milestone is adopted and sequenced, but no implementation
   delivery record exists.
 - **Next:** Repository work should begin here when no adopted milestone is in progress.
-- **Inactive proposal:** Candidate future work that has not been adopted into repository authority
-  and must not be implemented from its proposal alone.
+- **Supporting review:** Analysis retained as design input after its decisions have been adopted or
+  superseded by current requirements, ADRs, design, plans, and evaluation gates.
 
 ## Document contract
 
@@ -50,6 +75,12 @@ Every milestone plan records:
 - a consolidated delivery record after completion, including actual commands, results, failures,
   skips, security/privacy impact, limitations, and the next permitted work.
 
+An active Work-Item file under `work-items/` may own only the detailed phase order, phase status,
+operational dependencies, and Work-Item exit gate delegated by its parent milestone. The
+parent milestone continues to own scope, exclusions, milestone dependencies, qualification
+semantics, acceptance, and consolidated delivery history. The parent and Work-Item file must link
+each other and must not duplicate the delegated plan.
+
 A planned milestone must not contain invented completion evidence. A completed milestone keeps its
 delivery record in the same file rather than creating a separate milestone report. Current product
 policies, research, machine contracts, and evidence artifacts remain in their capability-owned
@@ -59,6 +90,9 @@ locations and are linked rather than copied.
 
 - Three-digit prefixes provide a stable presentation order. The dependency graph in the
   implementation-plan index remains authoritative when execution order differs.
+- Active delegated Work-Item files use `<milestone>_W<number>_<short_scope>.md` under
+  `docs/plans/work-items/` and are linked from their parent milestone and this dashboard while
+  current. They are not separate milestones or delivery records.
 - A completed `.1` extension may share its parent's sequenced file when the dashboard links directly
   to a stable section anchor and both milestone records remain complete. Keep the historical
   sequence rows and identifiers; do not renumber later files to close filename gaps.
@@ -92,14 +126,18 @@ locations and are linked rather than copied.
 | 011 | M8 | Complete | Closed | Evaluation, security, observability, and reliability. | [M8 plan](011_M8_evaluation_security_observability_and_reliability.md) |
 | 012 | M9 | Complete | Closed | Product documentation, coursework packaging, demonstration, and release. | [M9 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md) |
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
-| 014 | M10 | Planned — not implemented | **Next** | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
+| 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
+| 016 | M12 | In progress — M12-W0–M12-W5 complete; M12-W6 current | **Current** | Candidates r35 and r42 are the exact credential-free and live-provider baselines; carry the live changes through integration and qualify the distinct accepted `main` staging Release with whole-generation rollback/restoration evidence. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
+| 018 | M14 | Planned — not implemented; preliminary M12 inventory and draft manifest only | After M13 | Refresh all former-project and external state after M13, then compile and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 
-## Inactive proposals
+## Adopted App Platform migration authority
 
-The [App Platform migration implementation plan](../integrations/app_platform_migration_implementation_plan.md)
-reserves PR-018, ADR-031, M12, and EVAL-21 for a possible Finance-owned adoption. Its status is
-**inactive proposal**: it authorizes no implementation, project creation, registration, cloud or
-DNS mutation, residual-resource cleanup, or production activation. If adopted, its authority slice
-must first update the requirements, ADR register, system design, implementation sequencing,
-evaluation strategy, and this dashboard together.
+PR-018, ADR-031 through ADR-036, M12 through M14, and EVAL-21 are the Finance-owned authority for
+App Platform adoption. The [migration handoff](../integrations/app_platform_migration_handoff.md)
+and [review plan](../integrations/app_platform_migration_implementation_plan.md) remain supporting
+review inputs; they do not override the adopted documents. M12-W3 separately authorizes only
+the bounded, twice-confirmed project-bootstrap helper under its named gate; running it is optional
+testing and not an M12-W3 exit requirement. Documentation alone authorizes no registration,
+attachment deployment, DNS/OAuth mutation, production activation, cleanup, or deletion.

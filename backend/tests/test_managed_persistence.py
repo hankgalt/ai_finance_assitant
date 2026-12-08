@@ -23,7 +23,11 @@ from pydantic import SecretStr
 from ai_finance_assistant.agents.context import GoalAgentContext
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
-from ai_finance_assistant.identity.models import PrincipalRole, VerifiedIdentity
+from ai_finance_assistant.identity.models import (
+    PrincipalRole,
+    VerifiedIdentity,
+    derive_principal_id,
+)
 from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.identity.verification import IAPAssertionVerifier
 from ai_finance_assistant.persistence.checkpoints import (
@@ -36,7 +40,9 @@ from ai_finance_assistant.persistence.postgres import PostgresDatabase, _postgre
 from ai_finance_assistant.persistence.privileges import (
     apply_database_role_policy,
     database_role_policy_statements,
+    database_role_policy_verification_statements,
     migration_default_privilege_statements,
+    owner_bootstrap_table_privilege_statements,
 )
 from ai_finance_assistant.persistence.qualification import (
     prepare_qualification,
@@ -70,6 +76,7 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
         database='aifa"db',
         schema="public",
         migration_role="aifa-migration@example.iam",
+        bootstrap_role="aifa-bootstrap@example.iam",
         runtime_role="aifa-runtime@example.iam",
         retention_role="aifa-retention@example.iam",
     )
@@ -96,6 +103,42 @@ def test_database_role_policy_sql_is_reviewable_and_identifier_quoted() -> None:
     assert 'GRANT SELECT, DELETE ON TABLES TO "aifa-retention@example.iam"' in migration_defaults
     assert "FOR ROLE" not in migration_defaults
 
+    bootstrap_grants = "\n".join(
+        owner_bootstrap_table_privilege_statements(
+            schema="public",
+            bootstrap_role="aifa-bootstrap@example.iam",
+        )
+    )
+    assert 'TABLE "public"."application_principals"' in bootstrap_grants
+    assert 'TABLE "public"."principal_bootstrap_state"' in bootstrap_grants
+    assert (
+        'GRANT SELECT ON TABLE "public"."schema_migrations" '
+        'TO "aifa-bootstrap@example.iam"' in bootstrap_grants
+    )
+    assert 'INSERT, UPDATE, DELETE ON TABLE "public"."schema_migrations"' not in bootstrap_grants
+    assert "sessions" not in bootstrap_grants
+
+
+def test_database_role_policy_verification_is_read_only_and_fails_closed() -> None:
+    statements = database_role_policy_verification_statements(
+        database='aifa"db',
+        schema="public",
+        migration_role="aifa-migration@example.iam",
+        bootstrap_role="aifa-bootstrap@example.iam",
+        runtime_role="aifa-runtime@example.iam",
+        retention_role="aifa-retention@example.iam",
+    )
+    rendered = "\n".join(statements)
+
+    assert "has_database_privilege" in rendered
+    assert "has_schema_privilege" in rendered
+    assert "pg_db_role_setting" in rendered
+    assert "RAISE EXCEPTION 'Finance database role policy verification failed'" in rendered
+    assert "GRANT " not in rendered
+    assert "ALTER ROLE" not in rendered
+    assert "DELETE " not in rendered
+    assert "DROP " not in rendered
+
 
 @pytest.mark.postgres
 def test_database_role_policy_separates_migration_runtime_and_retention() -> None:
@@ -106,24 +149,36 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
     suffix = uuid4().hex
     schema = f"aifa_roles_{suffix}"
     migration_role = f"aifa_migration_{suffix}"
+    bootstrap_role = f"aifa_bootstrap_{suffix}"
     runtime_role = f"aifa_runtime_{suffix}"
     retention_role = f"aifa_retention_{suffix}"
     with psycopg.connect(root_dsn, autocommit=True) as admin:
         database = admin.info.dbname
         assert database is not None
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-        for role in (migration_role, runtime_role, retention_role):
+        for role in (migration_role, bootstrap_role, runtime_role, retention_role):
             admin.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
         apply_database_role_policy(
             admin,
             database=database,
             schema=schema,
             migration_role=migration_role,
+            bootstrap_role=bootstrap_role,
             runtime_role=runtime_role,
             retention_role=retention_role,
         )
+        for statement in database_role_policy_verification_statements(
+            database=database,
+            schema=schema,
+            migration_role=migration_role,
+            bootstrap_role=bootstrap_role,
+            runtime_role=runtime_role,
+            retention_role=retention_role,
+        ):
+            admin.execute(statement)
 
     migration_dsn = make_conninfo(root_dsn, user=migration_role)
+    bootstrap_dsn = make_conninfo(root_dsn, user=bootstrap_role)
     runtime_dsn = make_conninfo(root_dsn, user=runtime_role)
     retention_dsn = make_conninfo(root_dsn, user=retention_role)
     try:
@@ -132,6 +187,7 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
                 storage_backend="postgres",
                 postgres_dsn=migration_dsn,
             ),
+            bootstrap_role=bootstrap_role,
             runtime_role=runtime_role,
             retention_role=retention_role,
             schema=schema,
@@ -152,6 +208,16 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 runtime.execute("CREATE TABLE runtime_must_not_create(value INTEGER)")
 
+        with psycopg.connect(bootstrap_dsn, autocommit=True) as bootstrap:
+            assert bootstrap.execute("SELECT COUNT(*) FROM application_principals").fetchone()
+            bootstrap.execute(
+                "UPDATE principal_bootstrap_state SET challenge_digest = NULL WHERE singleton = 1"
+            )
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                bootstrap.execute("SELECT COUNT(*) FROM sessions")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                bootstrap.execute("CREATE TABLE bootstrap_must_not_create(value INTEGER)")
+
         with psycopg.connect(retention_dsn, autocommit=True) as retention:
             assert retention.execute("DELETE FROM privilege_probe").rowcount == 1
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -161,7 +227,7 @@ def test_database_role_policy_separates_migration_runtime_and_retention() -> Non
     finally:
         with psycopg.connect(root_dsn, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
-            for role in (migration_role, runtime_role, retention_role):
+            for role in (migration_role, bootstrap_role, runtime_role, retention_role):
                 admin.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
                 admin.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
 
@@ -307,6 +373,117 @@ def test_postgres_placeholder_translation_preserves_repository_sql() -> None:
     assert _postgres_placeholders("SELECT * FROM sessions WHERE principal_id = ?") == (
         "SELECT * FROM sessions WHERE principal_id = %s"
     )
+
+
+@pytest.mark.postgres
+def test_postgres_schema_four_principal_metadata_upgrades_in_place(
+    managed_postgres_dsn: str,
+) -> None:
+    observed = datetime.now(UTC).isoformat()
+    with psycopg.connect(managed_postgres_dsn, autocommit=True) as connection:
+        connection.execute(
+            "CREATE TABLE schema_migrations ("
+            "version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "CREATE TABLE application_principals ("
+            "principal_id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, "
+            "email TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL, "
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (issuer, subject))"
+        )
+        connection.execute(
+            "INSERT INTO schema_migrations(version, name, applied_at) VALUES (%s, %s, %s)",
+            (4, "principal_owned_application_resources", observed),
+        )
+        connection.execute(
+            "INSERT INTO application_principals("
+            "principal_id, issuer, subject, email, role, status, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                "principal-upgrade-test",
+                IAP_ISSUER,
+                "legacy-subject",
+                OWNER_EMAIL,
+                "owner",
+                "active",
+                observed,
+                observed,
+            ),
+        )
+
+    database = PostgresDatabase(managed_postgres_dsn, pool_min_size=1, pool_max_size=2)
+    try:
+        database.migrate()
+        with database.read() as connection:
+            principal = connection.execute(
+                "SELECT legacy_email, display_email, role, status "
+                "FROM application_principals WHERE principal_id = ?",
+                ("principal-upgrade-test",),
+            ).fetchone()
+            bootstrap = connection.execute(
+                "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+                "bootstrap_method, platform_integration_bundle_digest, identity_contract_version "
+                "FROM principal_bootstrap_state WHERE singleton = 1"
+            ).fetchone()
+
+        assert database.schema_version() == 6
+        assert principal is not None
+        assert principal["legacy_email"] == OWNER_EMAIL
+        assert principal["display_email"] == OWNER_EMAIL
+        assert principal["role"] == "owner"
+        assert principal["status"] == "active"
+        assert bootstrap is not None
+        assert int(bootstrap["owner_bootstrap_consumed"]) == 1
+        assert bootstrap["owner_principal_id"] is None
+        assert bootstrap["consumed_at"] is not None
+        assert bootstrap["bootstrap_method"] is None
+        assert bootstrap["platform_integration_bundle_digest"] is None
+        assert bootstrap["identity_contract_version"] is None
+    finally:
+        database.close()
+
+
+@pytest.mark.postgres
+def test_postgres_explicit_owner_bootstrap_is_single_use(
+    managed_postgres_dsn: str,
+) -> None:
+    issuer = "https://apps-staging.comfforts.com/_platform"
+    subject = "postgres-platform-owner"
+    challenge = "postgres-browser-bootstrap-token-0123456789abcdef"
+    digest = "sha256:" + "e" * 64
+    observed = datetime.now(UTC)
+    database = PostgresDatabase(managed_postgres_dsn, pool_min_size=1, pool_max_size=2)
+    try:
+        database.migrate()
+        repository = PrincipalRepository(database)
+        repository.begin_platform_owner_bootstrap(
+            challenge=challenge,
+            integration_bundle_digest=digest,
+            expires_at=observed + timedelta(minutes=5),
+            now=observed,
+        )
+        principal = repository.bootstrap_platform_owner(
+            VerifiedIdentity(issuer=issuer, subject=subject),
+            challenge=challenge,
+            now=observed + timedelta(seconds=1),
+        )
+        readback = repository.owner_bootstrap_readback()
+
+        assert principal.principal_id == derive_principal_id(issuer, subject)
+        assert readback is not None
+        assert readback.owner_principal_id == principal.principal_id
+        assert readback.bootstrap_method == "app_platform_authenticated_login"
+        assert readback.platform_integration_bundle_digest == digest
+        assert readback.identity_contract_version == 2
+        with pytest.raises(RuntimeError, match="already been consumed"):
+            repository.begin_platform_owner_bootstrap(
+                challenge="postgres-replay-bootstrap-token-0123456789abcdef",
+                integration_bundle_digest=digest,
+                expires_at=observed + timedelta(minutes=6),
+                now=observed + timedelta(minutes=1),
+            )
+    finally:
+        database.close()
 
 
 def test_persistence_operator_commands_preserve_local_sqlite_mode(tmp_path: Path) -> None:

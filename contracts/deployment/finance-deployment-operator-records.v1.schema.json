@@ -1,0 +1,995 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:comfforts:finance-assistant:deployment:operator-records:v1",
+  "title": "Finance Deployment Operator Records v1",
+  "description": "Closed secret-free metadata records stored beside private deployment inputs and Terraform assets.",
+  "oneOf": [
+    { "$ref": "#/$defs/deployment_intent" },
+    { "$ref": "#/$defs/runtime_profile" },
+    { "$ref": "#/$defs/application_activation" },
+    { "$ref": "#/$defs/live_provider_capability_activation" },
+    { "$ref": "#/$defs/attachment_resolution" },
+    { "$ref": "#/$defs/image_publication" },
+    { "$ref": "#/$defs/database_privilege_operation" },
+    { "$ref": "#/$defs/database_privilege_result" },
+    { "$ref": "#/$defs/migration_attempt" },
+    { "$ref": "#/$defs/knowledge_release_operation" },
+    { "$ref": "#/$defs/platform_integration" },
+    { "$ref": "#/$defs/bootstrap_backend_selection" },
+    { "$ref": "#/$defs/bootstrap_local_apply_checkpoint" },
+    { "$ref": "#/$defs/validated_plan" },
+    { "$ref": "#/$defs/terraform_apply" },
+    { "$ref": "#/$defs/terraform_output" }
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "source_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "deployment_id": {
+      "type": "string",
+      "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*$"
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]+/[a-z0-9_./-]+@sha256:[0-9a-f]{64}$"
+    },
+    "secret_version_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "provider_secret_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "market", "news"],
+      "properties": {
+        "model": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "market": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "news": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" }
+      }
+    },
+    "runtime_secret_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment_variable", "id", "version"],
+      "properties": {
+        "environment_variable": { "type": "string", "pattern": "^AIFA_[A-Z0-9_]+$" },
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "version": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      }
+    },
+    "live_provider_runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_provider", "model", "market_provider", "news_provider",
+        "model_request_budget", "market_request_budget", "market_requests_per_minute",
+        "news_request_budget", "news_requests_per_minute", "run_deadline_seconds",
+        "market_entitlement", "news_entitlement", "model_secret", "market_secret",
+        "news_secret", "durable_provider_cache_allowed", "automatic_fallback_allowed",
+        "feature_entitlement_status", "secret_payloads_recorded"
+      ],
+      "properties": {
+        "model_provider": { "const": "openai" },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "market_provider": { "enum": ["alpha_vantage", "massive"] },
+        "news_provider": { "const": "tavily" },
+        "model_request_budget": { "type": "integer", "minimum": 1, "maximum": 24 },
+        "market_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "market_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "news_request_budget": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "news_requests_per_minute": { "type": "integer", "minimum": 1, "maximum": 600 },
+        "run_deadline_seconds": { "type": "integer", "minimum": 5, "maximum": 300 },
+        "market_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "news_entitlement": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "model_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "market_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "news_secret": { "$ref": "#/$defs/runtime_secret_binding" },
+        "durable_provider_cache_allowed": { "const": false },
+        "automatic_fallback_allowed": { "const": false },
+        "feature_entitlement_status": { "const": "not_implemented_out_of_scope" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "runtime_overrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "AIFA_LOG_LEVEL": { "enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] },
+        "AIFA_OBSERVABILITY_MODE": {
+          "enum": ["disabled", "in_memory", "opentelemetry"]
+        },
+        "AIFA_OTEL_EXPORT_ENABLED": { "enum": ["true", "false"] },
+        "AIFA_OTEL_EXPORTER_OTLP_ENDPOINT": {
+          "type": "string",
+          "pattern": "^https?://[^\\s@?#]{1,500}$"
+        },
+        "AIFA_OTEL_METRIC_EXPORT_INTERVAL_MILLIS": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "AIFA_WORKFLOW_MAXIMUM_GRAPH_HOPS": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      }
+    },
+    "deployment_intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_id",
+        "target_environment",
+        "qualification_kind",
+        "deployment_stage",
+        "application_source_revision",
+        "source_branch",
+        "source_clean",
+        "source_pushed",
+        "project_id",
+        "project_number",
+        "attachment_revision",
+        "previous_attachment_revision",
+        "runtime_profile_digest",
+        "authenticated_gcloud_account",
+        "approved_at",
+        "approved"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-deployment-intent" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_id": { "const": "finance-assistant" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
+        "deployment_stage": { "enum": ["qualification", "staging"] },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "source_branch": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "source_clean": { "type": "boolean" },
+        "source_pushed": { "type": "boolean" },
+        "source_snapshot_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "attachment_revision": { "type": "integer", "minimum": 1 },
+        "previous_attachment_revision": {
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 1 }]
+        },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "provider_mode": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["credential_free", "live"] }
+          ]
+        },
+        "model_mode": {
+          "oneOf": [
+            { "type": "null" },
+            { "enum": ["credential_free", "openai_live"] }
+          ]
+        },
+        "preflight_result_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "provider_policy_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "live_provider_configuration_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "predecessor_activation_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "predecessor_deployment_id": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/deployment_id" }]
+        },
+        "authenticated_gcloud_account": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "approved_at": { "type": "string", "format": "date-time" },
+        "approved": { "const": true }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "qualification_kind": { "const": "dirty" } } },
+          "then": {
+            "required": ["source_snapshot_digest"],
+            "properties": {
+              "deployment_stage": { "const": "qualification" },
+              "source_snapshot_digest": { "$ref": "#/$defs/digest" }
+            }
+          },
+          "else": {
+            "properties": {
+              "source_clean": { "const": true },
+              "source_pushed": { "const": true },
+              "source_snapshot_digest": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "qualification_kind": { "const": "release" } } },
+          "then": { "properties": { "deployment_stage": { "const": "staging" } } },
+          "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        },
+        {
+          "if": {
+            "required": ["preflight_result_digest"],
+            "properties": { "preflight_result_digest": { "$ref": "#/$defs/digest" } }
+          },
+          "then": {
+            "required": ["provider_mode", "model_mode", "provider_policy_digest"],
+            "properties": {
+              "provider_mode": { "enum": ["credential_free", "live"] },
+              "model_mode": { "enum": ["credential_free", "openai_live"] },
+              "provider_policy_digest": { "$ref": "#/$defs/digest" }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider_mode"],
+            "properties": { "provider_mode": { "const": "live" } }
+          },
+          "then": {
+            "required": [
+              "model_mode",
+              "preflight_result_digest",
+              "provider_policy_digest",
+              "live_provider_configuration_digest",
+              "predecessor_activation_digest",
+              "predecessor_deployment_id"
+            ],
+            "properties": { "model_mode": { "const": "openai_live" } }
+          }
+        },
+        {
+          "if": {
+            "required": ["provider_mode"],
+            "properties": { "provider_mode": { "const": "credential_free" } }
+          },
+          "then": {
+            "properties": {
+              "model_mode": { "const": "credential_free" },
+              "live_provider_configuration_digest": { "type": "null" },
+              "predecessor_activation_digest": { "type": "null" },
+              "predecessor_deployment_id": { "type": "null" }
+            }
+          }
+        }
+      ]
+    },
+    "runtime_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "application_id",
+        "target_environment",
+        "qualification_kind",
+        "deployment_stage",
+        "provider_mode",
+        "model_mode",
+        "backend_overrides",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-runtime-profile" },
+        "application_id": { "const": "finance-assistant" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
+        "deployment_stage": { "enum": ["qualification", "staging"] },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "preflight_result_digest": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/digest" }]
+        },
+        "backend_overrides": { "$ref": "#/$defs/runtime_overrides" },
+        "secret_payloads_recorded": { "const": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "qualification_kind": { "const": "release" } } },
+          "then": { "properties": { "deployment_stage": { "const": "staging" } } },
+          "else": { "properties": { "deployment_stage": { "const": "qualification" } } }
+        },
+        {
+          "if": { "properties": { "provider_mode": { "const": "live" } } },
+          "then": {
+            "required": ["preflight_result_digest"],
+            "properties": {
+              "model_mode": { "const": "openai_live" },
+              "preflight_result_digest": { "$ref": "#/$defs/digest" }
+            }
+          },
+          "else": { "properties": { "model_mode": { "const": "credential_free" } } }
+        }
+      ]
+    },
+    "application_activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "target_environment",
+        "qualification_kind",
+        "project_id",
+        "project_number",
+        "provider_mode",
+        "model_mode",
+        "intent_digest",
+        "runtime_profile_digest",
+        "attachment_readback_digest",
+        "handoff_digest",
+        "registration_generation",
+        "registration_generation_digest",
+        "registration_status",
+        "target_validation_status",
+        "activated_at",
+        "status",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-application-activation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release"] },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "attachment_readback_digest": { "$ref": "#/$defs/digest" },
+        "handoff_digest": { "$ref": "#/$defs/digest" },
+        "registration_generation": { "type": "integer", "minimum": 1 },
+        "registration_generation_digest": { "$ref": "#/$defs/digest" },
+        "registration_status": { "const": "validated" },
+        "target_validation_status": { "const": "validated" },
+        "activated_at": { "type": "string", "format": "date-time" },
+        "status": { "const": "succeeded" },
+        "secret_payloads_recorded": { "const": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "provider_mode": { "const": "live" } } },
+          "then": { "properties": { "model_mode": { "const": "openai_live" } } },
+          "else": { "properties": { "model_mode": { "const": "credential_free" } } }
+        }
+      ]
+    },
+    "live_provider_capability_activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "target_environment",
+        "qualification_kind",
+        "project_id",
+        "project_number",
+        "provider_mode",
+        "model_mode",
+        "model_provider",
+        "model",
+        "market_provider",
+        "news_provider",
+        "intent_digest",
+        "runtime_profile_digest",
+        "preflight_result_digest",
+        "live_requirements_digest",
+        "provider_policy_digest",
+        "live_provider_configuration_digest",
+        "foundation_output_record_digest",
+        "foundation_output_digest",
+        "migration_readback_digest",
+        "model_secret",
+        "market_secret",
+        "news_secret",
+        "rights_reconfirmed_at",
+        "activated_at",
+        "status",
+        "automatic_fallback_allowed",
+        "feature_entitlement_status",
+        "runtime_bindings_created",
+        "runtime_iam_grants_created",
+        "secret_payloads_recorded",
+        "provider_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-live-provider-capability-activation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "target_environment": { "const": "staging" },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "provider_mode": { "const": "live" },
+        "model_mode": { "const": "openai_live" },
+        "model_provider": { "const": "openai" },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+        },
+        "market_provider": { "enum": ["alpha_vantage", "massive"] },
+        "news_provider": { "const": "tavily" },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "preflight_result_digest": { "$ref": "#/$defs/digest" },
+        "live_requirements_digest": { "$ref": "#/$defs/digest" },
+        "provider_policy_digest": { "$ref": "#/$defs/digest" },
+        "live_provider_configuration_digest": { "$ref": "#/$defs/digest" },
+        "foundation_output_record_digest": { "$ref": "#/$defs/digest" },
+        "foundation_output_digest": { "$ref": "#/$defs/digest" },
+        "migration_readback_digest": { "$ref": "#/$defs/digest" },
+        "model_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "market_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "news_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "rights_reconfirmed_at": { "type": "string", "format": "date-time" },
+        "activated_at": { "type": "string", "format": "date-time" },
+        "status": { "const": "succeeded" },
+        "automatic_fallback_allowed": { "const": false },
+        "feature_entitlement_status": { "const": "not_implemented_out_of_scope" },
+        "runtime_bindings_created": { "const": false },
+        "runtime_iam_grants_created": { "const": false },
+        "secret_payloads_recorded": { "const": false },
+        "provider_payloads_recorded": { "const": false }
+      }
+    },
+    "attachment_resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "intent_digest",
+        "runtime_profile_digest",
+        "integration_input_digest",
+        "knowledge_release_evidence_digest",
+        "migration_readback_digest",
+        "backend_image",
+        "frontend_image",
+        "cloud_sql_proxy_image",
+        "backend_service_account_email",
+        "frontend_service_account_email",
+        "instance_connection_name",
+        "database_name",
+        "qdrant_url",
+        "qdrant_secret_id",
+        "qdrant_secret_version",
+        "resolved_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-attachment-resolution" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "runtime_profile_digest": { "$ref": "#/$defs/digest" },
+        "integration_input_digest": { "$ref": "#/$defs/digest" },
+        "knowledge_release_evidence_digest": { "$ref": "#/$defs/digest" },
+        "migration_readback_digest": { "$ref": "#/$defs/digest" },
+        "backend_image": { "$ref": "#/$defs/image" },
+        "frontend_image": { "$ref": "#/$defs/image" },
+        "cloud_sql_proxy_image": { "$ref": "#/$defs/image" },
+        "backend_service_account_email": { "type": "string", "minLength": 1 },
+        "frontend_service_account_email": { "type": "string", "minLength": 1 },
+        "instance_connection_name": { "type": "string", "minLength": 1 },
+        "database_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{2,62}$" },
+        "qdrant_url": { "type": "string", "pattern": "^https://[^\\s]+$" },
+        "qdrant_secret_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,255}$" },
+        "qdrant_secret_version": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "provider_mode": { "enum": ["credential_free", "live"] },
+        "model_mode": { "enum": ["credential_free", "openai_live"] },
+        "provider_secret_metadata": {
+          "oneOf": [{ "$ref": "#/$defs/provider_secret_metadata" }, { "type": "null" }]
+        },
+        "live_provider_capability_activation_digest": {
+          "oneOf": [{ "$ref": "#/$defs/digest" }, { "type": "null" }]
+        },
+        "live_provider_runtime": {
+          "oneOf": [{ "$ref": "#/$defs/live_provider_runtime" }, { "type": "null" }]
+        },
+        "resolved_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "image_publication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "project_id",
+        "region",
+        "backend_source_image",
+        "frontend_source_image",
+        "cloud_sql_proxy_source_image",
+        "backend_image",
+        "frontend_image",
+        "cloud_sql_proxy_image",
+        "status",
+        "published_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-image-publication" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "backend_source_image": { "$ref": "#/$defs/image" },
+        "frontend_source_image": { "$ref": "#/$defs/image" },
+        "cloud_sql_proxy_source_image": { "$ref": "#/$defs/image" },
+        "backend_image": { "$ref": "#/$defs/image" },
+        "frontend_image": { "$ref": "#/$defs/image" },
+        "cloud_sql_proxy_image": { "$ref": "#/$defs/image" },
+        "status": { "const": "succeeded" },
+        "published_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "knowledge_release_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "qualification_kind",
+        "deployment_stage",
+        "application_source_revision",
+        "project_id",
+        "knowledge_contract_sha256",
+        "runtime_secret",
+        "release_secret",
+        "created_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-knowledge-release-operation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "qualification_kind": { "enum": ["candidate", "release", "dirty"] },
+        "deployment_stage": { "enum": ["qualification", "staging"] },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "knowledge_contract_sha256": { "$ref": "#/$defs/digest" },
+        "knowledge_artifact_digest": { "$ref": "#/$defs/digest" },
+        "release_mode": { "enum": ["published", "reused"] },
+        "source_release": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deployment_id",
+            "application_source_revision",
+            "knowledge_contract_sha256",
+            "knowledge_evidence_sha256",
+            "qualified_at"
+          ],
+          "properties": {
+            "deployment_id": { "$ref": "#/$defs/deployment_id" },
+            "application_source_revision": { "$ref": "#/$defs/source_revision" },
+            "knowledge_contract_sha256": { "$ref": "#/$defs/digest" },
+            "knowledge_evidence_sha256": { "$ref": "#/$defs/digest" },
+            "qualified_at": { "type": "string", "format": "date-time" }
+          }
+        },
+        "runtime_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "release_secret": { "$ref": "#/$defs/secret_version_binding" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "database_privilege_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "intent_digest",
+        "application_source_revision",
+        "project_id",
+        "project_number",
+        "region",
+        "instance_name",
+        "database_name",
+        "schema_name",
+        "operator_account",
+        "migration_role",
+        "runtime_role",
+        "retention_role",
+        "policy_digest",
+        "verification_digest",
+        "approved_at",
+        "approved",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-database-privilege-operation" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "instance_name": { "const": "aifa-staging-postgres" },
+        "database_name": { "const": "aifa" },
+        "schema_name": { "const": "public" },
+        "operator_account": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "migration_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "runtime_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "retention_role": { "type": "string", "minLength": 3, "maxLength": 320 },
+        "policy_digest": { "$ref": "#/$defs/digest" },
+        "verification_digest": { "$ref": "#/$defs/digest" },
+        "approved_at": { "type": "string", "format": "date-time" },
+        "approved": { "const": true },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "database_privilege_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "operation_digest",
+        "policy_digest",
+        "verification_digest",
+        "grants_verified",
+        "temporary_owner_removed",
+        "data_api_disabled",
+        "status",
+        "completed_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-database-privilege-result" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "operation_digest": { "$ref": "#/$defs/digest" },
+        "policy_digest": { "$ref": "#/$defs/digest" },
+        "verification_digest": { "$ref": "#/$defs/digest" },
+        "grants_verified": { "const": true },
+        "temporary_owner_removed": { "const": true },
+        "data_api_disabled": { "const": true },
+        "status": { "const": "succeeded" },
+        "completed_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "migration_attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_source_revision",
+        "project_id",
+        "region",
+        "backend_image",
+        "job_name",
+        "execution_name",
+        "failure_reason",
+        "failure_message",
+        "task_exit_codes",
+        "status",
+        "observed_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-migration-attempt" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "region": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$" },
+        "backend_image": { "$ref": "#/$defs/image" },
+        "job_name": { "const": "aifa-staging-migrate" },
+        "execution_name": {
+          "type": "string",
+          "pattern": "^aifa-staging-migrate-[a-z0-9-]{1,40}$"
+        },
+        "failure_reason": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,80}$" },
+        "failure_message": { "const": "migration task failed" },
+        "task_exit_codes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "integer" }
+        },
+        "status": { "const": "failed" },
+        "observed_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "platform_integration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "application_id",
+        "environment",
+        "project_id",
+        "project_number",
+        "platform_source_authority",
+        "platform_source_revision",
+        "qualification_status",
+        "generation",
+        "integration_bundle_digest",
+        "integration_bundle_file_digest",
+        "infrastructure_input_digest",
+        "imported_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-platform-integration" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "application_id": { "const": "finance-assistant" },
+        "environment": { "const": "staging" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "platform_source_authority": { "enum": ["accepted", "candidate"] },
+        "platform_source_revision": { "$ref": "#/$defs/source_revision" },
+        "qualification_status": { "enum": ["qualified", "unqualified"] },
+        "generation": { "type": "integer", "minimum": 1 },
+        "integration_bundle_digest": { "$ref": "#/$defs/digest" },
+        "integration_bundle_file_digest": { "$ref": "#/$defs/digest" },
+        "infrastructure_input_digest": { "$ref": "#/$defs/digest" },
+        "imported_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "bootstrap_backend_selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "project_id",
+        "project_number",
+        "backend_mode",
+        "state_bucket",
+        "state_prefix",
+        "observed_remote_lineage",
+        "observed_remote_serial",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-bootstrap-backend-selection" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "project_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "project_number": { "type": "string", "pattern": "^[1-9][0-9]{5,18}$" },
+        "backend_mode": { "enum": ["local_create", "remote_reuse"] },
+        "state_bucket": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,221}[a-z0-9]$"
+        },
+        "state_prefix": { "const": "bootstrap" },
+        "observed_remote_lineage": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          ]
+        },
+        "observed_remote_serial": {
+          "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }]
+        },
+        "secret_payloads_recorded": { "const": false }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "backend_mode": { "const": "local_create" } } },
+          "then": {
+            "properties": {
+              "observed_remote_lineage": { "type": "null" },
+              "observed_remote_serial": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "backend_mode": { "const": "remote_reuse" } } },
+          "then": {
+            "properties": {
+              "observed_remote_lineage": { "type": "string" },
+              "observed_remote_serial": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      ]
+    },
+    "bootstrap_local_apply_checkpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "saved_plan_digest",
+        "local_state_digest",
+        "state_lineage",
+        "state_serial",
+        "status",
+        "applied_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-bootstrap-local-apply-checkpoint" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "saved_plan_digest": { "$ref": "#/$defs/digest" },
+        "local_state_digest": { "$ref": "#/$defs/digest" },
+        "state_lineage": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "state_serial": { "type": "integer", "minimum": 0 },
+        "status": { "const": "local_apply_succeeded" },
+        "applied_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "validated_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "plan_kind",
+        "intent_digest",
+        "input_record_digests",
+        "saved_plan_digest",
+        "rendered_plan_digest",
+        "terraform_version",
+        "provider_versions",
+        "resource_action_counts",
+        "policy_status",
+        "validated_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-validated-terraform-plan" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "plan_kind": { "enum": ["bootstrap", "delivery", "foundation", "attachments"] },
+        "intent_digest": { "$ref": "#/$defs/digest" },
+        "input_record_digests": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/digest" }
+        },
+        "saved_plan_digest": { "$ref": "#/$defs/digest" },
+        "rendered_plan_digest": { "$ref": "#/$defs/digest" },
+        "terraform_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "provider_versions": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "resource_action_counts": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "policy_status": { "const": "passed" },
+        "validated_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "terraform_apply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "plan_kind",
+        "validated_plan_record_digest",
+        "saved_plan_digest",
+        "application_source_revision",
+        "status",
+        "applied_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-apply" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "plan_kind": { "enum": ["bootstrap", "delivery", "foundation", "attachments"] },
+        "validated_plan_record_digest": { "$ref": "#/$defs/digest" },
+        "saved_plan_digest": { "$ref": "#/$defs/digest" },
+        "application_source_revision": { "$ref": "#/$defs/source_revision" },
+        "status": { "const": "succeeded" },
+        "applied_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    },
+    "terraform_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "document_kind",
+        "deployment_id",
+        "plan_kind",
+        "apply_record_digest",
+        "output_digest",
+        "recorded_at",
+        "secret_payloads_recorded"
+      ],
+      "properties": {
+        "contract_version": { "const": 1 },
+        "document_kind": { "const": "finance-terraform-output" },
+        "deployment_id": { "$ref": "#/$defs/deployment_id" },
+        "plan_kind": { "enum": ["bootstrap", "delivery", "foundation", "attachments"] },
+        "apply_record_digest": { "$ref": "#/$defs/digest" },
+        "output_digest": { "$ref": "#/$defs/digest" },
+        "recorded_at": { "type": "string", "format": "date-time" },
+        "secret_payloads_recorded": { "const": false }
+      }
+    }
+  }
+}

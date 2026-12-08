@@ -83,6 +83,42 @@ span never overrides the recorded event timeline.
 5. Stop the local dependencies when no longer needed with
    `docker compose stop qdrant redis-response-cache`.
 
+## App Platform Candidate qualification and dirty diagnostics
+
+This is an M12 Candidate gate, not the historical M11 private-demo Release Qualification above.
+After Finance prepares the exact non-`main` credential-free or live Candidate, App Platform
+registers its complete `web` and `api` handoff, `make app-platform-registration-verify` passes and
+creates or reuses the profile-specific local Application Activation Record, and the durable owner
+exists, run:
+
+```bash
+make app-platform-candidate-qualify \
+  DEPLOYMENT_ID=<candidate-deployment-id> \
+  APPS_PLATFORM_REPOSITORY=<absolute-app-platform-checkout>
+```
+
+Approve only after confirming the displayed deployment, staging route, immutable profile,
+persistence disposition, and—when live—the selected providers, request budgets, and bounded quota
+use. Complete Google authentication in the opened Chrome window as the retained Finance owner.
+The operator proves exact source/registration/target/runtime posture, anonymous and direct-origin
+denial, complete-set detachment refusal, owner identity, both route mounts, critical product
+journeys, accessibility, and synthetic-state cleanup. Live mode additionally proves the successful
+capability activation, exact enabled secret versions and runtime grants, current rights/budgets,
+model/market/news readiness, measured model usage, live market provenance, attributed news,
+RunEvent redaction, and payload exclusion. It rereads the active generation, both targets, runtime
+cleanup, and live capability after the journey and writes one private immutable result only if
+every Candidate gate still passes.
+
+A dirty transaction uses the same command and journey, reports `diagnostic_passed` only after the
+same checks and cleanup, and never creates `qualification/candidate-result.v1.json`. It satisfies no
+Candidate or production baseline.
+
+The operator performs no infrastructure apply, App Platform mutation, provider-profile change,
+owner creation, rollback, restoration, detachment, or destruction. Do not use
+`make qualify-private-demo` for M12; that wrapper remains the completed M11/IAP flow. An interrupted
+or failed run has no success record and may be rerun after resolving the bounded failure. A
+successful exact rerun reports `unchanged` without opening another browser.
+
 ## Failure triage
 
 - **Qdrant unavailable or incompatible:** keep runtime retrieval unavailable; never regenerate or

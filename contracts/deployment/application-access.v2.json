@@ -1,0 +1,105 @@
+{
+  "schema_version": "2",
+  "status": "m12_slice_2_compatibility_implementation",
+  "deployment_class": "app_platform_restricted_multi_attachment",
+  "external_origin": "https://apps-staging.comfforts.com",
+  "external_base_path": "/finance_assistant",
+  "internal_api_prefix": "/api",
+  "app_platform": {
+    "assertion_header": "x-comfforts-verified-identity",
+    "context_contract_version": 2,
+    "context_schema_sha256": "76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53",
+    "algorithm": "ES256",
+    "issuer": "https://apps-staging.comfforts.com/_platform",
+    "audience": "urn:comfforts:app-platform:audience:finance-assistant",
+    "jwks_uri": "https://apps-staging.comfforts.com/.well-known/jwks.json",
+    "required_claims": [
+      "contract_version",
+      "issuer",
+      "subject",
+      "audience",
+      "issued_at",
+      "expires_at",
+      "correlation_id",
+      "platform_member"
+    ],
+    "principal_claims": ["issuer", "subject"],
+    "platform_member_required": true,
+    "assertion_lifetime_seconds": 60,
+    "maximum_clock_skew_seconds": 30,
+    "maximum_jwks_cache_seconds": 900,
+    "unknown_key_refreshes": 1,
+    "attachments_verify_independently": ["web", "api"],
+    "visitor_identity_header_trusted": false,
+    "logout_path": "/_platform/logout?return_to=/finance_assistant/"
+  },
+  "finance_principals": {
+    "identity_key": ["issuer", "subject"],
+    "display_email_required": false,
+    "platform_membership_grants_role": false,
+    "owner_bootstrap": {
+      "operator_command_required": true,
+      "browser_authenticated_login_required": true,
+      "logout_before_bootstrap": true,
+      "empty_principal_store_required": true,
+      "single_use": true,
+      "one_time_challenge_required": true,
+      "maximum_challenge_lifetime_seconds": 600,
+      "atomic": true,
+      "readback_required": true,
+      "runtime_request_bootstrap": false,
+      "must_follow_candidate_route_activation": true,
+      "application_handoff_request_requires_readback": false,
+      "candidate_qualification_requires_readback": true,
+      "provenance": [
+        "owner_principal_id",
+        "consumed_at",
+        "bootstrap_method",
+        "platform_integration_bundle_digest",
+        "identity_contract_version"
+      ]
+    },
+    "later_principal_admission": "explicit_finance_provisioning_only"
+  },
+  "roles": {
+    "owner": {
+      "own_product_resources": "read_write",
+      "administrative_cache_purge": true,
+      "live_provider_access": "subject_to_accepted_provider_adrs"
+    },
+    "viewer": {
+      "own_product_resources": "read_write",
+      "administrative_cache_purge": false,
+      "live_provider_access": "denied_until_role_specific_rights_are_approved"
+    },
+    "disabled": {
+      "application_access": "denied"
+    }
+  },
+  "revocation": {
+    "application_status": "disabled",
+    "effective_boundary": "next_http_or_sse_reconnect_request",
+    "in_flight_request_cancelled": false,
+    "owned_data_reassigned": false,
+    "owned_data_deleted_automatically": false
+  },
+  "historical_iap_compatibility": {
+    "runtime_adapter_retained": true,
+    "accepted_app_platform_route": false,
+    "contract": "contracts/deployment/application-access.v1.json"
+  },
+  "local_development": {
+    "mode": "loopback_development",
+    "allowed_hosts": ["127.0.0.1", "::1", "localhost"],
+    "issuer": "urn:ai-finance-assistant:identity:loopback-development",
+    "subject": "owner",
+    "email": "local-owner@example.invalid",
+    "role": "owner",
+    "external_base_path": "/finance_assistant"
+  },
+  "deployed_store_initialization": "empty",
+  "legacy_local_data": "migrated_only_to_the_loopback_development_principal",
+  "authoritative_schema_version": 6,
+  "external_mutation_authorized": false,
+  "qualification_claim": "compatibility_tests_only"
+}

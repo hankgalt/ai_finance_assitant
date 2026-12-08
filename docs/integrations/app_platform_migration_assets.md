@@ -1,17 +1,22 @@
 # App Platform migration asset and ownership inventory
 
-Status: **Proposed Finance migration input — inactive**
+Status: **Historical supporting inventory — superseded as current authority**
 
 Historical disposition: **Superseded; do not use as current instructions.**
 
 Reviewed: 2026-11-17
 
-Superseded for current planning on 2026-11-28 by the
-[current migration implementation plan](app_platform_migration_implementation_plan.md) and
-[current App Platform update review](apps_platform_update_review_2026-11-28.md). Its old project,
+Superseded for current planning by the adopted
+[M12 staging plan](../plans/016_M12_app_platform_staging_adoption.md),
+[M13 production plan](../plans/017_M13_app_platform_production_activation.md),
+[M14 cleanup plan](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and supporting
+[App Platform update review](apps_platform_update_review_2026-11-28.md). Its old project,
 live-edge preservation, retained-data, and pre-ADR-017 readiness assumptions are preserved only as
 historical inventory. Do not use its provisional project numbers, target references, lifecycle
 values, or cutover sequence as current instructions.
+
+This inventory retains its original Slice labels as historical source terminology. They are not
+current Finance Work-Item identifiers; current M12 delivery increments use `M12-Wn`.
 
 This Finance-owned inventory makes the proposed App Platform migration discoverable and safe to
 plan from a new Codex chat. It is not an adopted registration, machine contract, migration runbook,
@@ -39,8 +44,8 @@ have passed.
 | Concern | Current Finance assets | Required adoption disposition |
 | --- | --- | --- |
 | Product authority | `docs/01_requirements_specification.md`, `docs/02_architecture_decision_records.md`, `docs/03_system_design.md`, `docs/04_implementation_plan.md`, `docs/05_evaluation_strategy.md` | Add a post-M11 Finance requirement, accepted decision, milestone, numbered evaluation gates, and exact platform revision. Amend or supersede only the affected PR-017/ADR-030 clauses; retain completed M11 evidence. |
-| App identity | `backend/src/ai_finance_assistant/identity/`, `contracts/deployment/application-access.v1.json` | Add a platform-assertion mode with exact issuer, audience, JWKS, expiry, skew, rotation, and failure behavior. Preserve or deliberately migrate Application Principal ownership without using email as identity. Keep IAP compatibility only for the approved rollback window. |
-| Frontend boundary | `infrastructure/container/frontend/`, frontend browser/API/SSE code | Add a contract-compatible verified-identity gateway or another approved protected-attachment topology. The current static Nginx frontend does not verify a platform assertion. |
+| App identity | `backend/src/ai_finance_assistant/identity/`, `contracts/deployment/application-access.v2.json` | The Slice 2 compatibility implementation adds the platform-assertion mode, schema-v6 Principal and browser-authenticated owner bootstrap, and independently verifying frontend runtime. Candidate and Accepted Source qualification remain pending; IAP is retained only as historical compatibility and is not an App Platform route. |
+| Frontend boundary | `infrastructure/container/frontend/`, frontend browser/API/SSE code | Historical gap: the static Nginx origin did not verify a platform assertion. Slice 2 replaces it with the shared-verifier ASGI runtime; real-target and Shared Edge qualification remain pending. |
 | Application workloads | `infrastructure/terraform/modules/application_workloads/`, `infrastructure/terraform/environments/staging-workloads/` | Keep Cloud Run services, images, data, service accounts, secrets, runtime IAM, and Application State under Finance ownership. Add the exact platform ownership labels, identity-audience annotation, caller grant, reachability, and origin-denial controls approved for the cross-project adapter. |
 | Current Finance edge | `infrastructure/terraform/modules/private_edge/`, `infrastructure/terraform/environments/staging-edge/` | Keep unchanged during staging qualification. In a later production transfer, remove or archive active Finance management only after one exclusive target owner has imported or replaced every approved resource. |
 | Operator lifecycle | `private-edge-up.sh`, `private-edge-down.sh`, `configure-private-edge.sh`, `demo-runtime-up.sh`, `demo-runtime-down.sh`, `bootstrap-staging.sh`, and related Make targets | Add the teardown safety boundary below before an ownership handoff. Application-runtime teardown remains Finance-owned but must coordinate with active registration. Platform-resource teardown becomes platform-owned. |

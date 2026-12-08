@@ -219,21 +219,25 @@ esac
 banner "Finance Assistant demo runtime $ACTION"
 
 REPOSITORY="hankgalt/ai_finance_assitant"
-PROJECT_ID="comfforts-369117"
 REGION="us-west1"
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
+load_finance_cloud_sql_proxy_image
 BOOTSTRAP_BUCKET="${PROJECT_ID}-aifa-tf-bootstrap"
 STAGING_BUCKET="${PROJECT_ID}-aifa-tf-staging"
 SOURCE_INSTANCE="aifa-staging-postgres"
 DATABASE="aifa"
 OWNER_DATABASE_USER="vtalwar.w@comfforts.com"
-MIGRATION_ROLE="aifa-stg-migration@comfforts-369117.iam"
-RUNTIME_ROLE="aifa-stg-runtime@comfforts-369117.iam"
-RETENTION_ROLE="aifa-stg-retention@comfforts-369117.iam"
+MIGRATION_ROLE="aifa-stg-migration@${PROJECT_ID}.iam"
+RUNTIME_ROLE="aifa-stg-runtime@${PROJECT_ID}.iam"
+RETENTION_ROLE="aifa-stg-retention@${PROJECT_ID}.iam"
 MIGRATION_JOB="aifa-staging-migrate"
 BACKEND_SERVICE="aifa-staging-backend"
 FRONTEND_SERVICE="aifa-staging-frontend"
 EDGE_BACKEND_SERVICE="aifa-staging-backend-edge"
-FAIL_CLOSED_IAP_AUDIENCE="/projects/730340912967/global/backendServices/0"
+FAIL_CLOSED_IAP_AUDIENCE="/projects/${PROJECT_NUMBER}/global/backendServices/0"
 QDRANT_SECRET_ID="aifa-staging-qdrant-runtime-api-key"
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 BOOTSTRAP_ROOT="$REPO_ROOT/infrastructure/terraform/bootstrap"
@@ -330,9 +334,8 @@ if [[ "$ACTION" == "up" ]]; then
   [[ -x "$BACKEND_PYTHON" ]] || { warn "backend/.venv is not ready"; exit 1; }
 fi
 ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account)')
-ACTIVE_PROJECT=$(gcloud config get-value project 2>/dev/null)
 [[ "$ACTIVE_ACCOUNT" == "vtalwar.w@comfforts.com" ]] || { warn "unexpected active account: $ACTIVE_ACCOUNT"; exit 1; }
-[[ "$ACTIVE_PROJECT" == "$PROJECT_ID" ]] || { warn "unexpected active project: $ACTIVE_PROJECT"; exit 1; }
+verify_finance_project_context
 CURRENT_BRANCH=$(git branch --show-current)
 [[ "$CURRENT_BRANCH" == "main" ]] || { warn "switch to main before managing the demo runtime"; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { warn "the repository has uncommitted changes"; exit 1; }
@@ -349,7 +352,7 @@ BACKEND_IMAGE="${TF_VAR_backend_image:-${GCP_BACKEND_IMAGE:-}}"
 if [[ -z "$BACKEND_IMAGE" ]]; then
   ask BACKEND_IMAGE "Artifact Registry backend image pinned by @sha256:"
 fi
-[[ "$BACKEND_IMAGE" == us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/*@sha256:* ]] || {
+[[ "$BACKEND_IMAGE" == "$REGION-docker.pkg.dev/$PROJECT_ID/aifa-containers/"*@sha256:* ]] || {
   warn "backend image must use the approved Artifact Registry and an immutable sha256 digest"
   exit 1
 }
@@ -358,7 +361,7 @@ FRONTEND_IMAGE="${TF_VAR_frontend_image:-${GCP_FRONTEND_IMAGE:-}}"
 if [[ -z "$FRONTEND_IMAGE" ]]; then
   ask FRONTEND_IMAGE "Artifact Registry frontend image pinned by @sha256:"
 fi
-[[ "$FRONTEND_IMAGE" == us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/*@sha256:* ]] || {
+[[ "$FRONTEND_IMAGE" == "$REGION-docker.pkg.dev/$PROJECT_ID/aifa-containers/"*@sha256:* ]] || {
   warn "frontend image must use the approved Artifact Registry and an immutable sha256 digest"
   exit 1
 }
@@ -371,7 +374,7 @@ if [[ "$ACTION" == "up" ]]; then
   if EDGE_BACKEND_ID=$(gcloud compute backend-services describe "$EDGE_BACKEND_SERVICE" \
     --project="$PROJECT_ID" --global --format='value(id)' 2>/dev/null) && \
     [[ "$EDGE_BACKEND_ID" =~ ^[0-9]+$ ]]; then
-    RESOLVED_IAP_AUDIENCE="/projects/730340912967/global/backendServices/$EDGE_BACKEND_ID"
+    RESOLVED_IAP_AUDIENCE="/projects/${PROJECT_NUMBER}/global/backendServices/$EDGE_BACKEND_ID"
     if [[ -n "$CONFIGURED_IAP_AUDIENCE" && "$CONFIGURED_IAP_AUDIENCE" != "$RESOLVED_IAP_AUDIENCE" ]]; then
       warn "configured IAP audience does not match the live edge backend"
       exit 1
@@ -704,7 +707,9 @@ PRODUCTION_PROVIDER=$(terraform -chdir="$SHARED_ROOT" output -raw production_wor
 PRODUCTION_SERVICE_ACCOUNT=$(terraform -chdir="$SHARED_ROOT" output -raw production_deploy_service_account)
 
 for environment in staging production; do
-  gh variable set GCP_PROJECT_ID --repo "$REPOSITORY" --env "$environment" --body "$PROJECT_ID"
+  gh variable set FA_GCP_PROJECT_ID --repo "$REPOSITORY" --env "$environment" --body "$PROJECT_ID"
+  gh variable set FA_GCP_PROJECT_NUMBER --repo "$REPOSITORY" --env "$environment" --body "$PROJECT_NUMBER"
+  gh variable set FA_CLOUD_SQL_PROXY_IMAGE --repo "$REPOSITORY" --env "$environment" --body "$CLOUD_SQL_PROXY_IMAGE"
 done
 gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER --repo "$REPOSITORY" --env staging --body "$STAGING_PROVIDER"
 gh variable set GCP_DEPLOY_SERVICE_ACCOUNT --repo "$REPOSITORY" --env staging --body "$STAGING_SERVICE_ACCOUNT"

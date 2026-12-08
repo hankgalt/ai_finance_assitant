@@ -2,7 +2,7 @@
 
 Status: Authoritative under accepted ADR-029 and ADR-030
 
-Updated: 2026-11-28
+Updated: 2026-12-07
 
 The repository is organized by durable product capability and interface. Milestone specifications
 and their consolidated delivery records live together in `docs/plans/`; historical and coursework
@@ -27,7 +27,9 @@ migration plan, and release evidence.
 - `backend/tests/` names the behavior or capability under test. A delivery milestone is not a test
   subject.
 - `docs/04_implementation_plan.md` is the milestone sequencing index, while `docs/plans/` owns each
-  detailed milestone specification and its consolidated delivery record.
+  detailed milestone specification and its consolidated delivery record. A parent milestone may
+  delegate one active Work-Item's detailed phase plan to `docs/plans/work-items/` without
+  moving milestone scope, acceptance, or delivery history out of the parent.
 - `docs/evidence/` retains historical and coursework evidence that is independent of a milestone's
   narrative delivery record. Its root `README.md` is the single human-readable index; nested
   evidence directories do not maintain competing milestone indexes.
@@ -42,7 +44,8 @@ migration plan, and release evidence.
 | Path | Owner |
 | --- | --- |
 | `docs/adr/` | Stable individual architecture decisions indexed by the canonical architecture decision register |
-| `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index |
+| `docs/engineering/` | Mandatory cross-cutting implementation standards applied incrementally to new and touched execution paths |
+| `docs/plans/` | Sequenced milestone specifications and consolidated delivery records linked from the authoritative implementation-plan index; `work-items/` contains only parent-delegated active phase plans |
 | `docs/policies/` | Current cross-milestone product policies owned by durable capabilities rather than delivery milestones |
 | `docs/research/` | Capability-organized technical, source-use, and service-selection research that supports decisions without becoming product authority |
 | `docs/evidence/` | Independently inspectable historical, measured, reviewed, visual, and coursework evidence indexed from one directory guide |
@@ -62,11 +65,15 @@ migration plan, and release evidence.
 | `backend/artifacts/observability/` | RunEvent, trace-correlation, and metric evidence |
 | `backend/artifacts/quality/` | Cross-product test, coverage, dependency, and JUnit reports |
 | `backend/artifacts/release/` | Environment, selected-model review, and qualification decision |
+| `backend/src/ai_finance_assistant/platform_integration/` | Application-owned Platform Integration Bundle validation, infrastructure-input projection, exact target-readback consumption, and Application Handoff Request construction |
 | `contracts/api/` | Versioned FastAPI/REST interface manifest |
 | `contracts/frontend/` | React-to-backend consumption manifest |
 | `contracts/inspector/` | Measured Inspector interface manifest |
+| `contracts/deployment/` | Version-controlled deployment policy, intent, evidence, and live-provider configuration contracts and schemas; contains no secret payloads or mutable cloud proof |
 | `contracts/fixtures/` | Shared versioned contract fixtures |
 | `frontend/e2e/` | Behavior-named product-experience and capability browser journeys; generated output stays in ignored test-report directories |
+| `infrastructure/python/` | Independently installable Finance project, deployment-intent/operator-record, Terraform qualification, project/attachment readback, and lifecycle-guard execution; owner of strict `.gcp.env` project input plus `.finance.env` non-secret deployment-profile selectors and runtime overrides, without backend or former-deployment ownership |
+| `.operator-records/` | Ignored owner-private append-only deployment transactions and approved preflight records; environment/kind/deployment or preflight-run directories hold private inputs, Terraform assets, handoff artifacts, readbacks, and approved results. Stage 3.1 discovers and digest-binds the newest compatible durable preflight record into a transaction input; no mutable pointer or committed configuration/evidence source lives here. |
 
 Capability directories may contain internal subdirectories when they improve locality, such as one
 directory per knowledge base. Do not duplicate an artifact across capability and milestone trees;
@@ -86,7 +93,7 @@ presence of a path or artifact is not evidence of qualification. The bounded own
 | `backend/data/qualification/deployment/` | Deterministic identity, isolation, migration, recovery, and deployment qualification inputs |
 | `backend/artifacts/quality/security/` | Cross-product identity, isolation, threat, scan, and penetration evidence |
 | `backend/artifacts/release/deployment/` | Terraform plans, image attestations, migration/rollback, staging, production, and release-decision evidence |
-| `infrastructure/container/` | Digest-pinned, non-root backend/frontend image definitions and static reverse-proxy policy |
+| `infrastructure/container/` | Digest-pinned, non-root backend and independently verifying frontend runtime image definitions |
 | `infrastructure/terraform/` | Reusable GCP infrastructure modules and environment composition without committed secrets or state |
 | `.github/workflows/` | Capability checks, supply-chain validation, infrastructure plan, approval-gated deployment, and rollback orchestration |
 

@@ -208,7 +208,6 @@ run_wizard() {
 
 TOTAL_STAGES=6
 
-PROJECT_ID="comfforts-369117"
 REGION="us-west1"
 REPOSITORY="hankgalt/ai_finance_assitant"
 RUNTIME_SECRET_ID="aifa-staging-qdrant-runtime-api-key"
@@ -216,6 +215,9 @@ RELEASE_SECRET_ID="aifa-staging-qdrant-release-api-key"
 BACKEND_SERVICE="aifa-staging-backend"
 QDRANT_CONSOLE_URL="https://cloud.qdrant.io/"
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 CONTRACT="$REPO_ROOT/contracts/deployment/knowledge-release.v1.json"
 PYTHON="$REPO_ROOT/backend/.venv/bin/python"
@@ -242,10 +244,7 @@ ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account
   warn "active gcloud account must be vtalwar.w@comfforts.com"
   exit 1
 }
-[[ "$(gcloud config get-value project 2>/dev/null)" == "$PROJECT_ID" ]] || {
-  warn "active gcloud project must be $PROJECT_ID"
-  exit 1
-}
+verify_finance_project_context
 say "Verified merged main, GitHub authentication, and $ACTIVE_ACCOUNT on $PROJECT_ID."
 
 # The source is the already-qualified persistent local Qdrant volume.

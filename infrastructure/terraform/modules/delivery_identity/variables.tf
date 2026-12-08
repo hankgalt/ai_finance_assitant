@@ -36,7 +36,13 @@ variable "repository_owner_id" {
 }
 
 variable "ref" {
-  type = string
+  description = "Exact Candidate branch ref; accepted main is also allowed for Release qualification."
+  type        = string
+
+  validation {
+    condition     = startswith(var.ref, "refs/heads/")
+    error_message = "ref must name one exact pushed branch."
+  }
 }
 
 variable "roles" {

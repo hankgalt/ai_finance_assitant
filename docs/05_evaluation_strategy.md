@@ -1,6 +1,6 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.2 | Status: Product baseline plus qualified M11 credential-free MVP and owner-only live-provider posture | 2026-11-29
+Version 2.10 | Status: Product baseline, historical M11 qualification, and active M12 App Platform gate | 2026-12-07
 
 ## 1. Evaluation principles
 
@@ -46,6 +46,14 @@ Maintain reviewable datasets with stable case IDs:
   audience, secret-manager-only OAuth handling, edge-before-DNS ordering, and an edge-only reviewed
   teardown. Live evidence must additionally show certificate readiness, anonymous and direct-origin
   denial, owner authentication, unmatched-path denial, and a drift-free applied configuration.
+- App Platform identity: signed assertion/JWKS fixtures for both attachments, issuer/audience/time/
+  algorithm/key failures, unknown-key refresh, stale/unavailable JWKS, stripped visitor headers,
+  single-use owner bootstrap, disabled and unknown identities, and Finance authorization matrices;
+- application adoption: Version 3 bundle/request fixtures, canonical complete attachment sets,
+  mismatched identifiers, fake target readback, atomic activation/refusal, longest-mount routing,
+  lifecycle guards, revision-scoped Candidate manifests, credential-free predecessor activation,
+  complete live-capability input, and dirty diagnostic non-persistence; Accepted Source
+  qualification adds live whole-generation rollback/restoration before the staging Release gate.
 
 Dataset size targets can grow after difficulty and independence review. Do not inflate corpus or test counts with paraphrases that exercise the same behavior.
 
@@ -75,6 +83,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by revision-bound credential-free and live Candidate baselines and one main-only live Accepted Source staging Release Qualification of identity, attachment atomicity/routing, project/network/IAM posture, product parity, knowledge, privacy, lifecycle, and truthful status | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; and critical product journeys and destruction refusal pass for Candidate. Live activation references a successful registered and validated credential-free predecessor; dirty diagnostics persist no qualification. M12-W6 additionally requires live whole-generation rollback/restoration before Accepted Source staging qualification; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require separate gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -109,6 +118,120 @@ configuration and readiness readback, owner-only IAP, direct-origin denial, meas
 Massive provenance, and Tavily attribution. The evidence contains no credential, prompt, provider
 response, application value, or browser authentication state. This result does not qualify viewer
 access, broader provider rights, or the production-hardening horizon.
+
+### EVAL-21 App Platform adoption gate
+
+EVAL-21 has four ordered layers. Compatibility Qualification is credential-free and does not
+register Finance. M12-W4 registers one exact committed, clean, pushed non-`main` revision and
+qualifies the one-time owner-only credential-free Candidate route. M12-W5 may select a clean
+successor source and creates a separate owner-only Live Provider Capability activation. That
+activation must reference an immutable successful credential-free predecessor activation whose
+recorded source exists and whose registration and validation passed; predecessor qualification and
+source equality are not required. The live successor must independently register and validate
+before qualification. Both Candidate baselines are prerequisites for production, but neither is
+release qualification. Candidate qualification proves complete-set activation and failure
+isolation but does not exercise App Platform generation rollback. A dirty execution may exercise
+the same qualification journey diagnostically, but writes no qualification result and satisfies no
+baseline. M12-W6 requires the canonical App Platform whole-generation rollback/restoration
+interface and its accepted exact evidence contract, then reconciles the distinct accepted `main`
+revision and runs one live-enabled staging Release gate. Successful live qualification leaves the
+durable capability installed and `live` as the desired staging profile. A tracked source, contract,
+target, image, runtime profile, platform generation, or material configuration change invalidates
+only the evidence bound to that operation.
+A Qualification-neutral Documentation Change may record a completed result without invalidating it,
+provided the diff is limited to truthful status/evidence prose, links, and indexes and changes none
+of the evaluated authority, executable inputs, controls, behavior, product/evaluation tests, or
+machine evidence. A deterministic assertion may change only to validate those documentation facts.
+The result remains bound to the exact evaluated SHA; the documentation descendant neither runs nor
+inherits Candidate or Release Qualification. Evidence-only branches follow the same rule when
+recording completed main-revision results.
+
+The gate contains these required groups:
+
+1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-024, ADR-025, ADR-031–ADR-036,
+   exact selected Finance and App Platform revisions, Version 3 schema digests, integration bundle,
+   request, runtime-profile or live-activation record, and Version 2 generation projection are
+   mutually consistent and secret-free.
+2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
+   canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
+   longest-mount routing, and invalid/stale/public target refusal pass.
+3. **EVAL-21-03 — Identity and authorization:** both attachments independently verify the platform
+   assertion/JWKS contract, strip visitor input, and fail closed. After candidate route activation,
+   the standalone Finance owner-bootstrap operator validates the live backend and empty schema-v6
+   Principal store, temporarily obtains the exact approved database capability, arms the existing
+   singleton with only a one-use challenge digest and expiry, and opens the logout/login ceremony.
+   The authenticated return atomically creates the owner and consumes that marker; the operator
+   reads back the exact Principal/method/time/identity-version result and proves removal of the
+   temporary database identity and Data API access. Ordinary runtime requests cannot bootstrap;
+   later qualification rereads that retained Principal; and wrong/expired/replayed challenges plus
+   unknown, disabled, malformed, expired, wrong-issuer/audience, and unauthorized resource cases
+   are denied.
+4. **EVAL-21-04 — Project, network, IAM, and origin:** the selected Finance project, platform Shared
+   VPC connection, egress, target audience, edge-caller invocation, non-public Cloud Run posture,
+   ADR-035 manual PSC database endpoint/private DNS path, service identities, and readiness match
+   the reviewed plans and readback; direct origin remains denied. Schema-v6 evidence is
+   transaction-local and proves either the exact idempotent migration execution or an
+   operator-approved current-image read-only verification of the same durable Cloud SQL database,
+   with the stable schema-contract digest and exact command/result mode freshly revalidated.
+5. **EVAL-21-05 — Product parity:** browser navigation, REST, SSE, uploads, Assistant, Portfolio,
+   Market, Goal, History, Inspector, accessibility, telemetry, and qualification cleanup pass at
+   the registered base path without weakening existing product gates.
+6. **EVAL-21-06 — Knowledge, providers, privacy, and rights:** fresh ready Finance/Tax collections
+   and exact provenance pass for each evaluated release. Credential-free qualification proves that
+   no live secret is attached. The separate owner-only live-provider qualification proves complete
+   model, market, and news configuration; current account rights; terms approval; positive numeric
+   Secret Manager versions; budgets; readiness; measured model usage; market provenance; news
+   attribution; log/trace redaction; secret/payload exclusion; and data cleanup. Missing required
+   live input is an error, never an alternate configuration or credential-free fallback. The
+   current product exposes the complete implemented feature set to the owner. Future market-data
+   Feature Entitlement and feature hiding are outside M12 through M14; model and news access are not
+   part of that future entitlement boundary.
+7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** Candidate qualification proves
+   complete-generation failure isolation and active, missing, stale, partial, or mismatched
+   detachment-evidence refusal without mutating the active generation. As the M12-W6 entry gate,
+   Accepted Source qualification additionally requires the canonical Platform operator interface,
+   then exercises complete-generation rollback and restoration between live-enabled generations
+   before the single live staging Release may qualify. Application suspension remains distinct
+   from target destruction.
+8. **EVAL-21-08 — Truthful status and evidence:** the record binds exact source revisions,
+   environment, project, bundle/request/schema/target/image/generation digests, timestamps, results,
+   failures, warnings, skips, limitations, and cleanup. Credential-free and live-provider results
+   are separate whether or not they share one source SHA. Candidate results are never labeled
+   Accepted Source, production, or former-project cleanup evidence; M12-W6 requires one live
+   Release record bound to the exact accepted Finance `main` revision. A later Qualification-neutral Documentation
+   Change records the qualified SHA and its own record revision separately; it cannot substitute
+   its descendant SHA for the qualified source.
+
+The M12-W4/W5 reviewed operator entry point is `make app-platform-candidate-qualify
+DEPLOYMENT_ID=<id> APPS_PLATFORM_REPOSITORY=<absolute-checkout>`. It selects credential-free or live
+outcomes from the immutable runtime profile, directly composes the Finance registration verifier
+and target/runtime readbacks, uses the deployed App Platform Playwright journey, and rereads active
+registration and runtime posture after the journey. Candidate mode requires the release's own
+successful Application Activation Record and writes one private immutable result only after
+complete cleanup. Live mode additionally rebinds the capability activation, exact provider
+versions/bindings/grants, rights/budgets, readiness, measured model usage, market provenance, news
+attribution, redaction, and payload exclusion. Dirty mode runs the same selected-profile journey
+diagnostically but writes no qualification result and satisfies no baseline. The operator performs
+no App Platform command, infrastructure apply, provider transition, owner creation, detachment,
+destruction, generation rollback, or restoration. The historical `make qualify-private-demo`
+remains EVAL-20/M11 evidence and cannot satisfy EVAL-21.
+
+M12-W5 Candidate result: deployment `20261208T012152Z-8b6a26586457-r42`, exact Finance source
+`8b6a2658645700f6825c9b744464c1c71c3db680`, and App Platform source
+`a2b789ad52db18caf034db569e88cae36c20e824` passed the owner-only live-provider Candidate layer at
+`2026-12-08T01:41:44.484250Z`. Registration generation 30 remained stable; all 20 required outcomes
+and cleanup passed; failures, warnings, and skips were empty; and no secret/provider payload,
+identity value, or browser state was recorded. This satisfies the separate live Candidate baseline,
+not Accepted Source staging Release Qualification. EVAL-21 remains open for M12-W6 integration and
+exact-main progression, whole-generation rollback/restoration, and the live Release record. This
+qualification-neutral documentation revision records but does not inherit or alter the r42 result.
+
+M13 begins after M12 completes and extends these groups with separately selected production state,
+hardening, DNS/TLS publication, and production rollback gates. Its non-`main` revisions may produce
+only Candidate evidence; production Release Qualification requires an exact accepted Finance
+`main` revision. M14 begins only after M13 completes, refreshes any preliminary residual snapshot,
+and uses a separately approved exact deletion manifest; EVAL-21 staging success and M13 completion
+authorize no cleanup by themselves.
 
 ## 4. Retrieval evaluation and collection activation
 
@@ -198,7 +321,13 @@ Coverage is reported by backend/frontend suite and risk-critical module where po
 
 ## 10. Reports, regression, and release decision
 
-Continuous integration runs formatting, linting, type checks, unit/contract/integration tests with deterministic adapters, fast retrieval checks, and core frontend journeys. Scheduled/manual M8 evaluation runs the full datasets and produces machine-readable and human-readable reports, coverage, environment/configuration manifests, and failure samples. M11 adds capability-owned GitHub workflows for supply-chain and Terraform checks, staging/deployment qualification, and approval-gated promotion; the workflows and their evidence are not owned by a milestone directory.
+Continuous integration runs formatting, linting, type checks, unit/contract/integration tests with
+deterministic adapters, fast retrieval checks, and core frontend journeys. Scheduled/manual M8
+evaluation runs the full datasets and produces machine-readable and human-readable reports,
+coverage, environment/configuration manifests, and failure samples. M11 added capability-owned
+GitHub workflows for supply-chain and Terraform checks, staging/deployment qualification, and
+approval-gated promotion. M12 extends capability-owned contracts and evidence for Compatibility,
+Candidate, and Accepted Source qualification; workflows and evidence are not milestone-owned paths.
 
 Block release for any open critical defect involving:
 
@@ -211,15 +340,24 @@ Block release for any open critical defect involving:
 - Inspector execution fabrication;
 - loss of user data beyond the documented local durability mode.
 - invalid or bypassed deployed identity, cross-Principal access, or direct workload-origin access;
-- an untested or failed deployed schema migration, empty-store recreation, or active-collection
-  readiness check. Backup/restore and full infrastructure/application/collection rollback remain
+- untested, failed, stale, or command-mismatched deployed schema evidence, empty-store recreation,
+  or active-collection readiness check; a missing base-grant verification, retained temporary
+  database owner, or enabled Cloud SQL Data API also blocks the deployed schema gate. A reuse
+  claim without matching prior database identity, fresh current-image read-only verification,
+  exact schema-contract digest, and explicit approval is not migration evidence. Backup/restore and full
+  infrastructure/application/collection rollback remain
   blocking only for a later production-readiness claim, not for the disposable private-demo MVP;
-- provider data displayed outside the recorded account rights or Principal entitlement.
+- provider data displayed outside the recorded account rights or Principal entitlement;
+- a partial App Platform attachment generation, invalid Platform Identity acceptance, public or
+  direct-origin target, unqualified target posture, or target destruction without current complete
+  detachment evidence;
 
 Noncritical threshold exceptions require a named owner, impact, mitigation, approval, and expiry.
 M8 produced the initial product release recommendation; M9 separately completed the coursework
-acceptance and packaging audit. M11 requires a new private multi-user deployment recommendation
-and cannot inherit the local release decision.
+acceptance and packaging audit. M11's qualified result remains historical. M12 requires a new
+Accepted Source staging recommendation and cannot inherit local, M11, Compatibility, or Candidate
+results; M13 requires its own production decision after M12, and M14 requires a fresh
+operation-specific decision after M13.
 
 ## 11. Evaluation risks
 

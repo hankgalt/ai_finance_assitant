@@ -194,7 +194,9 @@ def test_backend_audience_moves_from_explicit_sentinel_to_generated_edge_id() ->
     lifecycle = (TERRAFORM_ROOT / "scripts/bootstrap-staging.sh").read_text(encoding="utf-8")
 
     assert "iap_audience                   = var.iap_audience" in workloads
-    assert 'default     = "/projects/730340912967/global/backendServices/0"' in variables
+    assert 'variable "project_number"' in variables
+    assert '"^/projects/${var.project_number}/global/backendServices/[0-9]+$"' in variables
+    assert 'default     = "/projects/' not in variables
     assert 'EDGE_BACKEND_SERVICE="aifa-staging-backend-edge"' in lifecycle
     assert 'gcloud compute backend-services describe "$EDGE_BACKEND_SERVICE"' in lifecycle
     assert 'export TF_VAR_iap_audience="$RESOLVED_IAP_AUDIENCE"' in lifecycle
@@ -202,16 +204,20 @@ def test_backend_audience_moves_from_explicit_sentinel_to_generated_edge_id() ->
     assert "gh variable set GCP_IAP_AUDIENCE" in lifecycle
 
 
-def test_private_edge_workflow_is_conditional_keyless_plan_only() -> None:
+def test_historical_private_edge_root_is_static_validated_without_remote_plan() -> None:
     workflow = (REPO_ROOT / ".github/workflows/terraform.yml").read_text(encoding="utf-8")
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    historical_gate = makefile.split("historical-infrastructure-check:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
 
-    assert "Validate staging private-edge root" in workflow
-    assert "Create reviewed staging private-edge plan" in workflow
-    assert "prefix=edge" in workflow
-    assert "TF_VAR_iap_oauth_client_id: ${{ vars.GCP_IAP_OAUTH_CLIENT_ID }}" in workflow
-    assert "TF_VAR_iap_oauth_secret_version: ${{ vars.GCP_IAP_OAUTH_SECRET_VERSION }}" in workflow
-    assert "staging-edge.tfplan.json" in workflow
-    assert "GCP_IAP_AUDIENCE || '/projects/730340912967/global/backendServices/0'" in workflow
+    assert "make historical-infrastructure-check" in workflow
+    assert "terraform/environments/staging-edge" in historical_gate
+    assert "Create reviewed staging private-edge plan" not in workflow
+    assert "TF_VAR_iap_oauth_client_id" not in workflow
+    assert "TF_VAR_iap_oauth_secret_version" not in workflow
+    assert "staging-edge.tfplan.json" not in workflow
+    assert "google-github-actions/auth@" not in workflow
     assert "terraform apply" not in workflow
     assert "secrets." not in workflow
     assert "credentials_json" not in workflow

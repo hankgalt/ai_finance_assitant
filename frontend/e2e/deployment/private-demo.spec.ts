@@ -9,10 +9,30 @@ import {
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { formatPrincipalLabel } from "../../src/app/identityPresentation";
+import type { PrincipalView } from "../../src/types/contracts";
+
 const targetPath = "/finance_assistant/";
 const apiRoot = "/finance_assistant/api";
-const ownerEmail = "vtalwar.w@comfforts.com";
+const targetOrigin =
+  process.env.AIFA_DEPLOYMENT_TARGET_ORIGIN ?? "https://apps.comfforts.com";
+const ownerEmail =
+  process.env.AIFA_DEPLOYMENT_OWNER_EMAIL ?? "vtalwar.w@comfforts.com";
+const identityMode = process.env.AIFA_DEPLOYMENT_IDENTITY_MODE ?? "iap";
+const priorEvidenceCount = Number.parseInt(
+  process.env.AIFA_PRIOR_EVIDENCE_COUNT ?? "5",
+  10,
+);
 const enabled = process.env.AIFA_RUN_DEPLOYED_QUALIFICATION === "true";
+const appPlatformCandidate =
+  process.env.AIFA_APP_PLATFORM_CANDIDATE_QUALIFICATION === "true";
+const providerMode =
+  process.env.AIFA_DEPLOYMENT_PROVIDER_MODE ?? "credential_free";
+const modelMode = process.env.AIFA_DEPLOYMENT_MODEL_MODE ?? "credential_free";
+const marketProvider = process.env.AIFA_DEPLOYMENT_MARKET_PROVIDER ?? "";
+const marketHistoryStartDate =
+  process.env.AIFA_DEPLOYMENT_MARKET_START_DATE ?? "";
+const marketHistoryEndDate = process.env.AIFA_DEPLOYMENT_MARKET_END_DATE ?? "";
 const revision = process.env.AIFA_DEPLOYMENT_REVISION ?? "";
 const evidencePath = process.env.AIFA_DEPLOYMENT_EVIDENCE_TEMP ?? "";
 const priorEvidencePath = process.env.AIFA_PRIOR_EVIDENCE_FILE ?? "";
@@ -24,14 +44,6 @@ const portfolioFixture = fileURLToPath(
 );
 
 type JsonObject = Record<string, unknown>;
-
-interface PrincipalView {
-  principal_id: string;
-  email: string;
-  role: string;
-  status: string;
-  identity_mode: string;
-}
 
 interface DependencyCheck {
   name: string;
@@ -52,7 +64,11 @@ interface SessionRecord {
 interface RunResult {
   status: string;
   summary: string;
-  agent_results: Array<{ evidence: unknown[] }>;
+  selected_agent_ids: string[];
+  agent_results: Array<{
+    agent_id: string;
+    evidence: Array<{ publisher: string; canonical_url: string }>;
+  }>;
 }
 
 interface RunRecord {
@@ -69,6 +85,15 @@ interface RunList {
 interface RunEvent {
   event_id: string;
   sequence: number;
+  event_type: string;
+  status: string;
+  usage: {
+    availability: string;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    total_tokens: number | null;
+    method: string | null;
+  };
 }
 
 interface RunEventHistory {
@@ -89,9 +114,21 @@ interface PriorEvidence {
   sha256: string;
 }
 
+interface ProviderEnvelope {
+  provider: string;
+  mode: "credential_free" | "live";
+  is_synthetic: boolean;
+}
+
+interface HistoricalResult {
+  status: string;
+  series: { bars: unknown[] } | null;
+  provenance: ProviderEnvelope;
+}
+
 test.skip(
   !enabled,
-  "Run only through make qualify-private-demo after the reviewed operator preflight.",
+  "Run only through a reviewed deployed-qualification operator entry point.",
 );
 
 function apiPath(path: string): string {
@@ -104,7 +141,7 @@ async function jsonResponse<T>(
 ): Promise<T> {
   expect(
     response.ok(),
-    `${label}: ${response.status()} ${await response.text()}`,
+    `${label}: unexpected HTTP status ${response.status()}`,
   ).toBeTruthy();
   return (await response.json()) as T;
 }
@@ -150,20 +187,48 @@ async function cleanupSession(
   return deleted.status() === 204 || deleted.status() === 404;
 }
 
-test("qualifies the assembled credential-free private demo", async ({
+function containsSensitiveTelemetryKey(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsSensitiveTelemetryKey);
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(
+    ([key, child]) =>
+      [
+        "api_key",
+        "credential",
+        "holdings",
+        "prompt",
+        "provider_payload",
+        "raw_response",
+        "transactions",
+      ].includes(key.toLowerCase()) || containsSensitiveTelemetryKey(child),
+  );
+}
+
+test("qualifies the assembled App Platform runtime profile", async ({
   page,
   context,
 }) => {
   expect(revision).toMatch(/^[0-9a-f]{40}$/);
   expect(evidencePath).not.toBe("");
-  expect(priorEvidencePath).not.toBe("");
-  const priorEvidence = JSON.parse(
-    readFileSync(priorEvidencePath, "utf8"),
-  ) as PriorEvidence[];
-  expect(priorEvidence).toHaveLength(5);
+  expect(["credential_free", "live"]).toContain(providerMode);
+  expect(modelMode).toBe(
+    providerMode === "live" ? "openai_live" : "credential_free",
+  );
+  if (providerMode === "live") {
+    expect(["alpha_vantage", "massive"]).toContain(marketProvider);
+  } else {
+    expect(marketProvider).toBe("");
+  }
+  const priorEvidence = appPlatformCandidate
+    ? []
+    : (JSON.parse(readFileSync(priorEvidencePath, "utf8")) as PriorEvidence[]);
+  if (!appPlatformCandidate) {
+    expect(priorEvidencePath).not.toBe("");
+    expect(priorEvidence).toHaveLength(priorEvidenceCount);
+  }
 
   console.log(
-    `Complete Google/IAP sign-in as ${ownerEmail} in the opened Chrome window. ` +
+    `Complete Google authentication${appPlatformCandidate ? " as the retained Finance owner" : ` as ${ownerEmail}`} in the opened Chrome window. ` +
       "The qualification resumes automatically after the application shell loads.",
   );
   await page.goto(targetPath, { waitUntil: "domcontentloaded" });
@@ -182,11 +247,11 @@ test("qualifies the assembled credential-free private demo", async ({
     );
     principalId = identity.principal_id;
     expect(identity).toMatchObject({
-      email: ownerEmail,
       role: "owner",
       status: "active",
-      identity_mode: "iap",
+      identity_mode: identityMode,
     });
+    if (!appPlatformCandidate) expect(identity.email).toBe(ownerEmail);
 
     const health = await jsonResponse<HealthSummary>(
       await request.get(apiPath("/health")),
@@ -199,7 +264,10 @@ test("qualifies the assembled credential-free private demo", async ({
     );
     for (const name of [
       "storage.postgresql",
-      "security.iap_identity",
+      identityMode === "app_platform"
+        ? "security.app_platform_identity"
+        : "security.iap_identity",
+      "provider.model",
       "provider.market",
       "provider.news",
       "provider_cache.rights",
@@ -209,10 +277,19 @@ test("qualifies the assembled credential-free private demo", async ({
     ]) {
       expect(checks.get(name)?.status, `${name} readiness`).toBe("ready");
     }
-    expect(checks.get("provider.market")?.expected.mode).toBe(
-      "credential_free",
-    );
-    expect(checks.get("provider.news")?.expected.mode).toBe("credential_free");
+    expect(checks.get("provider.model")?.expected.mode).toBe(modelMode);
+    expect(checks.get("provider.market")?.expected.mode).toBe(providerMode);
+    expect(checks.get("provider.news")?.expected.mode).toBe(providerMode);
+    if (providerMode === "live") {
+      expect(checks.get("provider.model")?.expected.provider).toBe("openai");
+      expect(checks.get("provider.market")?.expected.provider).toBe(
+        marketProvider,
+      );
+      expect(checks.get("provider.news")?.expected.provider).toBe("tavily");
+      expect(checks.get("provider_cache.rights")?.expected.audience).toBe(
+        "owner_only",
+      );
+    }
     expect(checks.get("qdrant.finance_education")?.expected.active_alias).toBe(
       "finance_education_active",
     );
@@ -220,7 +297,7 @@ test("qualifies the assembled credential-free private demo", async ({
       "tax_education_active",
     );
 
-    await expect(page.getByText(`${ownerEmail} · owner`)).toBeVisible();
+    await expect(page.getByText(formatPrincipalLabel(identity))).toBeVisible();
     await expectNoSeriousAxeViolations(page);
 
     await expect
@@ -248,15 +325,25 @@ test("qualifies the assembled credential-free private demo", async ({
       page.getByRole("heading", { name: "Ask, explore, decide" }),
     ).toBeVisible();
 
+    const qualificationMessage =
+      providerMode === "live"
+        ? "Summarize the latest IBM company financial news."
+        : "What is an ETF?";
     await page
       .getByLabel("Message the finance assistant")
-      .fill("What is an ETF?");
+      .fill(qualificationMessage);
     await page.getByRole("button", { name: "Send message" }).click();
-    await expect(
-      page.getByText(
-        "Educational explanation grounded in the cited Finance evidence.",
-      ),
-    ).toBeVisible({ timeout: 2 * 60 * 1_000 });
+    if (providerMode === "credential_free") {
+      await expect(
+        page.getByText(
+          "Educational explanation grounded in the cited Finance evidence.",
+        ),
+      ).toBeVisible({ timeout: 2 * 60 * 1_000 });
+    } else {
+      await expect(page.getByRole("list", { name: "Sources" })).toBeVisible({
+        timeout: 3 * 60 * 1_000,
+      });
+    }
     await expect(page.getByRole("list", { name: "Sources" })).toBeVisible();
 
     const runs = await jsonResponse<RunList>(
@@ -266,13 +353,25 @@ test("qualifies the assembled credential-free private demo", async ({
       "Assistant Run history",
     );
     const run = runs.items.find(
-      (item) => item.request_message === "What is an ETF?",
+      (item) => item.request_message === qualificationMessage,
     );
     expect(run?.status).toBe("completed");
     expect(run?.result?.status).toBe("completed");
     expect(run?.result?.summary).not.toBe("");
     expect(run?.result?.agent_results[0]?.evidence.length).toBeGreaterThan(0);
     expect(run).toBeDefined();
+    if (providerMode === "live") {
+      expect(run?.result?.selected_agent_ids).toContain("news_synthesizer");
+      const news = run?.result?.agent_results.find(
+        (agent) => agent.agent_id === "news_synthesizer",
+      );
+      expect(news?.evidence.length).toBeGreaterThan(0);
+      expect(
+        news?.evidence.every(
+          (item) => item.publisher.length > 0 && item.canonical_url.length > 0,
+        ),
+      ).toBe(true);
+    }
 
     const eventHistory = await jsonResponse<RunEventHistory>(
       await request.get(
@@ -286,6 +385,21 @@ test("qualifies the assembled credential-free private demo", async ({
     expect(eventHistory.events.map((event) => event.sequence)).toEqual(
       eventHistory.events.map((_, index) => index + 1),
     );
+    expect(containsSensitiveTelemetryKey(eventHistory.events)).toBe(false);
+    expect(JSON.stringify(eventHistory.events)).not.toContain(
+      qualificationMessage,
+    );
+    if (providerMode === "live") {
+      const measuredModelEvents = eventHistory.events.filter(
+        (event) =>
+          event.event_type === "model_completed" &&
+          event.status === "completed" &&
+          event.usage.availability === "measured" &&
+          (event.usage.total_tokens ?? 0) > 0 &&
+          event.usage.method !== null,
+      );
+      expect(measuredModelEvents.length).toBeGreaterThan(0);
+    }
     const replay = await request.get(
       apiPath(
         `/v1/sessions/${qualificationSession.session_id}/runs/${run!.execution_id}/stream`,
@@ -360,11 +474,58 @@ test("qualifies the assembled credential-free private demo", async ({
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Market" }).click();
-    await page.getByRole("button", { name: "View market data" }).click();
-    await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
-    await expect(
-      page.getByRole("table", { name: "Daily provider observations" }),
-    ).toBeVisible();
+    const marketQuery = page.getByRole("region", {
+      name: "Price history",
+      exact: true,
+    });
+    if (providerMode === "live") {
+      await marketQuery
+        .getByRole("textbox", { name: "Symbol", exact: true })
+        .fill("IBM");
+    }
+    if (appPlatformCandidate) {
+      expect(marketHistoryStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryEndDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(marketHistoryStartDate <= marketHistoryEndDate).toBeTruthy();
+      await marketQuery
+        .getByRole("textbox", { name: "From", exact: true })
+        .fill(marketHistoryStartDate);
+      await marketQuery
+        .getByRole("textbox", { name: "To", exact: true })
+        .fill(marketHistoryEndDate);
+    }
+    const historyResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        response.url().includes("/market/history"),
+    );
+    await marketQuery
+      .getByRole("button", { name: "View market data", exact: true })
+      .click();
+    const marketHistoryResponse = await historyResponse;
+    expect(marketHistoryResponse.ok(), "market history response").toBeTruthy();
+    const observedHistory =
+      (await marketHistoryResponse.json()) as HistoricalResult;
+    if (providerMode === "credential_free") {
+      await expect(page.getByText("Synthetic demo data").first()).toBeVisible();
+      expect(observedHistory.provenance.is_synthetic).toBe(true);
+    } else {
+      expect(observedHistory.status).toBe("success");
+      expect(observedHistory.series?.bars.length).toBeGreaterThan(0);
+      expect(observedHistory.provenance).toMatchObject({
+        provider: marketProvider,
+        mode: "live",
+        is_synthetic: false,
+      });
+      await expect(page.getByText("Synthetic demo data")).toHaveCount(0);
+    }
+    const historyTable = page.getByRole("table", {
+      name: "Daily provider observations",
+    });
+    await expect(historyTable).toBeVisible();
+    if (providerMode === "credential_free" && appPlatformCandidate) {
+      await expect(historyTable.getByRole("row")).toHaveCount(3);
+    }
     await expectNoSeriousAxeViolations(page);
 
     await page.getByRole("button", { name: "Goals" }).click();
@@ -425,7 +586,7 @@ test("qualifies the assembled credential-free private demo", async ({
     await historyCard
       .getByRole("button", { name: "View conversation" })
       .click();
-    await expect(page.getByText("What is an ETF?")).toBeVisible();
+    await expect(page.getByText(qualificationMessage)).toBeVisible();
     await historyCard.getByRole("button", { name: "Delete" }).click();
     await historyCard
       .getByRole("button", { name: "Delete permanently" })
@@ -464,15 +625,15 @@ test("qualifies the assembled credential-free private demo", async ({
     cleanupPassed,
     "all qualification-created Sessions were deleted",
   ).toBeTruthy();
-  const evidence = {
+  const legacyEvidence = {
     schema_version: "1",
     status: "qualified",
     qualification_revision: revision,
     generated_at: new Date().toISOString(),
-    target: "https://apps.comfforts.com/finance_assistant",
+    target: `${targetOrigin}/finance_assistant`,
     access: {
       owner: ownerEmail,
-      identity_mode: "iap",
+      identity_mode: identityMode,
       anonymous: "denied_by_prior_edge_evidence",
       direct_origin: "denied_by_prior_edge_evidence",
     },
@@ -487,7 +648,9 @@ test("qualifies the assembled credential-free private demo", async ({
     },
     prior_evidence: priorEvidence,
     journeys: {
-      owner_iap_identity: "passed",
+      [identityMode === "app_platform"
+        ? "owner_app_platform_identity"
+        : "owner_iap_identity"]: "passed",
       managed_readiness_and_active_knowledge: "passed",
       assistant_run_and_sse_replay: "passed",
       portfolio_import_snapshot_and_context: "passed",
@@ -506,6 +669,57 @@ test("qualifies the assembled credential-free private demo", async ({
     ],
     secret_payloads_recorded: false,
   };
+  const appPlatformEvidence = {
+    schema_version: "3",
+    status: "qualified",
+    qualification_revision: revision,
+    generated_at: new Date().toISOString(),
+    route_intent: "/finance_assistant",
+    access: {
+      identity_mode: "app_platform",
+      active_owner_verified: true,
+      anonymous: "denied_by_operator_readback",
+      direct_origin: "denied_by_operator_readback",
+    },
+    deployed_images: {
+      backend: process.env.AIFA_DEPLOYED_BACKEND_IMAGE,
+      frontend: process.env.AIFA_DEPLOYED_FRONTEND_IMAGE,
+    },
+    provider_boundary: {
+      provider_mode: providerMode,
+      model_mode: modelMode,
+      live_provider_secrets_present: providerMode === "live",
+      model_provider: providerMode === "live" ? "openai" : null,
+      market_provider: providerMode === "live" ? marketProvider : null,
+      news_provider: providerMode === "live" ? "tavily" : null,
+    },
+    journeys: {
+      owner_app_platform_identity: "passed",
+      managed_readiness_and_active_knowledge: "passed",
+      assistant_run_and_sse_replay: "passed",
+      portfolio_import_snapshot_and_context: "passed",
+      ...(providerMode === "credential_free"
+        ? { credential_free_market_provenance: "passed" }
+        : {
+            live_provider_readiness: "passed",
+            live_model_usage: "passed_measured",
+            live_market_provenance: "passed",
+            live_news_attribution: "passed",
+            log_and_trace_redaction: "passed",
+          }),
+      goal_projection: "passed",
+      history_archive_and_delete: "passed",
+      inspector_run_event_reconciliation: "passed",
+      accessibility_critical_views:
+        "passed_no_serious_or_critical_axe_findings",
+      synthetic_state_cleanup: "passed",
+    },
+    cleanup: "passed",
+    secret_payloads_recorded: false,
+    identity_values_recorded: false,
+    browser_state_recorded: false,
+  };
+  const evidence = appPlatformCandidate ? appPlatformEvidence : legacyEvidence;
   writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`, {
     encoding: "utf8",
     mode: 0o600,

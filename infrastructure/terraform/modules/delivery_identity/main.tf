@@ -43,7 +43,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   attribute_condition = join(" && ", [
     "assertion.repository_id == '${var.repository_id}'",
     "assertion.repository_owner_id == '${var.repository_owner_id}'",
-    "assertion.ref == '${var.ref}'",
+    "(assertion.ref == '${var.ref}' || assertion.ref == 'refs/heads/main')",
     "assertion.sub == 'repo:${local.immutable_repository}:environment:${var.environment}'",
   ])
 

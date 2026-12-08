@@ -209,15 +209,18 @@ run_wizard() {
 
 TOTAL_STAGES=7
 
-PROJECT_ID="comfforts-369117"
 REGION="us-west1"
 REPOSITORY="hankgalt/ai_finance_assitant"
 GITHUB_ENVIRONMENT="staging"
 BACKEND_SERVICE="aifa-staging-backend"
 RUNTIME_SECRET_ID="aifa-staging-qdrant-runtime-api-key"
-STAGING_BUCKET="comfforts-369117-aifa-tf-staging"
-QDRANT_CONSOLE_URL="https://cloud.qdrant.io/"
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib/project-context.sh
+source "$SCRIPT_DIR/lib/project-context.sh"
+load_finance_project_context
+load_finance_cloud_sql_proxy_image
+STAGING_BUCKET="${PROJECT_ID}-aifa-tf-staging"
+QDRANT_CONSOLE_URL="https://cloud.qdrant.io/"
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
 WORKLOAD_ROOT="$REPO_ROOT/infrastructure/terraform/environments/staging-workloads"
 CONTRACT="$REPO_ROOT/contracts/deployment/runtime-key-rotation.v1.json"
@@ -363,10 +366,7 @@ ACTIVE_ACCOUNT=$(gcloud auth list --filter=status:ACTIVE --format='value(account
   warn "active gcloud account must be vtalwar.w@comfforts.com"
   exit 1
 }
-[[ "$(gcloud config get-value project 2>/dev/null)" == "$PROJECT_ID" ]] || {
-  warn "active gcloud project must be $PROJECT_ID"
-  exit 1
-}
+verify_finance_project_context
 REVISION=$(git rev-parse HEAD)
 VARIABLE_VERSION=$(gh variable get GCP_QDRANT_SECRET_VERSION \
   --repo "$REPOSITORY" --env "$GITHUB_ENVIRONMENT")
@@ -379,7 +379,7 @@ BACKEND_IMAGE=$(gh variable get GCP_BACKEND_IMAGE \
 FRONTEND_IMAGE=$(gh variable get GCP_FRONTEND_IMAGE \
   --repo "$REPOSITORY" --env "$GITHUB_ENVIRONMENT")
 for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
-  [[ "$image" == us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/*@sha256:* ]] || {
+  [[ "$image" == "$REGION-docker.pkg.dev/$PROJECT_ID/aifa-containers/"*@sha256:* ]] || {
     warn "staging deployment images must be digest-pinned in the approved Artifact Registry"
     exit 1
   }

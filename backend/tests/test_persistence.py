@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 
 from ai_finance_assistant.api.app import create_app
 from ai_finance_assistant.core.config import Settings
+from ai_finance_assistant.identity.repositories import PrincipalRepository
 from ai_finance_assistant.persistence.checkpoints import create_sqlite_checkpointer
+from ai_finance_assistant.persistence.cli import migrate, verify
+from ai_finance_assistant.persistence.config import PersistenceOperatorSettings
 from ai_finance_assistant.persistence.database import (
     LOCAL_DEVELOPMENT_PRINCIPAL_ID,
     MigrationError,
@@ -26,6 +29,28 @@ def _settings(path: Path) -> Settings:
         observability_mode="in_memory",
         langsmith_tracing_enabled=False,
     )
+
+
+def test_read_only_schema_verifier_requires_exact_application_and_checkpoint_readiness(
+    tmp_path: Path,
+) -> None:
+    """Prove deployment reuse cannot initialize or advance an unready database."""
+
+    path = tmp_path / "schema-reuse.sqlite3"
+    settings = PersistenceOperatorSettings(storage_path=path)
+
+    with pytest.raises(MigrationError, match="verification failed"):
+        verify(settings)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+        ).fetchone() == (0,)
+
+    migrated = migrate(settings)
+    verified = verify(settings)
+
+    assert migrated["application_schema_ready"] is True
+    assert verified == migrated
 
 
 def test_sessions_runs_events_and_checkpoints_survive_restart(tmp_path: Path) -> None:
@@ -175,7 +200,7 @@ def test_newer_storage_schema_blocks_startup(tmp_path: Path) -> None:
     database.close()
     connection = sqlite3.connect(path)
     connection.execute(
-        "INSERT INTO schema_migrations(version, name, applied_at) VALUES (5, 'future', 'now')"
+        "INSERT INTO schema_migrations(version, name, applied_at) VALUES (7, 'future', 'now')"
     )
     connection.commit()
     connection.close()
@@ -233,12 +258,84 @@ def test_schema_one_database_migrates_sessions_and_run_question_contract(tmp_pat
     principal_id = principal_row["principal_id"]
     run_principal_id = run_principal_row["principal_id"]
 
-    assert upgraded.schema_version() == 4
+    assert upgraded.schema_version() == 6
     assert "archived_at" in columns
     assert "principal_id" in columns
     assert "request_message" in run_columns
     assert principal_id == LOCAL_DEVELOPMENT_PRINCIPAL_ID
     assert run_principal_id == LOCAL_DEVELOPMENT_PRINCIPAL_ID
+    upgraded.close()
+
+
+def test_schema_four_principal_metadata_and_owner_bootstrap_upgrade_in_place(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "schema-four.sqlite3"
+    original = SQLiteDatabase(path, expected_version=4)
+    original.migrate()
+    observed = datetime.now(UTC).isoformat()
+    with original.transaction() as connection:
+        connection.execute(
+            "INSERT INTO application_principals("
+            "principal_id, issuer, subject, email, role, status, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "principal-upgrade-test",
+                "https://cloud.google.com/iap",
+                "legacy-subject",
+                "owner@example.com",
+                "owner",
+                "active",
+                observed,
+                observed,
+            ),
+        )
+    original.close()
+
+    upgraded = SQLiteDatabase(path)
+    upgraded.migrate()
+    with upgraded.read() as connection:
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(application_principals)").fetchall()
+        }
+        principal = connection.execute(
+            "SELECT legacy_email, display_email, role, status FROM application_principals "
+            "WHERE principal_id = ?",
+            ("principal-upgrade-test",),
+        ).fetchone()
+        bootstrap = connection.execute(
+            "SELECT owner_bootstrap_consumed, owner_principal_id, consumed_at, "
+            "bootstrap_method, platform_integration_bundle_digest, identity_contract_version "
+            "FROM principal_bootstrap_state WHERE singleton = 1"
+        ).fetchone()
+
+    assert upgraded.schema_version() == 6
+    assert columns >= {"legacy_email", "display_email"}
+    assert "email" not in columns
+    assert principal is not None
+    assert principal["legacy_email"] == "owner@example.com"
+    assert principal["display_email"] == "owner@example.com"
+    assert principal["role"] == "owner"
+    assert principal["status"] == "active"
+    assert bootstrap is not None
+    assert int(bootstrap["owner_bootstrap_consumed"]) == 1
+    assert bootstrap["owner_principal_id"] is None
+    assert bootstrap["consumed_at"] is not None
+    assert bootstrap["bootstrap_method"] is None
+    assert bootstrap["platform_integration_bundle_digest"] is None
+    assert bootstrap["identity_contract_version"] is None
+    with upgraded.transaction() as connection:
+        connection.execute(
+            "DELETE FROM application_principals WHERE principal_id = ?",
+            ("principal-upgrade-test",),
+        )
+    with pytest.raises(RuntimeError, match="already been consumed"):
+        PrincipalRepository(upgraded).begin_platform_owner_bootstrap(
+            challenge="must-not-reopen-owner-bootstrap-0123456789",
+            integration_bundle_digest="sha256:" + "e" * 64,
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
     upgraded.close()
 
 

@@ -14,7 +14,7 @@ module "application_workloads" {
   environment                    = local.environment
   backend_image                  = var.backend_image
   frontend_image                 = var.frontend_image
-  cloud_sql_proxy_image          = "us-west1-docker.pkg.dev/comfforts-369117/aifa-containers/cloud-sql-proxy@sha256:7d156a5c466e31596afd6c8ed134f19c207a297418392fdad2686524ca4e7a3c"
+  cloud_sql_proxy_image          = var.cloud_sql_proxy_image
   network_id                     = "projects/${var.project_id}/global/networks/aifa-staging"
   subnetwork_id                  = "projects/${var.project_id}/regions/${var.region}/subnetworks/aifa-staging-${var.region}"
   instance_connection_name       = "${var.project_id}:${var.region}:aifa-staging-postgres"

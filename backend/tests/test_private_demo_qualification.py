@@ -175,14 +175,16 @@ def test_private_demo_operator_is_interactive_fail_closed_and_secret_free() -> N
     assert "set_secret " not in wizard.split("# STAGES:", maxsplit=1)[1]
 
     assert 'testIgnore: ["deployment/**"]' in default_config
-    assert 'baseURL: "https://apps.comfforts.com"' in deployment_config
+    assert "AIFA_DEPLOYMENT_TARGET_ORIGIN" in deployment_config
+    assert '"https://apps.comfforts.com"' in deployment_config
+    assert "baseURL: deploymentOrigin" in deployment_config
     assert "headless: false" in deployment_config
     assert 'screenshot: "off"' in deployment_config
     assert 'trace: "off"' in deployment_config
     assert "workers: 1" in deployment_config
     assert "webServer" not in deployment_config
     assert "AIFA_RUN_DEPLOYED_QUALIFICATION" in journey
-    assert "Complete Google/IAP sign-in" in journey
+    assert "Complete Google authentication" in journey
     assert 'getByText("Synthetic fixture evidence")' not in journey
     assert 'getByText("Synthetic demo data")' in journey
     assert ".not.toBe(qualificationSession.session_id)" not in journey
