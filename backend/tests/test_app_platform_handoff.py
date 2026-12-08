@@ -367,16 +367,16 @@ def test_request_builder_refuses_partial_duplicate_or_incorrect_attachment_sets(
 
 
 def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> None:
-    """Keep external digests and Finance/App Platform ownership claims exact and non-mutating."""
+    """Pin the qualified live Candidate and preserve exact non-mutating ownership claims."""
 
     compatibility = cast(
         dict[str, Any], json.loads(COMPATIBILITY_CONTRACT.read_text(encoding="utf-8"))
     )
     adoption = cast(dict[str, Any], json.loads(ADOPTION_CONTRACT.read_text(encoding="utf-8")))
 
-    assert compatibility["status"] == "slice_4_credential_free_compatibility_qualified"
-    assert compatibility["qualification_claim"] == ("slice_4_credential_free_compatibility_only")
-    assert adoption["status"] == "slice_4_credential_free_compatibility_qualified"
+    assert compatibility["status"] == "m12_w6_successor_qualification_pending"
+    assert compatibility["qualification_claim"] == ("m12_w5_live_candidate_exact_revision_only")
+    assert adoption["status"] == "m12_w6_successor_qualification_pending"
     assert compatibility["platform"]["review_revision"] == (
         "b408bdfbc496de9d992c75b1e3f983748b7d573f"
     )
@@ -405,7 +405,7 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     }
     assert compatibility["finance_schemas"] == {
         "attachment_readback_v1": (
-            "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923"
+            "sha256:2b0aa0284c9159e5a5bf9aa4d3ec64f94f71e7a9b950c0ffa11d151987880c30"
         ),
         "infrastructure_integration_input_v1": (
             "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721"
@@ -413,14 +413,28 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
         "migration_readback_v1": (
             "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0"
         ),
+        "migration_readback_v2": (
+            "sha256:b57a917ad891d7b3a5d2c8f807cc1a2bf85112c01baf9588c078ba248f36a933"
+        ),
+        "finance_schema_v1": (
+            "sha256:df1cbb4be8a149df16cc97d0341cd6e612f647c74b0f38a7a9b92cfa0e1e2438"
+        ),
         "deployment_operator_records_v1": (
-            "sha256:a435997d2074b157823b0ba9856042a1684ede34c1ba086efae4d5d02183eb5f"
+            "sha256:db1d148e3cf6363c49a50b725b85f728b08ec29c334bf35994271d9a66d887e5"
         ),
         "detachment_evidence_v1": (
             "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3"
         ),
         "destruction_expectation_v1": (
             "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
+        ),
+    }
+    assert compatibility["finance_policy_inputs"] == {
+        "live_provider_configuration_v1": (
+            "sha256:c40200cbb753860b55a642d77876d706f4c2a9d4505c326eaf2c1def96f82b69"
+        ),
+        "provider_activation_policy_v6": (
+            "sha256:c16ba4647e42e41c3fbd14ae8995bc049c1b1f2a612257d7d73cf81af2e4bb44"
         ),
     }
     assert compatibility["finance_outputs"] == ["application-handoff-request.v1"]
@@ -431,18 +445,54 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert compatibility["finance_internal_interfaces"] == [
         "finance-infrastructure-integration-input.v1",
         "finance-migration-readback.v1",
+        "finance-migration-readback.v2",
+        "finance-schema.v1",
         "finance-attachment-readback.v1",
         "finance-deployment-operator-records.v1",
     ]
     assert compatibility["finance_candidate_qualification_inputs"] == [
-        "exact-owner-bootstrap-readback"
+        "exact-owner-bootstrap-readback",
+        "application-activation.v1",
+        "live-provider-capability-activation.v1",
+        "finance-migration-readback.v2",
+        "finance-attachment-readback.v1",
+        "current-provider-version-readback",
     ]
+    assert compatibility["qualified_candidate_reference"] == {
+        "deployment_id": "20261208T012152Z-8b6a26586457-r42",
+        "application_source_revision": "8b6a2658645700f6825c9b744464c1c71c3db680",
+        "platform_source_revision": "a2b789ad52db18caf034db569e88cae36c20e824",
+        "provider_mode": "live",
+        "model_mode": "openai_live",
+        "active_registration_generation": 30,
+        "active_revision_name": "app-platform-edge-g30-a4eac891e397",
+        "qualification_result_digest": (
+            "sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80"
+        ),
+        "status": "qualified",
+        "qualification_inherited": False,
+    }
+    assert (
+        "backend/data/qualification/deployment/app-platform/"
+        "attachment-plan-input.staging.live.synthetic.v1.json" in compatibility["fixtures"]
+    )
     assert compatibility["platform_outputs_not_generated_by_finance"] == [
         "application-attachment-bundle.v3",
         "registration-intent.v3",
         "registration-generation.v2",
     ]
     assert adoption["application_id"] == "finance-assistant"
+    assert adoption["compatibility_manifest"] == (
+        "contracts/deployment/app-platform-compatibility.v1.json"
+    )
+    assert adoption["deployment_profile_progression"] == {
+        "credential_free_candidate": "qualified",
+        "live_provider_candidate": "qualified",
+        "accepted_source_live_release": "pending_m12_w6",
+        "desired_provider_mode": "live",
+        "qualification_inherited": False,
+        "feature_entitlement": "not_implemented_out_of_scope",
+    }
     assert adoption["attachments"] == [
         {
             "attachment_id": "web",
@@ -460,4 +510,5 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert adoption["ownership"]["finance"]["platform_state"] == "prohibited"
     assert adoption["ownership"]["app_platform"]["application_state"] == "prohibited"
     assert adoption["destruction_boundary"]["maximum_evidence_validity_seconds"] == 600
+    assert compatibility["external_mutation_authorized"] is False
     assert adoption["external_mutation_authorized"] is False
