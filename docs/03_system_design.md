@@ -1061,9 +1061,10 @@ successor, and then qualifies it. A dirty execution may run that journey diagnos
 no qualification result. M12-W6 runs one live-enabled Release gate for the distinct accepted
 `main` revision. That gate requires its own owner-approved operator entry point and immutable
 Release result while reusing the Candidate journey's readback, provider, product, privacy, and
-cleanup behavior. The current Candidate operator and result contract intentionally accept only
-`candidate|dirty`; they are not Release evidence and must not be relabeled. The Release operator
-does not invoke App Platform rollback/restoration or mutate the active generation.
+cleanup behavior. `app-platform-release-qualify` accepts only the exact live Release and writes
+`qualification/release-result.v1.json`; the Candidate operator and result contract continue to
+accept only `candidate|dirty` and are never relabeled. The Release operator does not invoke App
+Platform rollback/restoration or mutate the active generation.
 
 The infrastructure package owns only greenfield M12 Finance Application State. Former M11 roots
 remain historical regression inputs and are never imported, migrated, reconciled, queried as an

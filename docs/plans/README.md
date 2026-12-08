@@ -35,13 +35,12 @@ Status snapshot: 2026-12-07
   manifests have passed the protected integration workflow and merged to Finance `main`. The exact
   live-enabled Finance `main` revision must still pass one staging Release; it inherits no r42
   qualification. App Platform whole-generation rollback/restoration qualification is a separate
-  M14 gate, not an M12-W6 prerequisite. Finance preflight, intent, deployment, registration, and
-  validation support `release`, but the current `app-platform-candidate-qualify` operator and its
-  result contract intentionally accept only `candidate|dirty`; no Finance Release-result producer
-  exists yet.
-- **Immediate next step:** Implement and deterministically test the M12-W6 owner-only live Release
-  qualification operator and its distinct immutable result without App Platform generation
-  mutation. Also merge the r42-tested App Platform operator fixes from
+  M14 gate, not an M12-W6 prerequisite. The current branch adds the distinct
+  `app-platform-release-qualify` operator and immutable Release result without weakening the
+  Candidate/dirty boundary or mutating App Platform; the local infrastructure and repository-wide
+  deterministic gates pass, while protected review and checks remain pending.
+- **Immediate next step:** Complete protected review and checks for the M12-W6 Release operator.
+  Merge the r42-tested App Platform operator fixes from
   `docs/edge-hardening-backlog` (`a2b789ad52db18caf034db569e88cae36c20e824`) into App Platform
   `main`. Then select clean current `main` revisions in both repositories, create and register the
   Finance live Release transaction, and run the new Finance gate. No Accepted Source staging
@@ -134,7 +133,7 @@ locations and are linked rather than copied.
 | 013 | M9.1 | Complete | Closed | Product-oriented repository-layout maintenance. | [M9.1 plan](012_M9_product_documentation_coursework_packaging_demonstration_and_release.md#m9-1-product-oriented-repository-layout-maintenance) |
 | 014 | M10 | Planned — not implemented | Independent backlog | Provider-independent bank and credit-card cash-flow import. Resolve initial profiles, then deliver the v1 contract/parser/fixture foundation. | [M10 plan](014_M10_provider_independent_bank_and_credit_card_cash_flow_import.md) |
 | 015 | M11 | Qualified — credential-free MVP and owner-only live-provider posture | No active work | IAP-protected GCP private deployment. Production hardening and broader availability remain separately gated. | [M11 plan](015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
-| 016 | M12 | In progress — M12-W0–M12-W5 complete; M12-W6 current | **Current** | Candidates r35 and r42 are the exact credential-free and live-provider baselines; implement the distinct Release-result producer, then qualify the accepted `main` live staging Release without inheriting either Candidate result. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
+| 016 | M12 | In progress — M12-W0–M12-W5 complete; M12-W6 current | **Current** | Candidates r35 and r42 are the exact credential-free and live-provider baselines; merge the distinct Release-result producer, then qualify the accepted `main` live staging Release without inheriting either Candidate result. | [M12 plan](016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | Planned — not implemented | After M12 | Separately qualify and activate App Platform production publication. | [M13 plan](017_M13_app_platform_production_activation.md) |
 | 018 | M14 | Planned — not implemented; rollback/restoration and cleanup remain pending | After M13 | Separately qualify App Platform whole-generation rollback/restoration, then refresh former-project state and separately approve any exact cleanup manifest. | [M14 plan](018_M14_former_project_residual_audit_and_cleanup.md) |
 

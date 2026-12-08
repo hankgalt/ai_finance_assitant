@@ -843,8 +843,10 @@ Current documentation branch: `docs/m12-w6-release-qualification`
 
 Completion-record branch after the exact `main` run: `evidence/platform-staging-release`
 
-Status: **current — the Finance Release-result producer, App Platform accepted-source
-synchronization, and the accepted-main staging Release remain pending**.
+Status: **current — the Finance Release-result producer is implemented on the current branch;
+the local infrastructure and repository-wide deterministic gates pass, while protected checks,
+App Platform accepted-source synchronization, merge, and the accepted-main staging Release remain
+pending**.
 
 The M12-W6 manifest refresh records r42 as the exact historical live Candidate baseline and updates
 the active Finance schema and policy inputs used by successor transactions. It is a contract change,
@@ -857,16 +859,16 @@ M12-W6 creates, registers, validates, and independently qualifies that accepted-
 It does not invoke App Platform whole-generation rollback/restoration. The canonical App Platform
 lifecycle command and evidence contract remain available for the separate M14 gate.
 
-The deployment path already accepts `QUALIFICATION_KIND=release`: preflight requires clean pushed
-`main`, intent requires a prior local Candidate transaction, and bundle import requires an accepted
-and qualified Platform source. The qualification path is not yet complete. The current
-`app-platform-candidate-qualify` entry point, implementation, type boundary, and immutable result
-contract accept only `candidate|dirty` and explicitly refuse a Release transaction. M12-W6 must add
-one explicit owner-approved live Release operator and distinct immutable Release result, reuse the
-already qualified journey without inheriting its Candidate result, preserve dirty
-non-persistence, update forward-looking Candidate limitation vocabulary from the former M12-W6
-rollback gate to M14 without rewriting historical records, and run deterministic tests. That
-operator must not call `platform-qualify` or mutate the active generation; M14 owns that operation.
+The deployment path accepts `QUALIFICATION_KIND=release`: preflight requires clean pushed `main`,
+intent requires a prior local Candidate transaction, and bundle import requires an accepted and
+qualified Platform source. The current branch adds `app-platform-release-qualify`, which accepts
+only the complete `live/openai_live` Release transaction, displays exact Finance/Platform source
+and bundle bindings plus providers/budgets before approval, reuses the Candidate journey without
+inheriting its result, and writes distinct mode-0600
+`qualification/release-result.v1.json`. Candidate/dirty remains on its existing entry point and
+result. New Candidate limitations name the M14 lifecycle gate while historical r35/r42 records
+remain readable. The Release operator does not call `platform-qualify` or mutate the active
+generation; M14 owns that operation.
 
 The deployment execution remains capable of selecting either `credential_free` or `live` for a
 Candidate or Release transaction, but that mechanism does not make qualifications transferable. A

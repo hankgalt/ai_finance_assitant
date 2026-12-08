@@ -41,12 +41,14 @@ from finance_assistant_infrastructure.operator_records import (
     KNOWLEDGE_OPERATION_RELATIVE_PATH,
     MIGRATION_READBACK_RELATIVE_PATH,
     QUALIFICATION_RESULT_RELATIVE_PATH,
+    RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH,
     CandidateQualificationOutcome,
     CandidateQualificationResult,
     ImagePublicationRecord,
     LiveProviderCapabilityActivationRecord,
     OperatorRecordStore,
     PlatformIntegrationRecord,
+    ReleaseQualificationResult,
     RepositoryState,
     SecretVersionBinding,
     build_deployment_intent,
@@ -252,7 +254,7 @@ class _Store:
             ),
             published_at=NOW,
         )
-        self.written: CandidateQualificationResult | None = None
+        self.written: CandidateQualificationResult | ReleaseQualificationResult | None = None
 
     def find_deployment(self, deployment_id: str) -> Path:
         """Resolve only the test transaction."""
@@ -308,7 +310,25 @@ class _Store:
         """Return a captured result for idempotent replay."""
 
         assert directory == self.directory
-        assert self.written is not None
+        assert isinstance(self.written, CandidateQualificationResult)
+        return self.written
+
+    def write_release_qualification(
+        self,
+        directory: Path,
+        result: ReleaseQualificationResult,
+    ) -> Path:
+        """Capture the exact Release result without bypassing its closed contract."""
+
+        assert directory == self.directory
+        self.written = result
+        return directory / RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH
+
+    def load_release_qualification(self, directory: Path) -> ReleaseQualificationResult:
+        """Return a captured Release result for idempotent replay."""
+
+        assert directory == self.directory
+        assert isinstance(self.written, ReleaseQualificationResult)
         return self.written
 
 
@@ -331,7 +351,9 @@ class _LiveStore(_Store):
             qualification_kind=cast(Any, qualification_kind),
             repository_state=RepositoryState(
                 revision=REVISION,
-                branch="feat/platform-adoption-qualification",
+                branch="main"
+                if qualification_kind == "release"
+                else "feat/platform-adoption-qualification",
                 clean=qualification_kind != "dirty",
                 pushed=qualification_kind != "dirty",
                 source_snapshot_digest=snapshot,
@@ -678,7 +700,7 @@ def _live_transaction(
     *,
     qualification_kind: str = "candidate",
 ) -> tuple[_LiveStore, FinanceAttachmentReadback]:
-    """Upgrade the deterministic transaction to a complete live Candidate or dirty profile."""
+    """Upgrade the deterministic transaction to a complete live transaction profile."""
 
     base_store, credential_free_readback = _transaction(tmp_path)
     store = _LiveStore(
@@ -724,13 +746,22 @@ def _live_transaction(
     knowledge_operation_path = store.directory / KNOWLEDGE_OPERATION_RELATIVE_PATH
     knowledge_operation = json.loads(knowledge_operation_path.read_text(encoding="utf-8"))
     knowledge_operation["qualification_kind"] = qualification_kind
+    knowledge_operation["deployment_stage"] = (
+        "staging" if qualification_kind == "release" else "qualification"
+    )
     _private_json(knowledge_operation_path, knowledge_operation)
+    migration_path = store.directory / MIGRATION_READBACK_RELATIVE_PATH
+    migration_readback = json.loads(migration_path.read_text(encoding="utf-8"))
+    migration_readback["deployment_stage"] = (
+        "staging" if qualification_kind == "release" else "qualification"
+    )
+    _private_json(migration_path, migration_readback)
     activation_path = store.directory / "records/application-activation.v1.json"
-    if qualification_kind == "candidate":
+    if qualification_kind in {"candidate", "release"}:
         activation = ApplicationActivationRecord(
             deployment_id=store.intent.deployment_id,
             application_source_revision=store.intent.application_source_revision,
-            qualification_kind="candidate",
+            qualification_kind=cast(Any, qualification_kind),
             project_id=store.intent.project_id,
             project_number=store.intent.project_number,
             provider_mode="live",
@@ -781,6 +812,7 @@ def _stub_qualification_dependencies(
     readback: FinanceAttachmentReadback,
     *,
     clean: bool = True,
+    branch: str = "feat/platform-adoption-qualification",
 ) -> None:
     """Replace every external read with stable deterministic transaction-bound state."""
 
@@ -790,7 +822,7 @@ def _stub_qualification_dependencies(
         "verify_repository_source",
         lambda *_args, **_kwargs: RepositoryState(
             revision=REVISION,
-            branch="feat/platform-adoption-qualification",
+            branch=branch,
             clean=clean,
             pushed=clean,
             source_snapshot_digest=None if clean else "sha256:" + "e" * 64,
@@ -992,6 +1024,9 @@ def test_live_candidate_qualification_binds_all_provider_outcomes_and_activation
     assert execution.result.live_provider_capability_activation_digest == document_digest(
         store.capability
     )
+    assert execution.result.limitations[-1] == (
+        "App Platform whole-generation rollback and restoration are deferred to M14"
+    )
     assert [outcome.name for outcome in execution.result.outcomes][5:12] == [
         "live_provider_capability",
         "live_provider_rights_and_budgets",
@@ -1004,6 +1039,78 @@ def test_live_candidate_qualification_binds_all_provider_outcomes_and_activation
     rendered = execution.result.model_dump_json()
     assert "owner-selected API project" not in rendered
     assert "aifa-staging-openai-api-key" not in rendered
+    legacy_document = execution.result.model_dump(mode="json")
+    legacy_document["limitations"][-1] = (
+        "whole-generation rollback and restoration are deferred to the M12-W6 entry gate"
+    )
+    legacy = CandidateQualificationResult.model_validate(legacy_document)
+    assert legacy.status == "qualified"
+
+
+def test_live_release_qualification_writes_distinct_result_without_platform_mutation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Qualify exact-main live evidence without reading or inheriting the Candidate result."""
+
+    store, readback = _live_transaction(tmp_path, qualification_kind="release")
+    _stub_qualification_dependencies(monkeypatch, readback, branch="main")
+
+    execution = qualification.qualify_release(
+        store=cast(OperatorRecordStore, store),
+        deployment_id=store.intent.deployment_id,
+        apps_platform_repository=(tmp_path / "apps-platform").resolve(),
+        approved=True,
+        diagnostics=OperatorDiagnostics("release-qualification"),
+        cloud_run_provider=cast(Any, object()),
+        gcloud=cast(Any, _LiveGcloud()),
+        http_probe=_Probe(),
+        browser=_Browser(),
+        repository_root=REPO_ROOT,
+        clock=lambda: NOW,
+    )
+
+    assert execution.persistence == "created"
+    assert execution.result.qualification_kind == "release"
+    assert execution.result.document_kind == "finance-app-platform-release-qualification"
+    assert execution.result.provider_mode == "live"
+    assert execution.result.model_mode == "openai_live"
+    assert store.written == execution.result
+    assert execution.result.application_activation_digest is not None
+    assert execution.result.live_provider_capability_activation_digest == document_digest(
+        store.capability
+    )
+    assert execution.result.limitations[-2:] == (
+        "App Platform whole-generation rollback and restoration are deferred to M14",
+        "staging Release qualification does not qualify production activation",
+    )
+    assert not (store.directory / QUALIFICATION_RESULT_RELATIVE_PATH).exists()
+    rendered = execution.result.model_dump_json()
+    assert "owner-selected API project" not in rendered
+    assert "aifa-staging-openai-api-key" not in rendered
+
+
+def test_release_qualification_refuses_candidate_transactions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep Release authority out of a successful live Candidate transaction."""
+
+    candidate_store, candidate_readback = _live_transaction(tmp_path)
+    _stub_qualification_dependencies(monkeypatch, candidate_readback)
+    with pytest.raises(
+        qualification.CandidateQualificationError,
+        match="release qualification does not accept a candidate transaction",
+    ):
+        qualification.qualify_release(
+            store=cast(OperatorRecordStore, candidate_store),
+            deployment_id=candidate_store.intent.deployment_id,
+            apps_platform_repository=(tmp_path / "apps-platform").resolve(),
+            approved=True,
+            diagnostics=OperatorDiagnostics("release-qualification"),
+            repository_root=REPO_ROOT,
+            clock=lambda: NOW,
+        )
 
 
 def test_registration_verification_records_the_live_release_profile(
@@ -1163,6 +1270,22 @@ def test_make_target_exposes_only_the_finance_owned_qualification_flow() -> None
         "live-providers",
     ):
         assert excluded not in target
+
+    release_target = makefile.split("app-platform-release-qualify:", maxsplit=1)[1].split(
+        "\n\n", maxsplit=1
+    )[0]
+    assert 'test -n "$(DEPLOYMENT_ID)"' in release_target
+    assert 'test -n "$(APPS_PLATFORM_REPOSITORY)"' in release_target
+    assert "finance_assistant_infrastructure.release_qualification" in release_target
+    for excluded in (
+        "platform-qualify",
+        "platform-register",
+        "app-platform-candidate",
+        "app-platform-registration-verify",
+        "app-platform-layer-apply",
+        "bootstrap-owner",
+    ):
+        assert excluded not in release_target
 
     journey = (REPO_ROOT / "frontend/e2e/deployment/private-demo.spec.ts").read_text(
         encoding="utf-8"

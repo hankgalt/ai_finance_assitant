@@ -228,12 +228,13 @@ destruction, generation rollback, or restoration. The historical `make qualify-p
 remains EVAL-20/M11 evidence and cannot satisfy EVAL-21.
 
 That Candidate entry point and `finance-app-platform-candidate-qualification` result contract
-intentionally reject Release transactions. M12-W6 therefore remains open for an explicit
-owner-approved live Release operator and distinct immutable Release result that exercise the same
-Finance-owned readback, product, provider, privacy, and cleanup outcomes against the exact accepted
-`main` transaction without invoking App Platform rollback/restoration. Preflight, intent, bundle
-admission, deployment, registration, and validation support `release`; none is a substitute for
-the missing Release result.
+continue to reject Release transactions. M12-W6 adds `make app-platform-release-qualify` and
+`finance-app-platform-release-qualification` as the distinct owner-approved live Release producer.
+It exercises the same Finance-owned readback, product, provider, privacy, and cleanup outcomes
+against the exact accepted `main` transaction, requires its own successful activation and an
+accepted qualified Platform source, and persists `qualification/release-result.v1.json` without
+invoking App Platform rollback/restoration. Preflight, intent, bundle admission, deployment,
+registration, and validation support `release`; none substitutes for that Release result.
 
 M12-W5 Candidate result: deployment `20261208T012152Z-8b6a26586457-r42`, exact Finance source
 `8b6a2658645700f6825c9b744464c1c71c3db680`, and App Platform source
