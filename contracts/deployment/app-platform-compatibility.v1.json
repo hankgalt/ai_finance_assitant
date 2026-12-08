@@ -1,6 +1,6 @@
 {
   "schema_version": "1",
-  "status": "slice_4_credential_free_compatibility_qualified",
+  "status": "m12_w6_successor_qualification_pending",
   "application_id": "finance-assistant",
   "platform": {
     "repository": "comfforts/apps-platform",
@@ -18,12 +18,18 @@
     "verified_identity_context_v2": "sha256:76627ccf5c30b4aacfa2fce38b9a369bc46ea418a1ee457b2e53e7a8fad04f53"
   },
   "finance_schemas": {
-    "attachment_readback_v1": "sha256:96499fbb8e1ee114f6ecab5c203931aff8c2efa17b8e3d0def704389b2af9923",
+    "attachment_readback_v1": "sha256:2b0aa0284c9159e5a5bf9aa4d3ec64f94f71e7a9b950c0ffa11d151987880c30",
     "infrastructure_integration_input_v1": "sha256:e573ea8512472a8ca3f0b5924f6f622b7e95e52aca348ba8bff887db2f03a721",
     "migration_readback_v1": "sha256:e0c9738f6a8793f55ad5017cfdc4f75e35d8c5c2e462e84d8eb85ded9ef40ec0",
-    "deployment_operator_records_v1": "sha256:a435997d2074b157823b0ba9856042a1684ede34c1ba086efae4d5d02183eb5f",
+    "migration_readback_v2": "sha256:b57a917ad891d7b3a5d2c8f807cc1a2bf85112c01baf9588c078ba248f36a933",
+    "finance_schema_v1": "sha256:df1cbb4be8a149df16cc97d0341cd6e612f647c74b0f38a7a9b92cfa0e1e2438",
+    "deployment_operator_records_v1": "sha256:db1d148e3cf6363c49a50b725b85f728b08ec29c334bf35994271d9a66d887e5",
     "detachment_evidence_v1": "sha256:6438b1578906ee0f9831328e4e1edb36208b74735673d7027a10db97bbad60a3",
     "destruction_expectation_v1": "sha256:9e5da91d05647f928985da86515af817d34aacaa741631280f93ee2c0f1b0e30"
+  },
+  "finance_policy_inputs": {
+    "live_provider_configuration_v1": "sha256:c40200cbb753860b55a642d77876d706f4c2a9d4505c326eaf2c1def96f82b69",
+    "provider_activation_policy_v6": "sha256:c16ba4647e42e41c3fbd14ae8995bc049c1b1f2a612257d7d73cf81af2e4bb44"
   },
   "finance_inputs": [
     "platform-integration-bundle.v3",
@@ -32,11 +38,18 @@
   "finance_internal_interfaces": [
     "finance-infrastructure-integration-input.v1",
     "finance-migration-readback.v1",
+    "finance-migration-readback.v2",
+    "finance-schema.v1",
     "finance-attachment-readback.v1",
     "finance-deployment-operator-records.v1"
   ],
   "finance_candidate_qualification_inputs": [
-    "exact-owner-bootstrap-readback"
+    "exact-owner-bootstrap-readback",
+    "application-activation.v1",
+    "live-provider-capability-activation.v1",
+    "finance-migration-readback.v2",
+    "finance-attachment-readback.v1",
+    "current-provider-version-readback"
   ],
   "finance_outputs": [
     "application-handoff-request.v1"
@@ -59,12 +72,25 @@
     "backend/data/qualification/deployment/app-platform/finance-infrastructure-integration-input.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/migration-readback.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.synthetic.v1.json",
+    "backend/data/qualification/deployment/app-platform/attachment-plan-input.staging.live.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/cloud-run-provider-readback.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/attachment-readback.staging.expected.v1.json",
     "backend/data/qualification/deployment/app-platform/handoff-intent.staging.synthetic.v1.json",
     "backend/data/qualification/deployment/app-platform/application-handoff-request.staging.expected.v1.json",
     "backend/data/qualification/deployment/app-platform/detachment-evidence.staging.synthetic.v1.json"
   ],
-  "qualification_claim": "slice_4_credential_free_compatibility_only",
+  "qualified_candidate_reference": {
+    "deployment_id": "20261208T012152Z-8b6a26586457-r42",
+    "application_source_revision": "8b6a2658645700f6825c9b744464c1c71c3db680",
+    "platform_source_revision": "a2b789ad52db18caf034db569e88cae36c20e824",
+    "provider_mode": "live",
+    "model_mode": "openai_live",
+    "active_registration_generation": 30,
+    "active_revision_name": "app-platform-edge-g30-a4eac891e397",
+    "qualification_result_digest": "sha256:0ca975352d5ed82871f570eb02e7decbaf20f10496c223d20ecfd5dfeed76f80",
+    "status": "qualified",
+    "qualification_inherited": false
+  },
+  "qualification_claim": "m12_w5_live_candidate_exact_revision_only",
   "external_mutation_authorized": false
 }

@@ -835,17 +835,23 @@ Branch: `evidence/platform-staging-adoption`
 
 Status: **current — integration-branch and accepted-main staging progression pending**.
 
+The M12-W6 manifest refresh records r42 as the exact historical live Candidate baseline and updates
+the active Finance schema and policy inputs used by successor transactions. It is a contract change,
+so neither this branch nor a later accepted source inherits r42 qualification; each remains subject
+to the M12-W6 qualification sequence below.
+
 First carry the completed live-provider changes through the protected integration branch. Any
 contract modernization or integration staging transaction is a distinct successor and inherits no
-r42 qualification. Before Accepted Source qualification runs, require the canonical App Platform whole-generation
-rollback/restoration operator interface and accepted evidence contract. From the distinct exact
-accepted Finance `main` revision, require the qualified Live Provider Capability, reconcile the
-targets to `environment=staging`, publish a new monotonic complete request, exercise and read back
-rollback to a retained live-enabled predecessor, restore and reread the selected generation, and
-run the owner-only live Release gate. Create the evidence branch only after that main-revision run
-completes. Record the exact Finance and platform revisions, bundle/request/target/image/capability
-digests, generation, results, failures, warnings, skips, and limitations. The evidence-branch SHA
-is not release-qualified and cannot substitute for the recorded `main` source. M12-W6 cannot start
+r42 qualification. Before Accepted Source qualification runs, require the canonical App Platform
+whole-generation rollback/restoration operator interface and accepted evidence contract. From the
+distinct exact accepted Finance `main` revision, require the qualified Live Provider Capability,
+reconcile the targets to `environment=staging`, publish a new monotonic complete request, exercise
+and read back rollback to a retained live-enabled predecessor, restore and reread the selected
+generation, and run the owner-only live Release gate. Create the evidence branch only after that
+main-revision run completes. Record the exact Finance and platform revisions, bundle, request,
+target, image, and capability digests, generation, results, failures, warnings, skips, and
+limitations. The evidence-branch SHA is not release-qualified and cannot substitute for the
+recorded `main` source. M12-W6 cannot start
 without the generation lifecycle interface and cannot exit without the live Release record. It
 does not repeat credential-free or change implementation during qualification.
 

@@ -1,12 +1,21 @@
 {
   "schema_version": "1",
-  "status": "slice_4_credential_free_compatibility_qualified",
+  "status": "m12_w6_successor_qualification_pending",
   "application_id": "finance-assistant",
   "environment": "staging",
   "route_intent": "/finance_assistant",
   "access_mode": "restricted",
   "identity_delivery": "required",
   "catalogue_visibility": "unlisted",
+  "compatibility_manifest": "contracts/deployment/app-platform-compatibility.v1.json",
+  "deployment_profile_progression": {
+    "credential_free_candidate": "qualified",
+    "live_provider_candidate": "qualified",
+    "accepted_source_live_release": "pending_m12_w6",
+    "desired_provider_mode": "live",
+    "qualification_inherited": false,
+    "feature_entitlement": "not_implemented_out_of_scope"
+  },
   "attachments": [
     {
       "attachment_id": "web",
