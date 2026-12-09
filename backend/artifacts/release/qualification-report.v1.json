@@ -8,9 +8,9 @@
         "--check",
         "."
       ],
-      "duration_seconds": 0.046,
+      "duration_seconds": 0.047,
       "exit_code": 0,
-      "output_tail": "201 files already formatted",
+      "output_tail": "147 files already formatted",
       "status": "passed"
     },
     {
@@ -20,7 +20,7 @@
         "check",
         "."
       ],
-      "duration_seconds": 0.011,
+      "duration_seconds": 0.013,
       "exit_code": 0,
       "output_tail": "All checks passed!",
       "status": "passed"
@@ -30,9 +30,9 @@
       "command": [
         ".venv/bin/mypy"
       ],
-      "duration_seconds": 0.489,
+      "duration_seconds": 0.624,
       "exit_code": 0,
-      "output_tail": "Success: no issues found in 187 source files",
+      "output_tail": "Success: no issues found in 137 source files",
       "status": "passed"
     },
     {
@@ -44,9 +44,9 @@
         "--cov-report=json:artifacts/quality/backend-coverage.json",
         "--junitxml=artifacts/quality/backend-junit.xml"
       ],
-      "duration_seconds": 26.963,
+      "duration_seconds": 18.488,
       "exit_code": 0,
-      "output_tail": "........................................................................ [ 11%]\n........................................................................ [ 23%]\n........................................................................ [ 35%]\n.............................s.ss.ssssss................................ [ 47%]\n........................................................................ [ 59%]\n........................................................................ [ 71%]\n..........s............................................................. [ 83%]\n........................................................................ [ 95%]\n.........................                                                [100%]\n================================ tests coverage ================================\n______________ coverage: platform darwin, python 3.12.12-final-0 _______________\n\nCoverage JSON written to file artifacts/quality/backend-coverage.json\n591 passed, 10 skipped, 4 deselected in 26.05s",
+      "output_tail": "........................................................................ [ 26%]\n........................................................................ [ 52%]\n....................................................s................... [ 78%]\n............................................................             [100%]\n================================ tests coverage ================================\n_______________ coverage: platform darwin, python 3.12.0-final-0 _______________\n\nCoverage JSON written to file artifacts/quality/backend-coverage.json\n275 passed, 1 skipped, 4 deselected in 17.57s",
       "status": "passed"
     },
     {
@@ -55,7 +55,7 @@
         "pnpm",
         "format:check"
       ],
-      "duration_seconds": 1.269,
+      "duration_seconds": 0.986,
       "exit_code": 0,
       "output_tail": "Checking formatting...\nAll matched files use Prettier code style!\n\n$ prettier --check .",
       "status": "passed"
@@ -66,7 +66,7 @@
         "pnpm",
         "lint"
       ],
-      "duration_seconds": 1.913,
+      "duration_seconds": 1.824,
       "exit_code": 0,
       "output_tail": "$ eslint . --max-warnings=0",
       "status": "passed"
@@ -77,7 +77,7 @@
         "pnpm",
         "typecheck"
       ],
-      "duration_seconds": 1.794,
+      "duration_seconds": 1.784,
       "exit_code": 0,
       "output_tail": "$ tsc -b --pretty false",
       "status": "passed"
@@ -88,9 +88,9 @@
         "pnpm",
         "test"
       ],
-      "duration_seconds": 3.436,
+      "duration_seconds": 2.886,
       "exit_code": 0,
-      "output_tail": "\u001b[1m\u001b[30m\u001b[46m RUN \u001b[49m\u001b[39m\u001b[22m \u001b[36mv4.1.12 \u001b[39m\u001b[90m/Users/tvishal/Work/github.com/hankgalt/ai_finance_assitant/frontend\u001b[39m\n\n \u001b[32m\u2713\u001b[39m src/features/inspector/inspectorModel.test.ts \u001b[2m(\u001b[22m\u001b[2m4 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 8\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/lib/api.test.ts \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 6\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/lib/apiClient.test.ts \u001b[2m(\u001b[22m\u001b[2m8 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 7\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/app/ErrorBoundary.test.tsx \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 43\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/portfolio/PerformanceSection.test.tsx \u001b[2m(\u001b[22m\u001b[2m5 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 85\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/inspector/InspectorExperience.test.tsx \u001b[2m(\u001b[22m\u001b[2m3 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 119\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/chat/AssistantExperience.test.tsx \u001b[2m(\u001b[22m\u001b[2m7 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 156\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/goals/GoalExperience.test.tsx \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 81\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/market/MarketExperience.test.tsx \u001b[2m(\u001b[22m\u001b[2m5 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 122\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/lib/telemetry.test.ts \u001b[2m(\u001b[22m\u001b[2m1 test\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 2\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/portfolio/PortfolioImport.test.tsx \u001b[2m(\u001b[22m\u001b[2m6 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 243\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/features/portfolio/PortfolioExperience.test.tsx \u001b[2m(\u001b[22m\u001b[2m6 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[32m 261\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/app/App.test.tsx \u001b[2m(\u001b[22m\u001b[2m9 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 1151\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m\u2713\u001b[22m\u001b[39m renders accessible navigation destinations and the assistant workflow \u001b[33m 360\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m\u2713\u001b[22m\u001b[39m opens the M7 Inspector without inventing execution for an empty Session \u001b[33m 326\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m\u2713\u001b[22m\u001b[39m views and permanently deletes an archived Session from history \u001b[33m 333\u001b[2mms\u001b[22m\u001b[39m\n \u001b[32m\u2713\u001b[39m src/app/AppSession.test.tsx \u001b[2m(\u001b[22m\u001b[2m10 tests\u001b[22m\u001b[2m)\u001b[22m\u001b[33m 1742\u001b[2mms\u001b[22m\u001b[39m\n   \u001b[33m\u001b[2m\u2713\u001b[22m\u001b[39m navigates to every product view inside the same session \u001b[33m 1605\u001b[2mms\u001b[22m\u001b[39m\n\n\u001b[2m Test Files \u001b[22m \u001b[1m\u001b[32m14 passed\u001b[39m\u001b[22m\u001b[90m (14)\u001b[39m\n\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m73 passed\u001b[39m\u001b[22m\u001b[90m (73)\u001b[39m\n\u001b[2m   Start at \u001b[22m 16:01:30\n\u001b[2m   Duration \u001b[22m 2.98s\u001b[2m (transform 1.37s, setup 3.45s, import 3.29s, tests 4.03s, environment 8.31s)\u001b[22m\n\n\n$ vitest run",
+      "output_tail": "RUN  v4.1.12 /Users/tvishal/Work/github.com/hankgalt/ai_finance_assitant/frontend\n\n\n Test Files  9 passed (9)\n      Tests  36 passed (36)\n   Start at  12:39:20\n   Duration  2.41s (transform 567ms, setup 1.19s, import 1.44s, tests 2.32s, environment 5.24s)\n\n\n$ vitest run",
       "status": "passed"
     },
     {
@@ -99,9 +99,9 @@
         "pnpm",
         "build"
       ],
-      "duration_seconds": 2.172,
+      "duration_seconds": 2.033,
       "exit_code": 0,
-      "output_tail": "vite v8.3.8 building client environment for production...\ntransforming...\n\u2713 3076 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                                     0.87 kB \u2502 gzip:  0.46 kB\ndist/assets/InspectorExperience-bSyOAvy0.css       15.99 kB \u2502 gzip:  2.70 kB\ndist/assets/index-BHSSAkCr.css                     33.17 kB \u2502 gzip:  7.91 kB\ndist/assets/x-Bsv-8cfu.js                           0.18 kB \u2502 gzip:  0.17 kB\ndist/assets/refresh-cw-BpnrbUfN.js                  0.35 kB \u2502 gzip:  0.24 kB\ndist/assets/trash-DB6bs3sR.js                       0.37 kB \u2502 gzip:  0.24 kB\ndist/assets/format-BM1HcQZo.js                      0.77 kB \u2502 gzip:  0.41 kB\ndist/assets/SessionHistoryExperience-CDWOgi4v.js    4.80 kB \u2502 gzip:  1.67 kB\ndist/assets/value-DR5XeNN8.js                       9.22 kB \u2502 gzip:  3.95 kB\ndist/assets/BarChart-CwnQlSkW.js                   20.48 kB \u2502 gzip:  6.85 kB\ndist/assets/MarketExperience-BZc4iPEU.js           23.23 kB \u2502 gzip:  7.30 kB\ndist/assets/GoalExperience-Dsa51_90.js             24.18 kB \u2502 gzip:  7.84 kB\ndist/assets/PortfolioExperience-Bxto8jTx.js        39.55 kB \u2502 gzip: 11.72 kB\ndist/assets/AssistantExperience-DAu3_hWx.js       174.15 kB \u2502 gzip: 52.62 kB\ndist/assets/InspectorExperience-WMEE3DHF.js       246.77 kB \u2502 gzip: 83.24 kB\ndist/assets/index-BdswsFgU.js                     286.20 kB \u2502 gzip: 90.18 kB\ndist/assets/CartesianChart-TN9nt0MT.js            329.47 kB \u2502 gzip: 95.39 kB\n\n\u2713 built in 214ms\n\n$ tsc -b && vite build\n\u001b[33m[MODULE_LEVEL_DIRECTIVE] \u001b[0mThe semantics of the module level directive \"use no memo\" in \"node_modules/.pnpm/react-compiler-runtime@1.0.0_react@19.3.1/node_modules/react-compiler-runtime/dist/index.js\" may not be preserved when bundling.\n    \u001b[38;5;246m\u256d\u001b[0m\u001b[38;5;246m\u2500\u001b[0m\u001b[38;5;246m[\u001b[0m node_modules/.pnpm/react-compiler-runtime@1.0.0_react@19.3.1/node_modules/react-compiler-runtime/dist/index.js:14:1 \u001b[38;5;246m]\u001b[0m\n    \u001b[38;5;246m\u2502\u001b[0m\n \u001b[38;5;246m14 \u2502\u001b[0m \"use no memo\";\n \u001b[38;5;240m   \u2502\u001b[0m \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u252c\u2500\u2500\u2500\u2500\u2500\u2500  \n \u001b[38;5;240m   \u2502\u001b[0m        \u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 module level directive may not be preserved\n \u001b[38;5;240m   \u2502\u001b[0m \n \u001b[38;5;240m   \u2502\u001b[0m \u001b[38;5;115mHelp\u001b[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives\n\u001b[38;5;246m\u2500\u2500\u2500\u2500\u256f\u001b[0m",
+      "output_tail": "vite v8.3.5 building client environment for production...\ntransforming...\n\u2713 2576 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                                     0.83 kB \u2502 gzip:  0.45 kB\ndist/assets/InspectorExperience-DLioOiRN.css       15.41 kB \u2502 gzip:  2.56 kB\ndist/assets/index-CbeGt0Ht.css                     31.02 kB \u2502 gzip:  7.50 kB\ndist/assets/x-DE981ipS.js                           0.14 kB \u2502 gzip:  0.14 kB\ndist/assets/refresh-cw-SNxYWy3n.js                  0.30 kB \u2502 gzip:  0.22 kB\ndist/assets/trash-2-D8A1M4-V.js                     0.34 kB \u2502 gzip:  0.24 kB\ndist/assets/tooltipContext-D8Sqkuh7.js              0.51 kB \u2502 gzip:  0.27 kB\ndist/assets/format-mbV9ntVt.js                      0.77 kB \u2502 gzip:  0.41 kB\ndist/assets/SessionHistoryExperience-BqX84_7F.js    4.75 kB \u2502 gzip:  1.64 kB\ndist/assets/value-BegLQyeB.js                      10.84 kB \u2502 gzip:  4.61 kB\ndist/assets/MarketExperience-Rc7VJo1j.js           23.23 kB \u2502 gzip:  7.30 kB\ndist/assets/PortfolioExperience-BR45QSXW.js        33.03 kB \u2502 gzip: 10.31 kB\ndist/assets/CartesianChart-DoLxsV16.js             35.62 kB \u2502 gzip:  9.95 kB\ndist/assets/GoalExperience-twaO7O8L.js             43.20 kB \u2502 gzip: 12.92 kB\ndist/assets/AssistantExperience-CodVTatl.js       174.05 kB \u2502 gzip: 52.58 kB\ndist/assets/InspectorExperience-B89UlBbg.js       181.22 kB \u2502 gzip: 57.00 kB\ndist/assets/index-DBdRrQIW.js                     278.84 kB \u2502 gzip: 87.66 kB\ndist/assets/CategoricalChart-BoPz5r1b.js          293.63 kB \u2502 gzip: 86.66 kB\n\n\u2713 built in 161ms\n\n$ tsc -b && vite build",
       "status": "passed"
     },
     {
@@ -110,9 +110,9 @@
         "pnpm",
         "test:e2e"
       ],
-      "duration_seconds": 29.055,
+      "duration_seconds": 26.43,
       "exit_code": 0,
-      "output_tail": "Running 10 tests using 2 workers\n\n  \u2713   2 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:500:1 \u203a shows import guidance instead of a selector when no Portfolio exists (1.8s)\n  \u2713   1 [desktop-chrome] \u203a e2e/execution-inspector.spec.ts:272:1 \u203a Inspector renders recorded success, partial, and failure paths accessibly (2.5s)\n  \u2713   3 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:520:1 \u203a opens portfolio context selection in a modal and insets the composer (1.6s)\n  \u2713   4 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:611:1 \u203a defaults a file import label from the selected filename (1.2s)\n  \u2713   5 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:643:1 \u203a completes core product workflows with accessible alternatives (13.3s)\n  \u2713   6 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:898:1 \u203a keeps navigation and core content usable at a narrow viewport (1.6s)\n  \u2713   7 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:956:1 \u203a wraps assistant table cells and keeps every column visible at a narrow viewport (1.2s)\n  \u2713   8 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:1074:1 \u203a separates Run metadata, citations, and supplemental messages (1.2s)\n  \u2713   9 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:1160:1 \u203a keeps the clear active session action visible beside a long conversation (1.8s)\n  \u2713  10 [desktop-chrome] \u203a e2e/product-experiences.spec.ts:1229:1 \u203a archives the active session and deletes it only from history (1.8s)\n\n  10 passed (28.4s)\n\nTo open last HTML report run:\n\u001b[36m\u001b[39m\n\u001b[36m  pnpm exec playwright show-report\u001b[39m\n\u001b[36m\u001b[39m\n\n$ playwright test\n[WebServer] $ vite --host 127.0.0.1 --port 4173 --strictPort --force\n[WebServer] 4:01:40 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:41 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:41 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:41 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:42 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:43 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:56 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:57 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:57 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:58 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:59 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:59 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:01:59 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:00 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:00 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:00 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:01 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:01 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\n[WebServer] 4:02:02 PM [vite] http proxy error: /api/v1/telemetry/browser\n[WebServer] Error: connect ECONNREFUSED 127.0.0.1:8000\n[WebServer]     at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)",
+      "output_tail": "Running 9 tests using 2 workers\n\n  \u2713  2 [desktop-chrome] \u203a e2e/m6.spec.ts:496:1 \u203a shows import guidance instead of a selector when no Portfolio exists (1.2s)\n  \u2713  1 [desktop-chrome] \u203a e2e/m7.spec.ts:259:1 \u203a Inspector renders recorded success, partial, and failure paths accessibly (1.9s)\n  \u2713  3 [desktop-chrome] \u203a e2e/m6.spec.ts:516:1 \u203a opens portfolio context selection in a modal and insets the composer (1.3s)\n  \u2713  4 [desktop-chrome] \u203a e2e/m6.spec.ts:607:1 \u203a completes all M6 product workflows with accessible alternatives (13.3s)\n  \u2713  5 [desktop-chrome] \u203a e2e/m6.spec.ts:786:1 \u203a keeps navigation and core content usable at a narrow viewport (1.6s)\n  \u2713  6 [desktop-chrome] \u203a e2e/m6.spec.ts:845:1 \u203a wraps assistant table cells and keeps every column visible at a narrow viewport (1.2s)\n  \u2713  7 [desktop-chrome] \u203a e2e/m6.spec.ts:963:1 \u203a separates Run metadata, citations, and supplemental messages (1.2s)\n  \u2713  8 [desktop-chrome] \u203a e2e/m6.spec.ts:1049:1 \u203a keeps the clear active session action visible beside a long conversation (1.8s)\n  \u2713  9 [desktop-chrome] \u203a e2e/m6.spec.ts:1118:1 \u203a archives the active session and deletes it only from history (1.8s)\n\n  9 passed (25.8s)\n\n$ playwright test\n[WebServer] (node:62324) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n[WebServer] (Use `pnpm --trace-warnings ...` to show where the warning was created)\n[WebServer] $ vite --host 127.0.0.1 --port 4173 --strictPort --force\n[WebServer] (node:62382) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)\n(node:62401) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)\n(node:62400) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.\n(Use `node --trace-warnings ...` to show where the warning was created)",
       "status": "passed"
     },
     {
@@ -122,9 +122,9 @@
         "-q",
         "tests/test_qdrant_integration.py"
       ],
-      "duration_seconds": 2.717,
+      "duration_seconds": 2.514,
       "exit_code": 0,
-      "output_tail": ".                                                                        [100%]\n1 passed in 2.28s",
+      "output_tail": ".                                                                        [100%]\n1 passed in 1.95s",
       "status": "passed"
     },
     {
@@ -136,9 +136,9 @@
         "redis",
         "tests/test_response_cache_redis.py"
       ],
-      "duration_seconds": 0.777,
+      "duration_seconds": 0.802,
       "exit_code": 0,
-      "output_tail": ".                                                                        [100%]\n1 passed in 0.40s",
+      "output_tail": ".                                                                        [100%]\n1 passed in 0.37s",
       "status": "passed"
     }
   ],
@@ -365,7 +365,7 @@
       "status": "passed"
     }
   ],
-  "generated_at": "2026-12-09T00:02:08.303128Z",
+  "generated_at": "2026-11-02T20:39:54.539593Z",
   "profile": "full",
   "release_gate_passed": true,
   "schema_version": "1"
