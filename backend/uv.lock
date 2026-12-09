@@ -77,7 +77,7 @@ requires-dist = [
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10,<3" },
     { name = "pypdf", specifier = ">=6.6,<8" },
     { name = "qdrant-client", extras = ["fastembed"], specifier = ">=1.20,<1.21" },
-    { name = "redisvl", specifier = "==0.33.0" },
+    { name = "redisvl", specifier = "==0.34.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.38,<1" },
 ]
 
@@ -2970,7 +2970,7 @@ wheels = [
 
 [[package]]
 name = "redisvl"
-version = "0.33.0"
+version = "0.34.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jsonpath-ng" },
@@ -2982,9 +2982,9 @@ dependencies = [
     { name = "redis" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f1/45/c45cb68b765233c543374bd6aabdc3975cbf872e7924615edc73b2aae4ba/redisvl-0.33.0.tar.gz", hash = "sha256:07537313c7d2dd088942ba0c6d7f93ef330fee17e0f9b5f00f3142cfe1cec7bd", size = 1509937, upload-time = "2026-11-23T14:08:02.544Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/06/6d61568dd0bc4e78a83b20be180cdab2e059b6bc55618e1a38234ff6ac6b/redisvl-0.34.0.tar.gz", hash = "sha256:b4d907ad97a50637aa1e141824db9d4264edcc9ab0b9212c3212f1330cb9739a", size = 1547159, upload-time = "2026-12-04T10:08:42.992Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c3/9d/c56750d9f604c4d3d73c5d9510327ea43f192eed330bfc76aa037688a100/redisvl-0.33.0-py3-none-any.whl", hash = "sha256:2528e4f5115b482d45a145d7d39c2d2012c09b3e93d0dd135318e34c8a8c9b0a", size = 468669, upload-time = "2026-11-23T14:08:00.965Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/3b/94b53e3c86de95e26668f8d4ebb6facb77bf55b5d4aea8ce81537a294444/redisvl-0.34.0-py3-none-any.whl", hash = "sha256:a55632f7d2f3e1d065d21e505301b9bd98439687405df2223366cdab1c57ee91", size = 480428, upload-time = "2026-12-04T10:08:41.526Z" },
 ]
 
 [[package]]

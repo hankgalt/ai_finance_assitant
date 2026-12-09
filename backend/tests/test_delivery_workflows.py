@@ -136,12 +136,12 @@ def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
     lock = (runtime_root / "uv.lock").read_text(encoding="utf-8")
 
     assert set(project["project"]["dependencies"]) == {
-        "fastapi==0.162.0",
-        "httpx==0.28.1",
-        "pydantic==2.14.1",
-        "pydantic-settings==2.16.1",
+        "fastapi==0.165.1",
+        "httpx==0.29.0",
+        "pydantic==2.14.4",
+        "pydantic-settings==2.16.4",
         "pyjwt[crypto]==2.15.1",
-        "uvicorn[standard]==0.54.0",
+        "uvicorn[standard]==0.55.0",
     }
     for prohibited in ("fastembed", "langgraph", "openai", "qdrant-client", "redisvl"):
         assert f'name = "{prohibited}"' not in lock
