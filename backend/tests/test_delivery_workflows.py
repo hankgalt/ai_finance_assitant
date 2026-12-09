@@ -72,6 +72,26 @@ def _pinned_stage_image(dockerfile: str, image_pattern: str, stage: str) -> str:
 
 
 def _assert_container_image_policy(backend: str, frontend: str) -> None:
+    """Assert immutable build stages and explicit runtime security upgrades.
+
+    ``backend`` and ``frontend`` are complete Dockerfile contents. The helper has no
+    side effects; it fails when a stage, digest, non-root runtime boundary, copied
+    artifact, or repository-qualified Debian security pin is absent. External image
+    availability and vulnerability-database state remain the container scan's
+    authority rather than this deterministic source-contract check.
+    """
+    security_upgrades = (
+        "bsdutils=1:2.38.1-5+deb12u4",
+        "libblkid1=2.38.1-5+deb12u4",
+        "libc-bin=2.36-9+deb12u15",
+        "libc6=2.36-9+deb12u15",
+        "libmount1=2.38.1-5+deb12u4",
+        "libsmartcols1=2.38.1-5+deb12u4",
+        "libuuid1=2.38.1-5+deb12u4",
+        "mount=2.38.1-5+deb12u4",
+        "util-linux=2.38.1-5+deb12u4",
+        "util-linux-extra=2.38.1-5+deb12u4",
+    )
     backend_builder = _pinned_stage_image(
         backend,
         r"python:3\.12\.\d+-slim-bookworm",
@@ -97,6 +117,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "HF_HUB_OFFLINE=1" in backend
     assert "FastEmbedEncoder" in backend
     assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in runtime_stage
+    assert all(package in runtime_stage for package in security_upgrades)
 
     _pinned_stage_image(
         frontend,
@@ -128,6 +149,7 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
     assert "COPY backend/pyproject.toml" not in frontend
     assert "COPY contracts/ /workspace/contracts/" in frontend
     assert "zlib1g=1:1.2.13.dfsg-1+deb12u1" in frontend_runtime_stage
+    assert all(package in frontend_runtime_stage for package in security_upgrades)
 
 
 def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
@@ -136,12 +158,12 @@ def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
     lock = (runtime_root / "uv.lock").read_text(encoding="utf-8")
 
     assert set(project["project"]["dependencies"]) == {
-        "fastapi==0.162.0",
-        "httpx==0.28.1",
-        "pydantic==2.14.1",
-        "pydantic-settings==2.16.1",
+        "fastapi==0.165.1",
+        "httpx==0.29.0",
+        "pydantic==2.14.4",
+        "pydantic-settings==2.16.4",
         "pyjwt[crypto]==2.15.1",
-        "uvicorn[standard]==0.54.0",
+        "uvicorn[standard]==0.55.0",
     }
     for prohibited in ("fastembed", "langgraph", "openai", "qdrant-client", "redisvl"):
         assert f'name = "{prohibited}"' not in lock
