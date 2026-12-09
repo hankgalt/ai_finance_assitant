@@ -158,7 +158,7 @@ def test_frontend_verifier_runtime_has_a_minimal_independent_lock() -> None:
     lock = (runtime_root / "uv.lock").read_text(encoding="utf-8")
 
     assert set(project["project"]["dependencies"]) == {
-        "fastapi==0.165.1",
+        "fastapi==0.165.2",
         "httpx==0.29.0",
         "pydantic==2.14.4",
         "pydantic-settings==2.16.4",
