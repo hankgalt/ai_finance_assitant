@@ -330,8 +330,21 @@ make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
-Debug output does not print process environments or Terraform stdout, and it redacts repository/home
-paths, URL credentials, and credential-like assignments. Disable it for normal operator runs.
+Debug output does not print process environments or Terraform stdout. Disable it for normal operator
+runs. Normal and debug output both replace repository and home paths with placeholders. They also
+pass provider text through the ordered, tested secret rules in
+[`redaction.py`](src/finance_assistant_infrastructure/redaction.py), which hide:
+
+- the values of Finance and operator secret variables present in the environment;
+- assignments to those exact names (`SECRET_VARIABLE_NAMES`);
+- whole `Authorization` header credentials;
+- PEM private keys;
+- known provider token formats;
+- URL credentials;
+- any key whose name ends in a credential word.
+
+Secret references such as `AIFA_*_SECRET_VERSION` stay visible. When you add a secret variable to
+`.env.example`, add it to `SECRET_VARIABLE_NAMES` too; `tests/test_redaction.py` fails until you do.
 
 Image work has three explicit scopes. `make container-build` creates unpushed local development
 images. `make source-images-create` derives the current clean pushed branch and exact `HEAD`, then
