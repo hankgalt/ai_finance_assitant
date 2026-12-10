@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from finance_assistant_infrastructure.image_publication import load_image_policy
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
@@ -392,7 +393,13 @@ def _print_dispatch_preview(context: SourceImageContext) -> None:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Operate exact-source images with an explicit dispatch approval when mutation is needed."""
+    """Operate exact-source images with an explicit dispatch approval when mutation is needed.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id")
@@ -432,6 +439,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     ) as error:
         print(f"Finance source image operation refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("source-images", error)
+        print(f"Finance source image operation failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

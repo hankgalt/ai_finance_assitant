@@ -18,6 +18,7 @@ from finance_assistant_infrastructure.detachment import (
     DetachmentRefusal,
     require_current_detachment,
 )
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 
 MAX_DOCUMENT_BYTES = 262_144
 
@@ -34,7 +35,13 @@ def _load_object(path: Path) -> dict[str, Any]:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Validate evidence against an exact expectation and return before any mutation on failure."""
+    """Validate evidence against an exact expectation and return before any mutation on failure.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", required=True, type=Path)
@@ -57,6 +64,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("detachment-guard", error)
+        print(f"Detachment evidence check failed: {unexpected}", file=sys.stderr)
+        return 3
     print("detachment evidence accepted for the exact Finance target set")
     return 0
 

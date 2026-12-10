@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
@@ -28,7 +29,13 @@ def _object(path: Path, description: str) -> dict[str, Any]:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Persist exact local documents without provider, Platform State, or network access."""
+    """Persist exact local documents without provider, Platform State, or network access.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
@@ -54,6 +61,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except (OSError, OperatorRecordError, ValueError) as error:
         print(f"Finance Platform import refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("platform-import", error)
+        print(f"Finance Platform import failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

@@ -330,8 +330,21 @@ make app-platform-layer-deploy \
   DEPLOYMENT_ID=<id> TERRAFORM_LAYER=<layer>
 ```
 
-Debug output does not print process environments or Terraform stdout, and it redacts repository/home
-paths, URL credentials, and credential-like assignments. Disable it for normal operator runs.
+Debug output does not print process environments or Terraform stdout. Disable it for normal operator
+runs. Normal and debug output both replace repository and home paths with placeholders. They also
+pass provider text through the ordered, tested secret rules in
+[`redaction.py`](src/finance_assistant_infrastructure/redaction.py), which hide:
+
+- the values of Finance and operator secret variables present in the environment;
+- assignments to those exact names (`SECRET_VARIABLE_NAMES`);
+- whole `Authorization` header credentials;
+- PEM private keys;
+- known provider token formats;
+- URL credentials;
+- any key whose name ends in a credential word.
+
+Secret references such as `AIFA_*_SECRET_VERSION` stay visible. When you add a secret variable to
+`.env.example`, add it to `SECRET_VARIABLE_NAMES` too; `tests/test_redaction.py` fails until you do.
 
 Image work has three explicit scopes. `make container-build` creates unpushed local development
 images. `make source-images-create` derives the current clean pushed branch and exact `HEAD`, then
@@ -621,6 +634,15 @@ deployment, database privileges, and database migration currently consume `FA_DE
 existing redacted diagnostics; newly touched operator flows must use the shared interface rather
 than define a component-specific debug environment variable or copy the preflight entry-point
 policy.
+
+Every operator CLI `main()` keeps a final unclassified-exception safety net. An exception that no
+boundary classified reaches `record_entrypoint_failure` in `operator_diagnostics.py`. It is
+recorded once, with an opaque diagnostic ID and no raw message or stack in normal mode, and the CLI
+prints the safe `UnexpectedInfrastructureError` message and exits `3`. An error a boundary already
+recorded is shown with its existing ID and is not recorded again. Expected refusals keep exit `2`;
+candidate preflight keeps its documented exit `1`. `KeyboardInterrupt` and `SystemExit` pass
+through unchanged. `FA_DEBUG=1`, or the operator's `--debug` flag where one exists, adds Python's
+original traceback.
 
 Before attachment Terraform input is compiled, run
 `make app-platform-attachment-resolution DEPLOYMENT_ID=<id>`. The resolver model-validates the

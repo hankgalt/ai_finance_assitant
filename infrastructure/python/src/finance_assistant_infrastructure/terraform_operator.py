@@ -40,6 +40,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    record_entrypoint_failure,
 )
 from finance_assistant_infrastructure.operator_records import (
     BOOTSTRAP_BACKEND_SELECTION_RELATIVE_PATH,
@@ -56,6 +57,7 @@ from finance_assistant_infrastructure.operator_records import (
     file_digest,
     read_private_json,
 )
+from finance_assistant_infrastructure.redaction import redact_secrets
 
 TerraformLayer = Literal["bootstrap", "delivery", "foundation", "attachments"]
 
@@ -164,11 +166,6 @@ ATTACHMENT_PROVIDER_ACCESS_RESOURCES = frozenset(
     }
 )
 _ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-_SECRET_ASSIGNMENT_PATTERN = re.compile(
-    r"(?i)\b(api[_-]?key|access[_-]?token|authorization|bearer|credential|password|secret)"
-    r"(\s*[=:]\s*)([^\s,;]+)"
-)
-_URL_CREDENTIAL_PATTERN = re.compile(r"(https?://)[^/@\s]+@", re.IGNORECASE)
 _MAX_DIAGNOSTIC_LINES = 16
 _MAX_DIAGNOSTIC_CHARACTERS = 2400
 
@@ -280,7 +277,22 @@ class BootstrapStateInspector(Protocol):
 
 
 def _safe_diagnostic_excerpt(value: str) -> str:
-    """Return bounded credential- and path-redacted provider diagnostic text."""
+    """Return bounded, redacted text from untrusted Terraform or gcloud output.
+
+    Args:
+        value: Raw stderr or a command line from an external tool.
+
+    Returns:
+        One line built from the last :data:`_MAX_DIAGNOSTIC_LINES` non-blank lines, joined
+        with ``" | "`` and capped at :data:`_MAX_DIAGNOSTIC_CHARACTERS` (oldest text is
+        dropped and marked with ``…``). ANSI escapes are removed, repository and home paths
+        become ``<WORKSPACE>`` and ``<HOME>``, and secrets are removed by
+        :func:`finance_assistant_infrastructure.redaction.redact_secrets`. Empty input gives
+        a fixed placeholder.
+
+    Reads the process environment, to redact known secret values, and has no other side
+    effects.
+    """
 
     normalized = _ANSI_ESCAPE_PATTERN.sub("", value).replace(str(REPO_ROOT), "<WORKSPACE>")
     normalized = normalized.replace(str(Path.home()), "<HOME>")
@@ -288,8 +300,7 @@ def _safe_diagnostic_excerpt(value: str) -> str:
     # line separators. Normalize those separators before matching assignments so a
     # secret-looking key cannot evade redaction by immediately following ``\\n``.
     normalized = normalized.replace("\\r", "\r").replace("\\n", "\n").replace("\\t", "\t")
-    normalized = _URL_CREDENTIAL_PATTERN.sub(r"\1<REDACTED>@", normalized)
-    normalized = _SECRET_ASSIGNMENT_PATTERN.sub(r"\1\2<REDACTED>", normalized)
+    normalized = redact_secrets(normalized)
     lines = [line.strip() for line in normalized.splitlines() if line.strip()]
     excerpt = " | ".join(lines[-_MAX_DIAGNOSTIC_LINES:])
     if len(excerpt) > _MAX_DIAGNOSTIC_CHARACTERS:
@@ -1545,7 +1556,13 @@ def active_account_and_adc(gcloud: GcloudCommandRunner) -> str:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Plan, apply, or read back one exact transaction layer with explicit approval."""
+    """Plan, apply, or read back one exact transaction layer with explicit approval.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("plan", "apply", "output"))
@@ -1564,6 +1581,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     selected = parser.parse_args(arguments)
     layer = cast(TerraformLayer, selected.layer)
+    diagnostics: OperatorDiagnostics | None = None
     try:
         project_environment = load_project_environment(
             os.environ, selected.project_environment_file
@@ -1761,6 +1779,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     ) as error:
         print(f"Finance Terraform operation refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("terraform", error, diagnostics=diagnostics)
+        print(f"Finance Terraform operation failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

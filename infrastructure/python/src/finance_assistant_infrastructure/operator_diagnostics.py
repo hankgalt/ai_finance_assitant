@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import traceback
@@ -241,3 +242,50 @@ class OperatorDiagnostics:
             component=self.component,
             operation=operation_label,
         )
+
+
+def record_entrypoint_failure(
+    component: str,
+    error: Exception,
+    *,
+    diagnostics: OperatorDiagnostics | None = None,
+    environment: Mapping[str, str] | None = None,
+) -> UnexpectedInfrastructureError:
+    """Act as an operator CLI's final safety net for one exception nobody classified.
+
+    This implements entry-point rules 2 and 3 of
+    ``docs/engineering/error_handling_and_diagnostic_logging.md``. An entry point calls it from
+    its last ``except Exception`` clause, after its expected-refusal clauses, prints the
+    returned error, and exits with its documented unexpected-failure code. ``BaseException``
+    signals such as ``KeyboardInterrupt`` and ``SystemExit`` never reach an ``except Exception``
+    clause, so they keep their native control flow.
+
+    Args:
+        component: Diagnostic component label, used only when ``diagnostics`` is ``None``.
+        error: The exception that reached the entry point.
+        diagnostics: The entry point's configured diagnostics, if it already built one, so the
+            record keeps the operator's chosen debug posture.
+        environment: Variables used to resolve ``FA_DEBUG`` when ``diagnostics`` is ``None``.
+            ``None`` reads :data:`os.environ`. An invalid ``FA_DEBUG`` falls back to normal mode,
+            because the safety net must not fail.
+
+    Returns:
+        ``error`` itself, without a new record, when it is already an
+        :class:`UnexpectedInfrastructureError`. Otherwise a new safe wrapper whose message
+        holds only the component, the ``entrypoint`` operation and a diagnostic ID.
+
+    Side effects:
+        Writes exactly one error-severity record to standard error for a newly recorded
+        exception, plus the original chained traceback only in debug mode. Normal mode never
+        prints the raw exception message or a stack.
+    """
+
+    if isinstance(error, UnexpectedInfrastructureError):
+        return error
+    if diagnostics is None:
+        try:
+            debug = debug_enabled(False, os.environ if environment is None else environment)
+        except OperatorDiagnosticsError:
+            debug = False
+        diagnostics = OperatorDiagnostics(component, debug=debug)
+    return diagnostics.unexpected("entrypoint", error)
