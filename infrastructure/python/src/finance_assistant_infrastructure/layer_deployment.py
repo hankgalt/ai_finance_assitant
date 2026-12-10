@@ -33,6 +33,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    record_entrypoint_failure,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -292,7 +293,13 @@ def _accept(prompt: str) -> bool:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Resume one Finance-owned Terraform layer with explicit approval."""
+    """Resume one Finance-owned Terraform layer with explicit approval.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -314,6 +321,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     selected = parser.parse_args(arguments)
     layer = cast(DeployableLayer, selected.layer)
+    diagnostics: OperatorDiagnostics | None = None
     try:
         debug = debug_enabled(selected.debug, os.environ)
         diagnostics = OperatorDiagnostics("terraform-layer-deployment", debug=debug)
@@ -445,6 +453,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
     ) as error:
         print(f"Finance Terraform layer deployment refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure(
+            "terraform-layer-deployment", error, diagnostics=diagnostics
+        )
+        print(f"Finance Terraform layer deployment failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

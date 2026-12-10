@@ -22,6 +22,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    record_entrypoint_failure,
 )
 from finance_assistant_infrastructure.operator_records import (
     DATABASE_PRIVILEGE_OPERATION_RELATIVE_PATH,
@@ -790,7 +791,13 @@ def _ensure_temporary_owner_capability(
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Run or resume one explicit privilege installation and cleanup transaction."""
+    """Run or resume one explicit privilege installation and cleanup transaction.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
@@ -1064,6 +1071,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure(
+            "database-privileges", error, diagnostics=diagnostics
+        )
+        print(f"Finance database privilege operation failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

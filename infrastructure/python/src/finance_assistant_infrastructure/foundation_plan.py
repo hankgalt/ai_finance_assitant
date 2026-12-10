@@ -28,6 +28,7 @@ from finance_assistant_infrastructure.deployment_profile import LiveProviderConf
 from finance_assistant_infrastructure.integration_input import (
     consume_infrastructure_integration_input,
 )
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_INPUT = (
@@ -746,8 +747,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     CLI arguments may override committed input, policy, Terraform root, executable, and output
     paths. Success returns zero after printing or writing stable secret-free JSON. Validation or
-    command failure prints one generic refusal and returns two. The command never applies Terraform,
-    retains a plan, or accesses provider or Platform state.
+    command failure prints one generic refusal and returns two. An exception that no boundary
+    classified is recorded once by the final safety net, which prints only its safe diagnostic
+    ID and returns three; ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged. The
+    command never applies Terraform, retains a plan, or accesses provider or Platform state.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -767,6 +770,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except FoundationPlanError as error:
         print(f"Finance foundation plan refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("foundation-plan", error)
+        print(f"Finance foundation plan failed: {unexpected}", file=sys.stderr)
+        return 3
     rendered = json.dumps(summary, indent=2, sort_keys=True) + "\n"
     if selected.output is None:
         print(rendered, end="")

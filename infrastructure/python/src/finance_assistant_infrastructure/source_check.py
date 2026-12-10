@@ -8,6 +8,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     REPO_ROOT,
@@ -18,7 +19,13 @@ from finance_assistant_infrastructure.operator_records import (
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Return a bounded success document without exposing local changed paths."""
+    """Return a bounded success document without exposing local changed paths.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
@@ -32,6 +39,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except (OperatorRecordError, ValueError) as error:
         print(f"Finance deployment source check refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("deployment-source-check", error)
+        print(f"Finance deployment source check failed: {unexpected}", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             {

@@ -635,6 +635,15 @@ existing redacted diagnostics; newly touched operator flows must use the shared 
 than define a component-specific debug environment variable or copy the preflight entry-point
 policy.
 
+Every operator CLI `main()` keeps a final unclassified-exception safety net. An exception that no
+boundary classified reaches `record_entrypoint_failure` in `operator_diagnostics.py`. It is
+recorded once, with an opaque diagnostic ID and no raw message or stack in normal mode, and the CLI
+prints the safe `UnexpectedInfrastructureError` message and exits `3`. An error a boundary already
+recorded is shown with its existing ID and is not recorded again. Expected refusals keep exit `2`;
+candidate preflight keeps its documented exit `1`. `KeyboardInterrupt` and `SystemExit` pass
+through unchanged. `FA_DEBUG=1`, or the operator's `--debug` flag where one exists, adds Python's
+original traceback.
+
 Before attachment Terraform input is compiled, run
 `make app-platform-attachment-resolution DEPLOYMENT_ID=<id>`. The resolver model-validates the
 persisted migration readback and binds the digest of that exact stored JSON mapping. It does not

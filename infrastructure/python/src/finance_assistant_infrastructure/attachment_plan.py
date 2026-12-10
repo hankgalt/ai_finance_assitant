@@ -20,6 +20,7 @@ from finance_assistant_infrastructure.attachments import (
     build_attachment_variables,
     read_json_object,
 )
+from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_INPUT = (
@@ -452,7 +453,13 @@ def _decode_plan(value: str) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run mode-aware attachment qualification and emit only the safe summary."""
+    """Run mode-aware attachment qualification and emit only the safe summary.
+
+    Returns ``0`` on success and ``2`` after printing a bounded refusal for an expected
+    failure. An exception that no boundary classified reaches the final safety net, which
+    records it once and prints only its safe diagnostic ID, then returns ``3``.
+    ``KeyboardInterrupt`` and ``SystemExit`` propagate unchanged.
+    """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
@@ -466,6 +473,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (AttachmentConfigurationError, AttachmentPlanError) as error:
         print(f"Finance attachment qualification refused: {error}", file=sys.stderr)
         return 2
+    except Exception as error:
+        unexpected = record_entrypoint_failure("attachment-qualification", error)
+        print(f"Finance attachment qualification failed: {unexpected}", file=sys.stderr)
+        return 3
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 
