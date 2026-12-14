@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import tomllib
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,6 +14,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_ROOT = REPO_ROOT / ".github/workflows"
 DELIVERY_CONTRACT = REPO_ROOT / "contracts/deployment/delivery-policy.v1.json"
+DEPENDENCY_AUDIT_EXCEPTIONS = REPO_ROOT / "contracts/deployment/dependency-audit-exceptions.v1.json"
 APP_PLATFORM_IMAGE_POLICY = REPO_ROOT / "contracts/deployment/app-platform-images.v1.json"
 DELIVERY_EVIDENCE = REPO_ROOT / "backend/artifacts/release/deployment/delivery-controls.v1.json"
 APP_PLATFORM_HANDOFF = REPO_ROOT / "docs/integrations/app_platform_migration_handoff.md"
@@ -32,6 +34,12 @@ FORMER_PROJECT_AUDIT = (
 FORMER_PROJECT_CLEANUP_DRAFT = (
     REPO_ROOT
     / "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-11-30.v1.json"
+)
+GITLEAKS_IGNORE = REPO_ROOT / ".gitleaksignore"
+FORMER_PROJECT_CLEANUP_GITLEAKS_FINGERPRINT = (
+    "ab0b3b83ff7e8cc17713d184bf7860c0a0b913c5:"
+    "backend/artifacts/release/deployment/"
+    "former-project-cleanup-manifest-2026-11-30.v1.json:generic-api-key:113"
 )
 APP_PLATFORM_REVIEW_REVISION = "22f32da94854bbc265d40c8125f56b4efbbe7558"
 ACTION_REF = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)(?:\s+#.*)?$", re.MULTILINE)
@@ -423,6 +431,70 @@ def test_security_pipeline_covers_dependencies_secrets_code_and_images() -> None
     assert "packages: write" in images
     assert "attestations: write" in images
     assert "id-token: write" in images
+
+
+def test_temporary_orjson_audit_exception_is_exact_bounded_and_enforced() -> None:
+    """Require the unpatched orjson waiver to stay narrow, visible, and expiring.
+
+    The contract is the repository-owned record consumed by the security workflow. It
+    may suppress only the four named advisories for the exact locked orjson release,
+    blocks new production qualification while active, and expires after 31 days. The
+    workflow remains responsible for querying the external advisory database and must
+    fail once the recorded expiry passes or any additional vulnerability is reported.
+    """
+    security = _workflow("security.yml")
+    contract = json.loads(DEPENDENCY_AUDIT_EXCEPTIONS.read_text(encoding="utf-8"))
+    exception = contract["exceptions"][0]
+    advisory_ids = {
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4404",
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4406",
+    }
+    approved_on = date.fromisoformat(contract["approved_on"])
+    expires_on = date.fromisoformat(contract["expires_on"])
+
+    assert contract["schema_version"] == "1"
+    assert contract["status"] == "active_temporary_exception"
+    assert contract["owner"] == "hankgalt"
+    assert expires_on == approved_on + timedelta(days=31)
+    assert contract["release_posture"] == ("blocks_new_production_qualification_until_resolved")
+    assert _contract()["repository_controls"]["dependency_audit_exceptions"] == (
+        "contracts/deployment/dependency-audit-exceptions.v1.json"
+    )
+    assert len(contract["exceptions"]) == 1
+    assert exception["package"] == "orjson"
+    assert exception["version"] == "3.13.0"
+    assert set(exception["advisory_ids"]) == advisory_ids
+    assert "no patched release" in exception["reason"].lower()
+    assert "dependency-audit-exceptions.v1.json" in security
+    assert "date -u +%F" in security
+    assert security.count("--ignore-vuln") == len(advisory_ids)
+    for advisory_id in advisory_ids:
+        assert security.count(f"--ignore-vuln {advisory_id}") == 1
+
+
+def test_gitleaks_false_positive_uses_the_immutable_main_history_fingerprint() -> None:
+    """Allow only the known public cleanup identifier at its squash-merge identity.
+
+    The historical artifact contains a deletion command naming a Secret Manager
+    resource but no secret value. Gitleaks scans the full main history on scheduled
+    runs, so its immutable post-squash fingerprint must be present without adding a
+    path-wide or rule-wide exclusion that could conceal a later credential.
+    """
+    ignored_fingerprints = GITLEAKS_IGNORE.read_text(encoding="utf-8")
+    cleanup_manifest = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
+    cleanup_target = next(
+        target
+        for target in cleanup_manifest["steps"]
+        if target["target_id"] == "finance-iap-oauth-client-and-secret"
+    )
+
+    assert ignored_fingerprints.count(FORMER_PROJECT_CLEANUP_GITLEAKS_FINGERPRINT) == 1
+    assert cleanup_target["commands"][-1] == (
+        "gcloud secrets delete aifa-staging-iap-oauth-client-secret "
+        "--project=comfforts-369117 --quiet"
+    )
 
 
 def test_codeql_actions_are_updated_as_one_immutable_revision() -> None:

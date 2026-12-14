@@ -29,6 +29,7 @@
   "repository_controls": {
     "deterministic_ci": ".github/workflows/ci.yml",
     "security_scanning": ".github/workflows/security.yml",
+    "dependency_audit_exceptions": "contracts/deployment/dependency-audit-exceptions.v1.json",
     "image_publication_and_provenance": ".github/workflows/images.yml",
     "manual_identity_smoke": ".github/workflows/cloud-identity-smoke.yml",
     "terraform_validation_and_plan": ".github/workflows/terraform.yml",
