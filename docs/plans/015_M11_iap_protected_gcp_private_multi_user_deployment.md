@@ -783,6 +783,50 @@ This maintenance changes no workflow permission, cloud resource, application dat
 entitlement, retention policy, or source-use right. No credential or secret payload was used or
 recorded.
 
+#### Scheduled security-audit maintenance — 2026-12-14
+
+Scheduled Security checks run `49255703621` failed at exact accepted `main` revision
+`b474786cb24b72ba7d230b8ecda0ef8718cc8ae2` for two independent reasons. This is capability-owned
+delivery maintenance outside the active M13 production-activation slice; it restores the existing
+M11 supply-chain controls without qualifying or authorizing production.
+
+The locked backend runtime contains transitive `orjson==3.13.0` through
+`langgraph-checkpoint-postgres`, `langgraph-sdk`, and `langsmith`. The pinned `pip-audit==2.9.0`
+query now reports `PYSEC-2026-4403` through `PYSEC-2026-4406`, although PR `#134` had audited the
+same lock and command successfully before the advisory database update. No patched or compatible
+unaffected modern release was available on PyPI during this maintenance. The repository therefore
+records one exact, CI-only exception in
+`contracts/deployment/dependency-audit-exceptions.v1.json`. It ignores only those four identifiers
+for exact `orjson==3.13.0`, expires on 2027-01-14, and blocks new production qualification while
+active. The workflow validates the contract, exact locked version, and UTC expiry before the audit;
+any additional advisory remains blocking. A patched dependency must replace the exception rather
+than extending it silently.
+
+The Gitleaks failure was not a credential. The scheduled full-history scan found the public former-
+project identifier in an inactive draft `gcloud secrets delete` command at GitHub squash commit
+`ab0b3b83ff7e8cc17713d184bf7860c0a0b913c5`. The existing `.gitleaksignore` entries named the same
+finding only at pre-squash commits, so PR and one-commit push scans passed while the scheduled scan
+did not. The repair adds the immutable main-history fingerprint only; it adds no path-wide,
+rule-wide, or content-wide exclusion.
+
+Local verification completed with:
+
+- focused delivery regressions — 2 passed, 20 deselected;
+- complete delivery-workflow regression module — 22 passed;
+- backend formatting and lint — 201 files already formatted and all checks passed;
+- strict backend mypy — no issues in 187 source files;
+- complete deterministic backend suite — 593 passed, 10 skipped, and 4 deliberately deselected;
+- `uv lock --check --offline` — 135 packages resolved and the lock remained current;
+- the workflow's exact pinned Python audit with four exact ignores — passed with no unignored known
+  vulnerabilities and four ignored;
+- frontend production audit at the workflow's high threshold — no known vulnerabilities;
+- Gitleaks 8.24.3 full-history detection with redaction — 325 commits scanned and no leaks found.
+- `git diff --check` — passed.
+
+The audit exception does not assert that the vulnerabilities are unreachable or fixed. It records
+the open exposure, keeps weekly advisory discovery active, and prevents this temporary CI
+accommodation from becoming production-qualification evidence.
+
 #### Security and privacy impact
 
 CI jobs start with read-only repository permissions and grant write scopes only to the image

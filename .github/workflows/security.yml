@@ -38,8 +38,41 @@ jobs:
       - name: Export locked Python runtime dependencies
         working-directory: backend
         run: uv export --frozen --no-dev --no-emit-project --no-hashes --output-file /tmp/aifa-requirements.txt
+      - name: Validate temporary Python audit exception
+        env:
+          EXCEPTION_CONTRACT: contracts/deployment/dependency-audit-exceptions.v1.json
+        run: |
+          jq -e '
+            .schema_version == "1" and
+            .status == "active_temporary_exception" and
+            .approval_scope == "ci_dependency_audit_only" and
+            .release_posture == "blocks_new_production_qualification_until_resolved" and
+            (.exceptions | length == 1) and
+            .exceptions[0].package == "orjson" and
+            .exceptions[0].version == "3.13.0" and
+            .exceptions[0].advisory_ids == [
+              "PYSEC-2026-4403",
+              "PYSEC-2026-4404",
+              "PYSEC-2026-4405",
+              "PYSEC-2026-4406"
+            ]
+          ' "$EXCEPTION_CONTRACT" >/dev/null
+          exception_expires="$(jq -r '.expires_on' "$EXCEPTION_CONTRACT")"
+          if [[ "$(date -u +%F)" > "$exception_expires" ]]; then
+            echo "::error title=Expired dependency-audit exception::The orjson exception expired on $exception_expires. Remove it by upgrading or replacing the dependency."
+            exit 1
+          fi
+          grep -Fx 'orjson==3.13.0' /tmp/aifa-requirements.txt >/dev/null
       - name: Audit Python dependencies
-        run: uvx --from pip-audit==2.9.0 pip-audit --no-deps --disable-pip -r /tmp/aifa-requirements.txt
+        run: |
+          uvx --from pip-audit==2.9.0 pip-audit \
+            --no-deps \
+            --disable-pip \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406 \
+            -r /tmp/aifa-requirements.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.25.0

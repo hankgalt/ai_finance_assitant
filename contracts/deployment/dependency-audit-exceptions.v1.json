@@ -1,0 +1,30 @@
+{
+  "schema_version": "1",
+  "status": "active_temporary_exception",
+  "owner": "hankgalt",
+  "approved_on": "2026-12-14",
+  "expires_on": "2027-01-14",
+  "approval_scope": "ci_dependency_audit_only",
+  "release_posture": "blocks_new_production_qualification_until_resolved",
+  "source_run": "https://github.com/hankgalt/ai_finance_assitant/actions/runs/49255703621",
+  "exceptions": [
+    {
+      "package": "orjson",
+      "version": "3.13.0",
+      "advisory_ids": [
+        "PYSEC-2026-4403",
+        "PYSEC-2026-4404",
+        "PYSEC-2026-4405",
+        "PYSEC-2026-4406"
+      ],
+      "reason": "The locked transitive runtime dependency is affected, but no patched release or compatible unaffected modern release exists on PyPI as of 2026-12-14.",
+      "potential_impact": "The advisories describe JSON key substitution, heap buffer overflows, and a use-after-free. Runtime reachability has not been disproved.",
+      "mitigations": [
+        "Ignore only these four exact advisory identifiers; every additional pip-audit finding remains blocking.",
+        "Keep the scheduled audit active so advisory and patched-release changes remain visible.",
+        "Do not use this exception as production qualification evidence."
+      ],
+      "removal_condition": "Upgrade to a patched orjson release, regenerate the lock, remove all four ignores, and rerun deterministic backend and security qualification."
+    }
+  ]
+}
