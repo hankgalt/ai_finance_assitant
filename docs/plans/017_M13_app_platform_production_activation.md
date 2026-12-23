@@ -4,7 +4,7 @@ Sequence: `017`
 
 [Implementation plan index](../04_implementation_plan.md) · Previous:
 [M12](016_M12_app_platform_staging_adoption.md) · Next:
-[M14](018_M14_former_project_residual_audit_and_cleanup.md)
+[M13.1](018_M13_1_app_platform_rollback_restoration_qualification.md)
 
 Status: **In progress — M12 staging adoption is complete; production entry-gate review and
 selection are current. No production activation or qualification has run.**
@@ -34,7 +34,7 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
   backup/recovery, availability, and incident objectives are separately selected.
 - Production Platform Integration Bundle, target posture, suspension/recovery procedure, and DNS
   publication gates are current and independently reviewed. Passing App Platform
-  whole-generation rollback/restoration is deliberately deferred to M14 and is not a production
+  whole-generation rollback/restoration is deliberately deferred to M13.1 and is not a production
   Application Release qualification condition.
 
 Staging evidence never qualifies production. M13 stops when any production-hardening decision
@@ -68,7 +68,7 @@ completed main-revision result, but its own SHA is not production-qualified.
   observability, and direct-origin qualification;
 - production DNS/TLS creation by App Platform only after the route passes pre-publication readback;
   and
-- an exact Finance suspension/recovery procedure that remains available until M14 separately
+- an exact Finance suspension/recovery procedure that remains available until M13.1 separately
   qualifies App Platform whole-generation rollback/restoration.
 
 ## Acceptance and evidence
@@ -79,6 +79,6 @@ bundle/request/target/image/capability/qualification-record digests, generation,
 readback, identity and product results, failures, warnings, skips, limitations, and the retained
 suspension/recovery posture. It must also reference the successful credential-free and live
 Candidate baselines for the selected runtime lineage. Anonymous or broader availability remains
-prohibited unless a separate release accepts it. M13 completion opens the M14 lifecycle and audit
-entry gate, but it does not claim rollback/restoration qualification or authorize cleanup or any
-external mutation.
+prohibited unless a separate release accepts it. M13 completion opens the M13.1 lifecycle entry
+gate, but it does not claim rollback/restoration qualification or authorize cleanup or any external
+mutation. M14 is independently dependency-ready after M12; M13 neither gates nor starts it.

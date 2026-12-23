@@ -18,10 +18,17 @@ App Platform source `1a1aa06204e70b9493821d07d6d94bd64f553696` and registration 
 with no failures, warnings, or skips. Live remains the desired staging profile. This
 qualification-neutral documentation descendant does not inherit the r35, r42, or r44 result.
 Production activation remains separately gated by M13, and App Platform whole-generation
-rollback/restoration remains separately gated by M14.**
+rollback/restoration remains separately gated by M13.1.**
 
 Scope: PR-018; QR-001–QR-015; ADR-024, ADR-025, ADR-031, ADR-032, ADR-033, ADR-034,
 ADR-035, ADR-036; EVAL-21
+
+Planning follow-up (2026-12-21): the formerly combined M14 plan was split without changing M12's
+qualified results. M13.1 now owns App Platform whole-generation rollback/restoration qualification,
+and M14 independently owns only former-project residual cleanup. M12 completion makes M14
+dependency-ready; M13 and M13.1 neither gate nor authorize it. Dated M12 Work-Item and delivery
+records below retain their original M14 wording as historical evidence; the current status and
+successor plans control future work.
 
 ## Outcome
 
@@ -128,7 +135,7 @@ For M12-W6, Finance requires an accepted and qualified Platform source through t
 Integration Bundle, but Finance Application Release qualification does not exercise App Platform
 whole-generation rollback/restoration. Candidate and Release qualification continue to prove
 activation, failure isolation, and destruction refusal without mutating the active generation.
-M14 owns the later canonical `platform-qualify` lifecycle exercise and accepted
+M13.1 owns the later canonical `platform-qualify` lifecycle exercise and accepted
 `qualification-evidence.v1`; that result does not retroactively qualify M12.
 
 The r42-tested target-audience readback and project-IAM corrections remain unmerged from App
@@ -138,13 +145,14 @@ Platform `main` and both repositories select clean current Accepted Source revis
 
 The preliminary former-project inventory and draft cleanup manifest committed with this authority
 are M12 supporting documents only. They record a reviewable future cleanup boundary, do not start
-M14, and must be refreshed after M13 before any M14 action can be proposed or approved.
+M14, and must be refreshed when M14 execution begins before any action can be proposed or approved.
 
 ## Identity and access contract
 
 - The App Platform route uses `restricted` admission and required Identity Delivery.
 - Platform Membership is coarse route admission only. Finance retains Principal provisioning,
-  owner/viewer roles, disabled status, and resource authorization. M12 through M14 restrict
+  owner/viewer roles, disabled status, and resource authorization. M12 through M14, including
+  M13.1, restrict
   membership to the intended owner and additionally require the retained active Finance owner
   Principal. The current product has no Feature Entitlement or feature-hiding behavior; the owner
   receives the complete implemented feature set in live mode. A future Finance permission may gate

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.17 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-08
+Version 4.19 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-21
 
 ## 1. Delivery rules
 
@@ -31,7 +31,8 @@ Milestones sequence delivery; they no longer define repository ownership. New im
 Terraform, workflow, contract, fixture, test, and evidence paths use the product capability or
 release/quality owner defined by [the repository layout](repository_layout.md). Milestone identifiers
 belong only in this index, the sequenced milestone plans, and historical evidence. Do not create
-`m10`, `m11`, `m12`, `m13`, `m14`, or equivalent milestone-owned implementation directories.
+`m10`, `m11`, `m12`, `m13`, `m13.1`, `m14`, or equivalent milestone-owned implementation
+directories.
 
 Cash flow remains a planned enhancement: M2 reserves and tests its interface shape, and post-release M10 implements provider-independent CSV/JSON bank and credit-card imports. The initial release prioritizes investment portfolios and complete behavior for all six agents.
 
@@ -79,7 +80,8 @@ presentation order. The dependency graph in §3 remains authoritative when execu
 | 015 | M11 | [IAP-protected GCP private multi-user deployment](plans/015_M11_iap_protected_gcp_private_multi_user_deployment.md) |
 | 016 | M12 | [App Platform staging adoption](plans/016_M12_app_platform_staging_adoption.md) |
 | 017 | M13 | [App Platform production activation](plans/017_M13_app_platform_production_activation.md) |
-| 018 | M14 | [App Platform rollback/restoration qualification and former-project residual cleanup](plans/018_M14_former_project_residual_audit_and_cleanup.md) |
+| 018 | M13.1 | [App Platform rollback/restoration qualification](plans/018_M13_1_app_platform_rollback_restoration_qualification.md) |
+| 019 | M14 | [Former-project residual cleanup](plans/019_M14_former_project_residual_cleanup.md) |
 
 The completed M12-W5 implementation order and exit record are owned by the
 [M12-W5 work-item plan](plans/work-items/M12_W5_owner_only_live_provider_staging_candidate.md).
@@ -108,7 +110,8 @@ M2 + M5 + M6 → M2.1 after M9, independent of M10 and M11
 M2 + M5 + M6 → M10 after M9 release approval
 M9.1 → M11, independent of M10
 M9.1 + accepted PR-018/ADR-031–ADR-036 authority → M12, independent of M10
-M12 → M13 → M14
+M12 → M13 → M13.1
+M12 → M14, independent of M13 and M13.1
 ~~~
 
 M1, M2, and provider-contract portions of M3 can proceed in parallel after M0 when staffing allows. M7 renders generic persisted RunEvents first. M6.1 later emits response-cache activity through that existing tool-event contract, and M8 independently qualifies both features for release. Evaluation fixtures begin with their owning milestone and are consolidated in M8. No milestone waits until M8 to add its critical tests. M9.1 changes repository ownership after the release without changing product behavior. M10 is a post-release planned enhancement; its provider-independent import path remains useful even if no live banking provider is ever approved.
@@ -118,11 +121,12 @@ M11 slice rather than being deferred to final qualification. Production-hardenin
 corrected MVP remains explicitly deferred and separately gated.
 M12 replaces M11's unavailable IAP edge only as the active external deployment direction; it does
 not rewrite M11's historical qualification. M12 first qualifies staging App Platform adoption,
-M13 then separately qualifies production activation. Only after M13 completes does M14 separately
-qualify App Platform whole-generation rollback/restoration, refresh the former-project inventory,
-and consider exact authorized cleanup. App Platform lifecycle qualification is not an M12 or M13
-Application Release gate. A preliminary inventory may be retained during M12 as supporting
-planning input, but it is not M14 execution or cleanup authority.
+M13 then separately qualifies production activation. After M13 completes, M13.1 separately
+qualifies App Platform whole-generation rollback/restoration. M14 is independently dependency-ready
+after M12 and may refresh the former-project inventory and consider exact authorized cleanup
+without waiting for M13 or M13.1. App Platform lifecycle qualification is not an M12 or M13
+Application Release gate and does not gate or authorize M14 cleanup. A preliminary inventory may be
+retained during M12 as supporting planning input, but it is not M14 execution or cleanup authority.
 
 ## 4. Mapping from the previous milestone plan
 
@@ -141,7 +145,7 @@ planning input, but it is not M14 execution or cleanup authority.
 | Old M9: documentation and demo | New M9 | Preserved and broadened into product release packaging |
 | Previously unsequenced PR-016 cash-flow implementation | New M10 | Adds a provider-independent JSON/CSV path after the initial/coursework release while preserving the M2 domain seam |
 | Previously unsequenced private multi-user GCP deployment | New M11 | Adds IAP identity, per-Principal authorization, managed infrastructure, deployed knowledge, CI/CD, and private-demo release qualification without depending on or reorganizing around M10 |
-| Previously inactive App Platform migration review | New M12, M13, and M14 | Separates staging adoption, production activation, App Platform rollback/restoration qualification, and former-project cleanup; retains Finance ownership of workloads and Application State while adopting platform routing, identity delivery, and registration lifecycle |
+| Previously inactive App Platform migration review | New M12, M13, M13.1, and M14 | Separates staging adoption, production activation, App Platform rollback/restoration qualification, and former-project cleanup; retains Finance ownership of workloads and Application State while adopting platform routing, identity delivery, and registration lifecycle |
 | Old M10: optional hybrid retrieval or voice | New M1 evaluation and [future backlog](06_backlog.md) | Hybrid retrieval is evaluated as a retrieval strategy, not bonus theater; voice remains out of initial scope |
 
 ## 5. Release sequencing and stop conditions
@@ -155,8 +159,9 @@ implementation and does not require a banking-data provider. M11 is the independ
 private multi-user deployment track whose immediate release is the corrected owner-operated demo
 MVP and is now historical deployment truth. M12 completed App Platform staging adoption at exact
 accepted Finance and Platform revisions. M13 is the current separately gated production successor,
-and M14 follows completed M13 for App Platform whole-generation rollback/restoration
-qualification, former-project audit, and possible cleanup.
+and M13.1 follows completed M13 for App Platform whole-generation rollback/restoration
+qualification. M14 is independently dependency-ready after M12 for the former-project audit and
+possible cleanup; it does not wait for or qualify M13 or M13.1.
 M10 remains independent of M11–M14. Anonymous public availability remains out of scope unless
 separately approved.
 

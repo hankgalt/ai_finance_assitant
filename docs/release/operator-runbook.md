@@ -142,7 +142,7 @@ and synthetic-state cleanup before writing owner-private
 
 This command does not invoke App Platform `platform-qualify`, change the active Registration
 Generation, or prove rollback/restoration. Those lifecycle operations are separately gated by
-M14. A failed or interrupted run writes no Release result; an exact successful replay returns the
+M13.1. A failed or interrupted run writes no Release result; an exact successful replay returns the
 existing immutable result as `unchanged`.
 
 ## Failure triage

@@ -1,6 +1,6 @@
 # AI Finance Assistant — Architecture decision register
 
-Version 2.7 | Status: 34 accepted decisions and two superseded decisions | 2026-12-07
+Version 2.9 | Status: 34 accepted decisions and two superseded decisions | 2026-12-21
 
 This file is the canonical register for architecture decision identifiers and lifecycle status.
 Decision bodies live in stable numbered files under [docs/adr/](adr/README.md). Accepted ADRs are
@@ -73,8 +73,9 @@ cross-project permission or connectivity as already qualified.
 ADR-036 resolves staging source succession, the one-time credential-free baseline, durable
 live-provider capability, deployment-profile resolution, production-only exact-runtime activation,
 and the future market-data-only Feature Entitlement boundary.
-M12, M13, and M14 retain separate ordered staging, production, and lifecycle/cleanup gates: M12
-completion gates M13, and M13 completion gates M14. M14 owns App Platform whole-generation
-rollback/restoration qualification separately from Application Release qualification before its
-former-project audit and possible cleanup. Remaining decisions require evidence in their owning
-capability and milestone acceptance gate.
+M12, M13, M13.1, and M14 retain separate staging, production, lifecycle, and cleanup gates. M12
+completion gates M13 and independently makes M14 dependency-ready; M13 completion gates M13.1.
+M13.1 owns App Platform whole-generation rollback/restoration qualification separately from
+Application Release qualification. M14 independently owns the former-project audit and possible
+cleanup; neither M13 nor M13.1 gates or authorizes it. Remaining decisions require evidence in
+their owning capability and milestone acceptance gate.

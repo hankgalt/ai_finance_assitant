@@ -24,9 +24,10 @@ APP_PLATFORM_STARTING_PROMPT = (
 )
 APP_PLATFORM_M12_PLAN = REPO_ROOT / "docs/plans/016_M12_app_platform_staging_adoption.md"
 APP_PLATFORM_M13_PLAN = REPO_ROOT / "docs/plans/017_M13_app_platform_production_activation.md"
-APP_PLATFORM_M14_PLAN = (
-    REPO_ROOT / "docs/plans/018_M14_former_project_residual_audit_and_cleanup.md"
+APP_PLATFORM_M13_1_PLAN = (
+    REPO_ROOT / "docs/plans/018_M13_1_app_platform_rollback_restoration_qualification.md"
 )
+APP_PLATFORM_M14_PLAN = REPO_ROOT / "docs/plans/019_M14_former_project_residual_cleanup.md"
 FORMER_PROJECT_AUDIT = (
     REPO_ROOT
     / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
@@ -315,6 +316,7 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     starting_prompt = APP_PLATFORM_STARTING_PROMPT.read_text(encoding="utf-8")
     m12_plan = APP_PLATFORM_M12_PLAN.read_text(encoding="utf-8")
     m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
+    m13_1_plan = APP_PLATFORM_M13_1_PLAN.read_text(encoding="utf-8")
     m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
     former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
     cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
@@ -323,6 +325,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     normalized_prompt = " ".join(starting_prompt.split())
     normalized_m12_plan = " ".join(m12_plan.split())
     normalized_m13_plan = " ".join(m13_plan.split())
+    normalized_m13_1_plan = " ".join(m13_1_plan.split())
+    normalized_m14_plan = " ".join(m14_plan.split())
 
     assert (
         "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
@@ -374,9 +378,24 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Status: **In progress — M12 staging adoption is complete" in normalized_m13_plan
     assert "No production activation or qualification has run" in normalized_m13_plan
     assert "production Release Qualification" in " ".join(m13_plan.split())
+    assert "Required predecessor:" in m13_1_plan
+    assert "M13" in m13_1_plan
+    assert "Planned — not implemented; M13 is the required predecessor" in normalized_m13_1_plan
+    assert "platform-qualify" in m13_1_plan
+    assert "qualification-evidence.v1" in m13_1_plan
+    assert "## Audit scope" not in m13_1_plan
     assert "Required predecessor:" in m14_plan
+    assert "M12" in m14_plan
+    assert "Independent of:" in m14_plan
     assert "M13" in m14_plan
-    assert "Planned — not implemented; M13 is the required predecessor" in m14_plan
+    assert "M13.1" in m14_plan
+    assert (
+        "Planned — not implemented; dependency-ready after completed M12 and independent of M13 "
+        "and M13.1" in normalized_m14_plan
+    )
+    assert "## Audit scope" in m14_plan
+    assert "platform-qualify" not in m14_plan
+    assert "qualification-evidence.v1" not in m14_plan
     assert former_project_audit["status"] == "preliminary_m12_supporting_snapshot_m14_not_started"
     assert former_project_audit["authority"]["preparation_milestone"] == "M12"
     assert cleanup_draft["status"] == ("inactive_m12_draft_m14_not_started_no_commands_authorized")

@@ -13,7 +13,8 @@ App Platform adoption. It is not a product requirement, architecture decision, m
 implementation plan, state-migration procedure, or release approval. PR-018, ADR-031 through
 ADR-036, [M12](../plans/016_M12_app_platform_staging_adoption.md),
 [M13](../plans/017_M13_app_platform_production_activation.md),
-[M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md), and EVAL-21 are the current
+[M13.1](../plans/018_M13_1_app_platform_rollback_restoration_qualification.md),
+[M14](../plans/019_M14_former_project_residual_cleanup.md), and EVAL-21 are the current
 Finance authority. Where this review differs, those adopted documents control.
 
 ## Current review notice
@@ -30,7 +31,7 @@ Finance's 2026-12-07 follow-up accepts the App Platform `platform-qualify` comma
 `qualification-evidence.v1` schema digest
 `sha256:d011f1442b426d3728aa8c2e674667252fe8b3aa635af9b21f53805aa8fb24dd`
 as the canonical whole-generation rollback/restoration interface and evidence boundary. Finance
-later assigned passing that separate platform lifecycle qualification to M14; it is not an M12-W6
+later assigned passing that separate platform lifecycle qualification to M13.1; it is not an M12-W6
 staging Release or M13 production Release condition. The interface and schema are present on App
 Platform `main` at `b408bdfbc496de9d992c75b1e3f983748b7d573f` and unchanged at r42's Platform
 source. The r42-tested target-audience readback and project-IAM corrections remain relevant to
@@ -87,7 +88,8 @@ This handoff indexes five additional Finance-owned review assets:
   gates, rollback, production activation, and cleanup split.
 
 The six documents are supporting inputs only. They do not replace the Finance requirements,
-accepted ADRs, system design, M12–M14 plans, machine contracts, or release evidence.
+accepted ADRs, system design, M12–M14 plans including M13.1, machine contracts, or release
+evidence.
 
 ## Current boundary
 

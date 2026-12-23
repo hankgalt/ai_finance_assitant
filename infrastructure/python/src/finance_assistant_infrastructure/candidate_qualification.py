@@ -115,17 +115,17 @@ RELEASE_SECRET_ID = "finance-staging-qdrant-release-api-key"
 CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS = (
     "owner-only Candidate qualification; ordinary-user admission remains unqualified",
     "live providers are not enabled or called by this credential-free result",
-    "App Platform whole-generation rollback and restoration are deferred to M14",
+    "App Platform whole-generation rollback and restoration are deferred to M13.1",
 )
 LIVE_QUALIFICATION_LIMITATIONS = (
     "owner-only Candidate qualification; ordinary-user admission remains unqualified",
     "future market-data Feature Entitlement is not implemented or qualified",
-    "App Platform whole-generation rollback and restoration are deferred to M14",
+    "App Platform whole-generation rollback and restoration are deferred to M13.1",
 )
 RELEASE_QUALIFICATION_LIMITATIONS = (
     "owner-only Release qualification; ordinary-user admission remains unqualified",
     "future market-data Feature Entitlement is not implemented or qualified",
-    "App Platform whole-generation rollback and restoration are deferred to M14",
+    "App Platform whole-generation rollback and restoration are deferred to M13.1",
     "staging Release qualification does not qualify production activation",
 )
 QUALIFICATION_LIMITATIONS = CREDENTIAL_FREE_QUALIFICATION_LIMITATIONS

@@ -1025,7 +1025,7 @@ def test_live_candidate_qualification_binds_all_provider_outcomes_and_activation
         store.capability
     )
     assert execution.result.limitations[-1] == (
-        "App Platform whole-generation rollback and restoration are deferred to M14"
+        "App Platform whole-generation rollback and restoration are deferred to M13.1"
     )
     assert [outcome.name for outcome in execution.result.outcomes][5:12] == [
         "live_provider_capability",
@@ -1045,6 +1045,12 @@ def test_live_candidate_qualification_binds_all_provider_outcomes_and_activation
     )
     legacy = CandidateQualificationResult.model_validate(legacy_document)
     assert legacy.status == "qualified"
+    previous_document = execution.result.model_dump(mode="json")
+    previous_document["limitations"][-1] = (
+        "App Platform whole-generation rollback and restoration are deferred to M14"
+    )
+    previous = CandidateQualificationResult.model_validate(previous_document)
+    assert previous.status == "qualified"
 
 
 def test_live_release_qualification_writes_distinct_result_without_platform_mutation(
@@ -1081,9 +1087,15 @@ def test_live_release_qualification_writes_distinct_result_without_platform_muta
         store.capability
     )
     assert execution.result.limitations[-2:] == (
-        "App Platform whole-generation rollback and restoration are deferred to M14",
+        "App Platform whole-generation rollback and restoration are deferred to M13.1",
         "staging Release qualification does not qualify production activation",
     )
+    previous_document = execution.result.model_dump(mode="json")
+    previous_document["limitations"][-2] = (
+        "App Platform whole-generation rollback and restoration are deferred to M14"
+    )
+    previous = ReleaseQualificationResult.model_validate(previous_document)
+    assert previous.status == "qualified"
     assert not (store.directory / QUALIFICATION_RESULT_RELATIVE_PATH).exists()
     rendered = execution.result.model_dump_json()
     assert "owner-selected API project" not in rendered

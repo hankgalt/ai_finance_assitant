@@ -24,7 +24,7 @@ admission and the retained Finance owner Principal are therefore the current acc
 live deployment the admitted owner can use the complete implemented feature set. A future Finance
 permission will gate only market-data-backed features; model and news providers are not governed by
 that future market-data permission. Feature Entitlement implementation and evaluation are outside
-M12, M13, and M14.
+M12, M13, M13.1, and M14.
 
 ## Decision
 
@@ -92,8 +92,8 @@ inheritance. Each later operation creates its own source-bound record.
 Application Release qualification and App Platform whole-generation rollback/restoration
 qualification are separate results. M12 qualifies the accepted live staging Application Release,
 and M13 separately qualifies production activation, without requiring either release gate to
-mutate the active generation. M14 owns the later App Platform rollback/restoration exercise and
-its platform evidence. Passing M12 or M13 does not imply that lifecycle result; passing the M14
+mutate the active generation. M13.1 owns the later App Platform rollback/restoration exercise and
+its platform evidence. Passing M12 or M13 does not imply that lifecycle result; passing the M13.1
 lifecycle result does not retroactively qualify an Application Release.
 
 A dirty execution may run the same registration, validation, and qualification journey to expose
@@ -167,7 +167,8 @@ not treat an application default as deployment intent.
 
 ### Feature access
 
-M12 through M14 keep App Platform membership restricted to the intended owner and additionally
+M12 through M14, including M13.1, keep App Platform membership restricted to the intended owner and
+additionally
 require the retained active Finance owner Principal. The owner receives all implemented features
 in a live deployment. These milestones do not implement, infer, or test Feature Entitlements or
 feature hiding.
@@ -191,9 +192,10 @@ their access policy.
   runtime access belong to attachments.
 - M13 production activates an exact live runtime only after both Candidate baselines exist in its
   validated lineage.
-- M14 separately qualifies App Platform whole-generation rollback/restoration; it is not an M12
+- M13.1 separately qualifies App Platform whole-generation rollback/restoration; it is not an M12
   or M13 Application Release exit condition.
-- Feature Entitlement implementation and evaluation remain future work outside M12–M14.
+- Feature Entitlement implementation and evaluation remain future work outside M12–M14, including
+  M13.1.
 
 ## Rejected alternatives
 
@@ -205,7 +207,8 @@ their access policy.
   executor from resolving explicit environment input and operator intent.
 - **Treat missing live configuration as credential-free:** rejected because a selected live profile
   requires the complete model, market, and news provider configuration.
-- **Implement Feature Entitlements in M12–M14:** rejected because the current owner-only application
+- **Implement Feature Entitlements in M12–M14, including M13.1:** rejected because the current
+  owner-only application
   exposes its complete feature set and only future market-data access needs that permission.
 
 ## Primary references
@@ -213,5 +216,7 @@ their access policy.
 - [PR-018 App Platform adoption](../01_requirements_specification.md)
 - [M12 App Platform staging adoption](../plans/016_M12_app_platform_staging_adoption.md)
 - [M13 App Platform production activation](../plans/017_M13_app_platform_production_activation.md)
+- [M13.1 App Platform rollback/restoration qualification](../plans/018_M13_1_app_platform_rollback_restoration_qualification.md)
+- [M14 former-project residual cleanup](../plans/019_M14_former_project_residual_cleanup.md)
 - [EVAL-21 App Platform adoption gate](../05_evaluation_strategy.md#eval-21-app-platform-adoption-gate)
 - [Provider activation policy](../policies/provider_activation.md)

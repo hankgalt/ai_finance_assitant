@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.34 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-08
+Version 3.36 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-21
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -10,8 +10,9 @@ evidence; it does not define current product requirements or repository work.
 ## Related project authority
 
 [`comfforts/apps-platform`](https://github.com/comfforts/apps-platform) is the canonical repository
-for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-036, M12
-through M14, and EVAL-21 as its application-adoption authority. App Platform documents remain
+for the separately governed App Platform. Finance has adopted PR-018, ADR-031 through ADR-036,
+M12, M13, M13.1, M14, and EVAL-21 as its application-adoption authority. App Platform documents
+remain
 external inputs: they take effect for Finance only through those Finance-owned requirements,
 decisions, designs, plans, contracts, and evidence gates. For migration work, read the
 [M12 plan](plans/016_M12_app_platform_staging_adoption.md), then use the
@@ -64,7 +65,7 @@ boundary and must not imply implementation progress.
 - The [policy](policies/README.md), [research](research/README.md), [evidence](evidence/README.md),
   and [release](release/README.md) indexes route their respective task branches; the
   [App Platform migration handoff](integrations/app_platform_migration_handoff.md) supports the
-  adopted M12–M14 cross-project integration track.
+  adopted M12–M14 cross-project integration track, including M13.1.
 
 Directory conventions and complete local indexes are maintained by the
 [milestone-plan](plans/README.md), [policy](policies/README.md), [research](research/README.md), and
@@ -112,7 +113,7 @@ authority or select current work.
 - **App Platform production activation:** the separately qualified M13 publication through App
   Platform production. M12 staging evidence does not establish production readiness or authorize
   production DNS.
-- **App Platform rollback/restoration qualification:** the separate M14 lifecycle exercise for an
+- **App Platform rollback/restoration qualification:** the separate M13.1 lifecycle exercise for an
   exact accepted Platform source and Registration Generation. It is not an M12 staging or M13
   production Application Release condition and does not retroactively qualify either release.
 - **Production hardening:** controls beyond the private-demo MVP that are required before claiming
@@ -126,9 +127,9 @@ All controls and capabilities in these documents are requirements or designs unt
 ## Traceability convention
 
 Product requirements use PR and QR identifiers. Historical M9 coursework criteria use CA
-identifiers. Decisions use ADR identifiers. Milestones use M0 through M14, with M4.1 and M6.1 as
-explicitly sequenced intermediate gates. M10 remains independent; M12–M14 form the adopted App
-Platform migration track while M11 remains historical deployment truth.
+identifiers. Decisions use ADR identifiers. Milestones use M0 through M14, with M4.1, M6.1, and
+M13.1 as explicitly sequenced intermediate gates. M10 remains independent; M12–M14, including
+M13.1, form the adopted App Platform migration track while M11 remains historical deployment truth.
 Evaluation cases use EV identifiers. The requirements specification contains the cross-document
 traceability matrix; the [historical M9 coursework baseline](evidence/m9/coursework-acceptance-baseline.md)
 preserves the completed release's source-to-product mapping.
