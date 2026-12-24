@@ -8,7 +8,8 @@ Sequence: `019`
 [M13.1](018_M13_1_app_platform_rollback_restoration_qualification.md)
 
 Status: **In progress — active GCP removals verified. M14 is independent of M13 and M13.1 and
-follows completed M12. The historical OAuth client readback remains open.**
+follows completed M12. The owner confirmed deletion of the historical OAuth client.
+Provider retention follow-up remains open.**
 
 Scope: PR-018, ADR-031, ADR-033, EVAL-21-07, and EVAL-21-08.
 
@@ -113,8 +114,8 @@ commands for the owner, with Terraform state buckets last.
 The owner reported running the GCP commands. On December 24 Pacific time, provider readbacks
 verified removal from active use of the former registry, IAP secret, delivery identities and
 grants, and all three Terraform state buckets. Cloud Audit Logs corroborated the provider
-deletes. The audit records the Storage soft-delete and IAM recovery windows, conflicting
-asset-index entries, and the OAuth Clients access blocker. The historical OAuth client
-remains unverified.
+deletes. The audit records the Storage soft-delete and IAM recovery windows and conflicting
+asset-index entries. The owner confirmed deletion of the historical OAuth client after the
+verification account encountered the Clients access blocker.
 
 [Post-cleanup findings](../../backend/artifacts/release/deployment/former-project-residual-audit-2026-12-24.md)

@@ -97,7 +97,9 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
         "libmount1=2.38.1-5+deb12u4",
         "libsmartcols1=2.38.1-5+deb12u4",
         "libuuid1=2.38.1-5+deb12u4",
+        "login=1:4.13.1+dfsg1-0+deb12u1",
         "mount=2.38.1-5+deb12u4",
+        "passwd=1:4.13.1+dfsg1-0+deb12u1",
         "util-linux=2.38.1-5+deb12u4",
         "util-linux-extra=2.38.1-5+deb12u4",
     )
@@ -391,7 +393,7 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "M13.1" in m14_plan
     assert "In progress — active GCP removals verified" in normalized_m14_plan
     assert "M14 is independent of M13 and M13.1" in normalized_m14_plan
-    assert "The historical OAuth client readback remains open" in normalized_m14_plan
+    assert "The owner confirmed deletion of the historical OAuth client" in normalized_m14_plan
     assert "## Audit scope" in m14_plan
     assert "platform-qualify" not in m14_plan
     assert "qualification-evidence.v1" not in m14_plan

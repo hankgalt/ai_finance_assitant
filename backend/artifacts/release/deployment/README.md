@@ -43,7 +43,8 @@
   owner-confirmed App Platform production status.
 - [Former Finance GCP post-cleanup audit, December 24](former-project-residual-audit-2026-12-24.md)
   records provider verification of the owner-run cleanup, retained soft-deleted resources,
-  and the open legacy OAuth readback. It preserves the manifest-bound pre-cleanup snapshot.
+  and the owner-confirmed deletion of the historical OAuth client. It preserves the
+  manifest-bound pre-cleanup snapshot.
 - `app-platform-foundation-plan.synthetic.v1.json` records the credential-free M12 Slice 3
   composition and policy review of the Finance-owned state and foundation roots. It proves the
   selected manual Private Service Connect shape against synthetic inputs; it is not cloud

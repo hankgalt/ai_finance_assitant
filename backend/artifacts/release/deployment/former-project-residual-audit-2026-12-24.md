@@ -52,11 +52,12 @@ to 30 days. [Cloud Storage soft delete](https://docs.cloud.google.com/storage/do
   and the live service-account list verified the account removals. Individual key presence
   could not be confirmed because the key-list request was denied. These index entries do not
   establish a live credential. [Cloud Asset Inventory consistency](https://docs.cloud.google.com/asset-inventory/docs/asset-inventory-overview)
-- **Historical OAuth client.** The exact former client
-  `730340912967-3mmv7ritucn7uq4e6pd6em4q74d647a3.apps.googleusercontent.com` remains
-  **unverified**. Reloading the project-scoped Clients page showed missing
-  `iam.serviceAccounts.list` and `oauthconfig.verification.get` permissions. The Clients
-  list did not load.
+- **Historical OAuth client.** The owner confirmed on December 24 Pacific time that
+  `730340912967-3mmv7ritucn7uq4e6pd6em4q74d647a3.apps.googleusercontent.com` was deleted.
+  The earlier Clients page readback required `iam.serviceAccounts.list` and
+  `oauthconfig.verification.get`, which the verification account lacked. A follow-up
+  `gcloud logging read` on Admin Activity in `comfforts-369117` exited zero with no matching
+  deletion events for the exact client ID over seven days.
   [Former project OAuth Clients](https://console.cloud.google.com/auth/clients?project=comfforts-369117)
 - **Shared resources and billing.** The project is still `ACTIVE` and billing-enabled. The
   billing-account budget and shared project controls stay outside M14. Actual spending changes
@@ -82,6 +83,5 @@ to 30 days. [Cloud Storage soft delete](https://docs.cloud.google.com/storage/do
   assets, with successful status and operation-end fields. The evidence retains only resource
   identifiers, state, timestamps, and outcomes.
 
-The planned CLI cleanup is verified against active provider state. M14 remains in progress
-pending an authorized OAuth client readback. Provider retention dates are recorded for
-subsequent verification.
+The planned CLI cleanup is verified against active provider state, and the historical OAuth
+client deletion is owner-confirmed. M14 remains in progress for provider retention follow-up.
