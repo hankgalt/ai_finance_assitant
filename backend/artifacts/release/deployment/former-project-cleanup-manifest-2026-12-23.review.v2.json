@@ -1,0 +1,243 @@
+{
+  "schema_version": "1",
+  "manifest_id": "former-project-cleanup-2026-12-23-review-2",
+  "created_at": "2026-12-24T02:20:17Z",
+  "status": "conditional_scope_review_execution_blocked",
+  "authority": {
+    "requirement": "PR-018",
+    "decisions": [
+      "ADR-031",
+      "ADR-033"
+    ],
+    "evaluation": [
+      "EVAL-21-07",
+      "EVAL-21-08"
+    ],
+    "milestone": "M14",
+    "source_revision": "d81e158c849c08a06164f0145453c8d98fd36133",
+    "plan": "docs/plans/019_M14_former_project_residual_cleanup.md",
+    "audit": "backend/artifacts/release/deployment/former-project-residual-audit-2026-12-23.md",
+    "audit_sha256": "9953d1af95ec8bb0a72242935bdd65e5051352ab154cef4ea206592446e6ff4e",
+    "finance_main_revision": "85b252ffc9ef84b23448d0e1963d7eef73c77ef8",
+    "platform_source_revision": "1a1aa06204e70b9493821d07d6d94bd64f553696",
+    "cloud_asset_inventory_section": "former-deployment-cloud-asset-inventory"
+  },
+  "scope": {
+    "former_project_id": "comfforts-369117",
+    "former_project_number": "730340912967",
+    "github_repository": "hankgalt/ai_finance_assitant",
+    "mutation_surface": "GitHub Actions environment variables",
+    "explicit_exclusions": [
+      "DNS and registrar",
+      "Qdrant",
+      "all GCP resource mutations"
+    ]
+  },
+  "approval": {
+    "scope_review_ready": true,
+    "approval_type": "conditional_scope",
+    "approved": false,
+    "approved_by": null,
+    "approved_at": null,
+    "approved_manifest_id": null,
+    "approved_manifest_sha256": null
+  },
+  "executed_action_count": 0,
+  "blocking_checks": [
+    "Obtain App Platform owner evidence of the active production generation with zero former-project references, or an authoritative production provider absence check. The accepted profile is disabled with no selected provider project, and the caller lacks access to the exact organization-scoped edge inventory."
+  ],
+  "pre_execution_requirements": [
+    "Verify approval of this exact manifest ID and SHA-256 and establish manual execution authority. A scope approval remains conditional until the production gate and all pre-action checks pass.",
+    "Repeat the staging live-binding and production entry-gate readbacks. Stop if the former project is selected or referenced, or if either readback is unavailable or ambiguous.",
+    "Re-read GitHub main and check its executable sources for consumers of the exact legacy variable name. Stop on source drift until the new revision and any newly active consumer are reviewed.",
+    "Run both environment prechecks before the first deletion. Execute the steps in order and repeat the exact target precheck immediately before each delete. Require successful post-action readback before advancing.",
+    "Stop on failed readback, changed value or timestamp, unexpected target, or command error. Record which actions succeeded and leave remaining steps pending review."
+  ],
+  "impact": {
+    "ownership": "Finance repository Actions configuration within its staging and production environments.",
+    "runtime_and_delivery": "No deployment or delivery impact expected. The owner confirmed that the new deployment uses FA_GCP_PROJECT_ID, and the inspected executable sources have no GCP_PROJECT_ID consumer.",
+    "billing": "GitHub variable removal does not change GCP resources, billing configuration, or the Finance spending alert.",
+    "retention": "Keep historical M11 evidence and existing environment protections. The recovery value is the audited former project identifier."
+  },
+  "steps": [],
+  "proposed_steps": [
+    {
+      "order": 1,
+      "target": "github.com/hankgalt/ai_finance_assitant/environments/staging/variables/GCP_PROJECT_ID",
+      "owner": "Finance",
+      "requires_completed_step": null,
+      "observed_updated_at": "2026-11-12T23:30:26Z",
+      "shell": "bash",
+      "precheck_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/staging/variables/GCP_PROJECT_ID | jq -e '.name == \"GCP_PROJECT_ID\" and .value == \"comfforts-369117\" and .updated_at == \"2026-11-12T23:30:26Z\"'",
+      "delete_command": "gh variable delete GCP_PROJECT_ID --env staging --repo github.com/hankgalt/ai_finance_assitant",
+      "postcheck_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/staging/variables --paginate | jq -se 'length > 0 and all(.[]; (.variables | type) == \"array\") and ([.[].variables[] | select(.name == \"GCP_PROJECT_ID\")] | length) == 0'",
+      "recovery": {
+        "condition": "After a confirmed deletion, recheck absence and seek authorization for recovery. Stop if the variable has already been recreated.",
+        "restore_command": "gh variable set GCP_PROJECT_ID --env staging --repo github.com/hankgalt/ai_finance_assitant --body comfforts-369117",
+        "verify_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/staging/variables/GCP_PROJECT_ID | jq -e '.name == \"GCP_PROJECT_ID\" and .value == \"comfforts-369117\"'"
+      }
+    },
+    {
+      "order": 2,
+      "target": "github.com/hankgalt/ai_finance_assitant/environments/production/variables/GCP_PROJECT_ID",
+      "owner": "Finance",
+      "requires_completed_step": 1,
+      "observed_updated_at": "2026-11-12T23:30:26Z",
+      "shell": "bash",
+      "precheck_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/production/variables/GCP_PROJECT_ID | jq -e '.name == \"GCP_PROJECT_ID\" and .value == \"comfforts-369117\" and .updated_at == \"2026-11-12T23:30:26Z\"'",
+      "delete_command": "gh variable delete GCP_PROJECT_ID --env production --repo github.com/hankgalt/ai_finance_assitant",
+      "postcheck_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/production/variables --paginate | jq -se 'length > 0 and all(.[]; (.variables | type) == \"array\") and ([.[].variables[] | select(.name == \"GCP_PROJECT_ID\")] | length) == 0'",
+      "recovery": {
+        "condition": "After a confirmed deletion, recheck absence and seek authorization for recovery. Stop if the variable has already been recreated.",
+        "restore_command": "gh variable set GCP_PROJECT_ID --env production --repo github.com/hankgalt/ai_finance_assitant --body comfforts-369117",
+        "verify_command": "set -o pipefail; gh api --hostname github.com repos/hankgalt/ai_finance_assitant/environments/production/variables/GCP_PROJECT_ID | jq -e '.name == \"GCP_PROJECT_ID\" and .value == \"comfforts-369117\"'"
+      }
+    }
+  ],
+  "held_candidates": [
+    {
+      "target_id": "github-former-gcp-variables",
+      "staging_direct_former_project_markers": [
+        "GCP_BACKEND_IMAGE",
+        "GCP_DEPLOY_SERVICE_ACCOUNT",
+        "GCP_FRONTEND_IMAGE",
+        "GCP_IAP_AUDIENCE",
+        "GCP_IAP_OAUTH_CLIENT_ID",
+        "GCP_WORKLOAD_IDENTITY_PROVIDER"
+      ],
+      "staging_unresolved_value_binding": [
+        "GCP_IAP_OAUTH_SECRET_VERSION",
+        "GCP_LIVE_PROVIDER_MODE",
+        "GCP_MASSIVE_SECRET_VERSION",
+        "GCP_OPENAI_SECRET_VERSION",
+        "GCP_QDRANT_SECRET_VERSION",
+        "GCP_TAVILY_SECRET_VERSION"
+      ],
+      "production_direct_former_project_markers": [
+        "GCP_DEPLOY_SERVICE_ACCOUNT",
+        "GCP_WORKLOAD_IDENTITY_PROVIDER"
+      ],
+      "hold_reason": "Cloud-identity smoke still consumes the WIF provider and deploy service account variables. The other legacy variables require consumer and ownership review before any future proposal."
+    },
+    {
+      "target_id": "former-delivery-identities",
+      "resources": [
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github/providers/github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github/providers/github",
+        "aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com",
+        "aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com"
+      ],
+      "hold_reason": "Both providers and service accounts remain enabled. Establish workflow, impersonation, bucket access and project IAM dependencies before selecting any exact binding or identity."
+    },
+    {
+      "target_id": "former-registry",
+      "resources": [
+        "projects/comfforts-369117/locations/us-west1/repositories/aifa-containers"
+      ],
+      "hold_reason": "The refreshed inventory records 19 digests in three packages. Verify consumers and disposition for the exact digests and provenance before proposing image or repository removal.",
+      "image_digest_counts": {
+        "cloud-sql-proxy": 5,
+        "finance-assistant-backend": 8,
+        "finance-assistant-frontend": 6
+      }
+    },
+    {
+      "target_id": "former-iap-secret",
+      "resources": [
+        "projects/730340912967/secrets/aifa-staging-iap-oauth-client-secret",
+        "projects/730340912967/secrets/aifa-staging-iap-oauth-client-secret/versions/1"
+      ],
+      "hold_reason": "Legacy OAuth client and current identity dependencies remain unresolved. Preserve the secret and its versions."
+    },
+    {
+      "target_id": "former-finance-budget",
+      "budget_id": "b4b6cd85-fdfe-4d5b-8cf2-a03dc6fa4c02",
+      "hold_reason": "Deleting the USD 100 Finance alert would remove spending notifications for the billing-enabled shared project. Confirm coverage, billing impact, and retention or replacement before approval.",
+      "resources": [
+        "billingAccounts/01AE75-65D2E6-A725FE/budgets/b4b6cd85-fdfe-4d5b-8cf2-a03dc6fa4c02"
+      ]
+    },
+    {
+      "target_id": "former-terraform-backends",
+      "resources": [
+        "gs://comfforts-369117-aifa-tf-bootstrap",
+        "gs://comfforts-369117-aifa-tf-staging",
+        "gs://comfforts-369117-aifa-tf-production"
+      ],
+      "hold_reason": "Bootstrap and staging contain versioned recovery material. The production listing found no current, noncurrent, or soft-deleted objects. Terraform still declares the production bucket with prevent_destroy and references it from the shared root. Resolve ownership and state retention before proposing any bucket removal."
+    }
+  ],
+  "excluded_targets": [
+    {
+      "target": "comfforts-369117 and project-wide shared controls",
+      "reason": "Shared project. Whole-project deletion, API disablement, and deletion of non-Finance resources are excluded."
+    },
+    {
+      "target": "GitHub staging and production environments and protections",
+      "reason": "Retained delivery controls."
+    },
+    {
+      "target": "Legacy OAuth brand and client, and the Google Maps budget",
+      "reason": "Shared, separately managed, or unresolved."
+    },
+    {
+      "target": "Qdrant Cloud finance-assistant-demo, cluster data and API keys",
+      "reason": "The owner excluded Qdrant from this audit and cleanup proposal."
+    },
+    {
+      "target": "apps.comfforts.com, apps-staging.comfforts.com and registrar/managed-zone settings",
+      "reason": "The owner excluded DNS and registrar checks and actions from this proposal and previously confirmed deletion of the former hostname."
+    },
+    {
+      "target": "Historical M11 evidence and the preliminary M12 inventory and draft",
+      "reason": "Preserve historical records."
+    }
+  ],
+  "supersedes": {
+    "manifest_id": "former-project-cleanup-2026-12-23-review-1",
+    "path": "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-12-23.review.v1.json",
+    "sha256": "6632b4f1e5a0ba398d00bdc6ca04990e3a2c70b43276f41d8c059cc6fa928d3b"
+  },
+  "execution": {
+    "mode": "manual",
+    "operator": "Repository owner or operator explicitly authorized by the owner to run this manifest.",
+    "authorized": false,
+    "authorization_requirements": [
+      "Record explicit owner approval of this exact manifest ID and SHA-256.",
+      "Close the production entry gate with App Platform owner evidence and revalidate the other readbacks immediately before execution.",
+      "Confirm who will run the two GitHub CLI commands. Record each result and readback before running the next command."
+    ]
+  },
+  "readback": {
+    "observed_at": "2026-12-24T02:19Z",
+    "github": {
+      "accepted_finance_main": "85b252ffc9ef84b23448d0e1963d7eef73c77ef8",
+      "accepted_platform_main": "1a1aa06204e70b9493821d07d6d94bd64f553696",
+      "result": "Both exact environment variable GETs matched the former project and audited update timestamp. The inspected executable sources contain no exact GCP_PROJECT_ID reference. The cloud-identity workflow uses FA_GCP_PROJECT_ID."
+    },
+    "app_platform_staging": {
+      "result": "passed",
+      "serving_revision": "app-platform-edge-g35-172bce9c782f",
+      "registration_generation": 35,
+      "generation_digest": "sha256:172bce9c782fa2fe8eee7a394aa8354d63789f60d7ec32c572d77ff6c9a181ef",
+      "content_digest": "sha256:dc8cd8c7252c4adaddece6830f74465e94857324fb51a32866cd56c203040029",
+      "attachment_count": 9,
+      "former_project_attachment_count": 0
+    },
+    "app_platform_production": {
+      "result": "unverified",
+      "accepted_profile_lifecycle": "disabled",
+      "platform_status": "OWNERSHIP_TRANSFER_REQUIRED",
+      "production_generation_status": "CURRENT_PROGRESS_GENERATION_RECORD_MISSING",
+      "organization_inventory": {
+        "scope": "organizations/348938150223",
+        "asset_type": "run.googleapis.com/Service",
+        "service_display_name": "app-platform-edge",
+        "exit_code": 1,
+        "result": "PERMISSION_DENIED"
+      }
+    }
+  }
+}

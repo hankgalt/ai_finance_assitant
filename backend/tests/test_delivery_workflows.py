@@ -389,10 +389,9 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Independent of:" in m14_plan
     assert "M13" in m14_plan
     assert "M13.1" in m14_plan
-    assert (
-        "Planned — not implemented; dependency-ready after completed M12 and independent of M13 "
-        "and M13.1" in normalized_m14_plan
-    )
+    assert "In progress — active GCP removals verified" in normalized_m14_plan
+    assert "M14 is independent of M13 and M13.1" in normalized_m14_plan
+    assert "The historical OAuth client readback remains open" in normalized_m14_plan
     assert "## Audit scope" in m14_plan
     assert "platform-qualify" not in m14_plan
     assert "qualification-evidence.v1" not in m14_plan
