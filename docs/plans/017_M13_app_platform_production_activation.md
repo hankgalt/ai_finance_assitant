@@ -30,6 +30,10 @@ production shared edge, OAuth/session/member boundary, registration, DNS, and TL
   the one-time credential-free profile and the complete live-provider profile. Each baseline keeps
   its own exact source and record identity; source equality is not required.
 - App Platform has accepted and qualified its production ownership/readiness authority.
+- Resolve all advisories covered by the
+  [CI-only dependency audit exception contract](../../contracts/deployment/dependency-audit-exceptions.v1.json)
+  before starting production Candidate or Release Qualification. A CI pass with an exception
+  supplies CI evidence only.
 - Production project, state, database, knowledge, secrets, provider rights, budget, retention,
   backup/recovery, availability, and incident objectives are separately selected.
 - Production Platform Integration Bundle, target posture, suspension/recovery procedure, and DNS

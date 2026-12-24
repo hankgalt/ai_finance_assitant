@@ -38,7 +38,7 @@ jobs:
       - name: Export locked Python runtime dependencies
         working-directory: backend
         run: uv export --frozen --no-dev --no-emit-project --no-hashes --output-file /tmp/aifa-requirements.txt
-      - name: Validate temporary Python audit exception
+      - name: Validate temporary Python audit exceptions
         env:
           EXCEPTION_CONTRACT: contracts/deployment/dependency-audit-exceptions.v1.json
         run: |
@@ -47,7 +47,8 @@ jobs:
             .status == "active_temporary_exception" and
             .approval_scope == "ci_dependency_audit_only" and
             .release_posture == "blocks_new_production_qualification_until_resolved" and
-            (.exceptions | length == 1) and
+            .expires_on == "2027-01-14" and
+            (.exceptions | length == 2) and
             .exceptions[0].package == "orjson" and
             .exceptions[0].version == "3.13.0" and
             .exceptions[0].advisory_ids == [
@@ -55,14 +56,20 @@ jobs:
               "PYSEC-2026-4404",
               "PYSEC-2026-4405",
               "PYSEC-2026-4406"
-            ]
+            ] and
+            .exceptions[1].package == "pillow" and
+            .exceptions[1].version == "13.0.0" and
+            .exceptions[1].approved_on == "2026-12-24" and
+            .exceptions[1].expires_on == .expires_on and
+            .exceptions[1].advisory_ids == ["GHSA-rr9w-vmjp-9cg9"]
           ' "$EXCEPTION_CONTRACT" >/dev/null
           exception_expires="$(jq -r '.expires_on' "$EXCEPTION_CONTRACT")"
           if [[ "$(date -u +%F)" > "$exception_expires" ]]; then
-            echo "::error title=Expired dependency-audit exception::The orjson exception expired on $exception_expires. Remove it by upgrading or replacing the dependency."
+            echo "::error title=Expired dependency-audit exceptions::The orjson and Pillow exceptions expired on $exception_expires. Upgrade or replace the affected dependencies and remove the exceptions."
             exit 1
           fi
           grep -Fx 'orjson==3.13.0' /tmp/aifa-requirements.txt >/dev/null
+          grep -Fx 'pillow==13.0.0' /tmp/aifa-requirements.txt >/dev/null
       - name: Audit Python dependencies
         run: |
           uvx --from pip-audit==2.9.0 pip-audit \
@@ -72,6 +79,7 @@ jobs:
             --ignore-vuln PYSEC-2026-4404 \
             --ignore-vuln PYSEC-2026-4405 \
             --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9 \
             -r /tmp/aifa-requirements.txt
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

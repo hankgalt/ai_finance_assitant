@@ -25,6 +25,22 @@
         "Do not use this exception as production qualification evidence."
       ],
       "removal_condition": "Upgrade to a patched orjson release, regenerate the lock, remove all four ignores, and rerun deterministic backend and security qualification."
+    },
+    {
+      "package": "pillow",
+      "version": "13.0.0",
+      "approved_on": "2026-12-24",
+      "expires_on": "2027-01-14",
+      "source_run": "https://github.com/hankgalt/ai_finance_assitant/actions/runs/51655063193",
+      "advisory_ids": ["GHSA-rr9w-vmjp-9cg9"],
+      "reason": "FastEmbed requires Pillow, and no patched release was available on PyPI as of 2026-12-24.",
+      "potential_impact": "The advisory describes a process crash in Pillow ImageMath. Runtime reachability has not been disproved.",
+      "mitigations": [
+        "Ignore only this advisory for the exact locked Pillow release in the CI dependency audit.",
+        "Keep all other audit findings and repository and image scan policies enforced.",
+        "Do not use this exception as production qualification evidence."
+      ],
+      "removal_condition": "Upgrade to a patched Pillow release, regenerate the lock, remove this entry and its advisory ignore, and rerun deterministic backend and security qualification."
     }
   ]
 }
