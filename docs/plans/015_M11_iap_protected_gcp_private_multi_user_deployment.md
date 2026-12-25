@@ -838,6 +838,15 @@ The [M13 entry gate](017_M13_app_platform_production_activation.md#dependencies-
 requires resolving the affected advisories before production qualification. Remove the Pillow
 exception when a patched release is locked and verified.
 
+#### Weekly Dependabot grouping — 2026-12-25
+
+The [Dependabot configuration](../../.github/dependabot.yml) uses one weekly group for eligible
+GitHub Actions, Python, pnpm, and Docker version updates across the existing seven locations.
+The group covers both CodeQL steps. Docker ignores still reserve Python major and minor upgrades
+and Node major upgrades for explicit compatibility qualification. `make delivery-check` verifies
+the schedule, update locations, and runtime restrictions locally. GitHub applies the grouping
+from the default branch after merge.
+
 #### Security and privacy impact
 
 CI jobs start with read-only repository permissions and grant write scopes only to the image
