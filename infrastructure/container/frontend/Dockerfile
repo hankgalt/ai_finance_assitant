@@ -1,4 +1,4 @@
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS build
 
 ARG VCS_REF=unknown
 WORKDIR /workspace/frontend
@@ -10,7 +10,7 @@ COPY frontend/ ./
 COPY contracts/ /workspace/contracts/
 RUN pnpm build
 
-FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS verifier-builder
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS verifier-builder
 
 ARG UV_VERSION=0.13.4
 
@@ -30,7 +30,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY backend/src ./src
 
-FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS runtime
 
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.source="https://github.com/hankgalt/ai_finance_assitant" \
