@@ -714,25 +714,43 @@ def test_container_policy_rejects_unqualified_runtime_line_updates(
 
 
 def test_dependency_updates_and_delivery_ownership_are_repository_owned() -> None:
+    """Read the committed delivery configuration and check its update scope.
+
+    All configured locations share one weekly group, and Docker runtime-line
+    upgrades still require separate qualification. The check reads local files and
+    leaves scheduling and pull request creation to GitHub.
+    """
     dependabot = (REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8")
     codeowners = (REPO_ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
 
-    assert dependabot.count("package-ecosystem:") == 7
-    for ecosystem in ("github-actions", "pip", "npm", "docker"):
-        assert f"package-ecosystem: {ecosystem}" in dependabot
-    github_action_updates = dependabot.split("package-ecosystem: github-actions", maxsplit=1)[
-        1
-    ].split("- package-ecosystem:", maxsplit=1)[0]
-    assert "codeql-actions:" in github_action_updates
-    assert '"github/codeql-action/*"' in github_action_updates
+    update_locations = (
+        ("github-actions", "/"),
+        ("pip", "/backend"),
+        ("pip", "/infrastructure/python"),
+        ("npm", "/frontend"),
+        ("pip", "/infrastructure/container/frontend/runtime"),
+        ("docker", "/infrastructure/container/backend"),
+        ("docker", "/infrastructure/container/frontend"),
+    )
+    weekly_schedule = (
+        "multi-ecosystem-groups:\n  weekly-dependencies:\n    schedule:\n      interval: weekly\n"
+    )
+    assert weekly_schedule in dependabot
+    assert dependabot.count("schedule:") == 1
+    assert dependabot.count("package-ecosystem:") == len(update_locations)
+    for ecosystem, directory in update_locations:
+        assert (
+            f"  - package-ecosystem: {ecosystem}\n"
+            f'    directory: "{directory}"\n'
+            '    patterns: ["*"]\n'
+            "    multi-ecosystem-group: weekly-dependencies\n"
+        ) in dependabot
     backend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/backend"', maxsplit=1
     )[1].split("- package-ecosystem:", maxsplit=1)[0]
     frontend_docker_updates = dependabot.split(
         'directory: "/infrastructure/container/frontend"', maxsplit=1
     )[1]
-    assert 'directory: "/infrastructure/container/frontend/runtime"' in dependabot
-    assert 'directory: "/infrastructure/python"' in dependabot
     assert "dependency-name: python" in backend_docker_updates
     assert "version-update:semver-major" in backend_docker_updates
     assert "version-update:semver-minor" in backend_docker_updates

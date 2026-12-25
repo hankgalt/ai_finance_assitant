@@ -1,39 +1,41 @@
 version: 2
-updates:
-  - package-ecosystem: github-actions
-    directory: "/"
+
+multi-ecosystem-groups:
+  weekly-dependencies:
     schedule:
       interval: weekly
-    groups:
-      # CodeQL requires every action step in one workflow to use the same revision.
-      codeql-actions:
-        patterns:
-          - "github/codeql-action/*"
+
+updates:
+  # Grouping all Actions keeps CodeQL init and analyze in the same PR.
+  - package-ecosystem: github-actions
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
 
   - package-ecosystem: pip
     directory: "/backend"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
 
   - package-ecosystem: pip
     directory: "/infrastructure/python"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
 
   - package-ecosystem: npm
     directory: "/frontend"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
 
   - package-ecosystem: pip
     directory: "/infrastructure/container/frontend/runtime"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
 
   - package-ecosystem: docker
     directory: "/infrastructure/container/backend"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
     ignore:
       # Python runtime-line upgrades require explicit compatibility qualification.
       - dependency-name: python
@@ -43,8 +45,8 @@ updates:
 
   - package-ecosystem: docker
     directory: "/infrastructure/container/frontend"
-    schedule:
-      interval: weekly
+    patterns: ["*"]
+    multi-ecosystem-group: weekly-dependencies
     ignore:
       # Keep the frontend builder on the Node 24 line qualified by CI.
       - dependency-name: node
