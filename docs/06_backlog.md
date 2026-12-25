@@ -294,4 +294,5 @@ Candidate and Release deployments accumulate image versions in Finance Artifact 
 retention within the operator cycle after publishing or revalidating images, with a target of
 five versions per package and protection for active, rollback, and still-eligible Candidate
 images. The [implementation plan](plans/work-items/BL-004-artifact-registry-image-retention-review.md)
-owns the retention rule, staging preview, and separate approval gates for deletion and production.
+owns the retention rule, pre-merge Candidate evidence, post-merge staging Release check, and
+separate approval gates for deletion and production.

@@ -105,10 +105,12 @@ Artifact Registry preview after image publication or verified reuse. The preview
 frontend and backend images for staging Candidate and accepted-main Release deployments. PR-018,
 QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence rules govern this scope.
 
-The selected delivery ends with staging preview evidence. The plan records later slices for an
-independent registry tag-policy decision, approval-gated staging removal, and production adoption
-through the M13 entry gates. M13 remains the current milestone, and the milestone dependencies
-below continue to govern production, lifecycle qualification, and former-project cleanup.
+The selected delivery ends with pre-merge staging Candidate preview evidence on the work branch.
+The accepted-main staging Release preview is a post-merge check. The plan records later slices
+for an independent registry tag-policy decision, approval-gated staging removal, and production
+adoption through the M13 entry gates. M13 remains the current milestone, and the milestone
+dependencies below continue to govern production, lifecycle qualification, and former-project
+cleanup.
 
 ## 3. Dependency sequence
 

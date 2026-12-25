@@ -1,8 +1,9 @@
 # BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Slice 1 implemented on the work branch. Live staging preview evidence is pending.
+**Status** — Slice 1 implemented on the work branch. Staging Candidate evidence is the Slice 2
+exit gate. Accepted-main Release validation follows merge.
 
-**Branch** — `feat/image-retention-review` targets `main`.
+**Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
 [Backlog entry](../../06_backlog.md#bl-004--operator-reviewed-artifact-registry-image-retention) ·
 [Delivery scope and sequencing](../../04_implementation_plan.md#selected-delivery-maintenance) ·
@@ -12,9 +13,10 @@
 
 Add a retention review to the Finance deployment operator after it publishes or revalidates the
 exact image digests and before it applies the foundation layer. The review runs inside each eligible
-deployment cycle. Start with the staging Candidate and accepted-main staging Release journeys.
-Scope the first delivery to an inventory and preview using read-only access. Publication approval,
-preview acknowledgement, and approval of an exact removal plan are distinct operator decisions.
+deployment cycle. The selected delivery uses a staging Candidate on the exact clean, pushed work
+branch. Scope the first delivery to an inventory and preview using read-only access. The staging
+Release check runs after merge. Publication approval, preview acknowledgement, and approval of an
+exact removal plan are distinct operator decisions.
 [Finance deployment entry points](../../../Makefile) · [Image publication](../../../infrastructure/python/src/finance_assistant_infrastructure/image_publication.py)
 
 The design follows PR-018 and QR-015, Finance ownership under ADR-033, and exact Candidate, Release,
@@ -139,10 +141,18 @@ expected refusals and correlation of unexpected provider errors.
 | Slice | Delivery and exit gate |
 | --- | --- |
 | 1. Staging preview implementation | Implemented on the work branch. The private protection review supplies cross-session coverage, and the deterministic planner and read-only adapters run after publication. Credential-free tests cover both staging paths, incomplete or changed coverage, and skip. |
-| 2. Staging preview evidence | After the preview merges, collect separately authorized staging Candidate and accepted-main Release evidence. Compare image and tag inventories and registry settings around the preview to establish its read-only effect. Record verdicts, coverage, skips, and blockers. This is the exit gate for the selected preview work. |
+| 2. Staging Candidate preview evidence | Before merge, collect separately authorized evidence from a staging Candidate at the exact clean, pushed `feat/image-retention-review` revision. Compare image versions, tag bindings, and repository settings around the preview. Record protection coverage, outcomes, skips, and blockers. Verified Candidate preview evidence closes the selected preview work. |
 | 3. Staging tag policy and removal design | Separately approve the repository policy, exact deletion identity, and shared exclusion mechanism. If tagged deletion is selected, review an environment-scoped Terraform plan that permits it while preserving the repository, verified revision-tag bindings, and digest-pinned runtime references. Review any IAM or Terraform apply separately. |
 | 4. Approved staging removal | Add and qualify the exact approval, recheck, delete, and post-delete readback path after the preceding decisions. A separate HO confirmation is required for each exact removal plan. |
 | 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify the production preview using production records and registry. Keep production in preview mode until it has its own tag-policy, deletion-identity, and removal approvals. |
+
+## Post-merge staging Release check
+
+Run the preview through the staging Release path on the exact accepted `main` revision that contains
+the change. Apply the existing Release source and operator approval gates and record independent
+registry and protection readbacks. Bind the evidence to the accepted source and Release deployment
+ID. Record that result on the BL-004 work branch as a post-merge check. The Slice 2 exit gate uses
+the pre-merge Candidate result.
 
 ## Verification and evidence
 
@@ -153,7 +163,10 @@ expected refusals and correlation of unexpected provider errors.
 - Before enabling deletion, use deterministic adapters to prove exact approval binding, refusal on
   drift or an unavailable exclusion mechanism, no mutation on skip or ambiguity, protected digest
   survival, and bounded recovery from partial removal and verification errors.
-- The staging preview record identifies exact Finance source and deployment, environment,
+- The Slice 2 Candidate record identifies exact Finance source and deployment, staging environment,
   registry and packages, coverage, counts and reasons, operator decision, and observed provider
-  results. Record commands, results, warnings, skips, and limitations. Staging evidence satisfies
-  only the BL-004 preview gate. Production adoption and deletion each require their own evidence.
+  results. After image publication or revalidation, capture the registry baseline before the
+  read-only preview and check it again before the next deployment mutation, or bracket an exact
+  read-only replay for the same Candidate. Retain the acknowledged preview and record commands,
+  warnings, skips, and limitations. A blocked or skipped preview remains useful evidence of refusal.
+  The Slice 2 exit requires verified protection coverage and consistent registry readback.
