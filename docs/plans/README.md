@@ -28,8 +28,9 @@ Status snapshot: 2026-12-25
   staging entry gate, but no production project, state, route, registration, DNS/TLS publication,
   Candidate, or Release has been selected, changed, or qualified by this documentation update.
 - **Next Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md).
-  Implement and verify the staging preview after image publication. Deletion and production
-  adoption have separate approval gates.
+  The read-only staging preview is implemented on the work branch. Staging evidence follows
+  merge and separate authorization of the live journeys. Deletion and production adoption have
+  separate approval gates.
 - **Current M13 work:** Review and select the production project, state, database, knowledge,
   secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
   Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been

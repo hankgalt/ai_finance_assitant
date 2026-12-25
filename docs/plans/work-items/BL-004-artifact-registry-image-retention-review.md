@@ -1,6 +1,6 @@
 # BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Next delivery Work-Item. The staging preview is planned.
+**Status** — Slice 1 implemented on the work branch. Live staging preview evidence is pending.
 
 **Branch** — `feat/image-retention-review` targets `main`.
 
@@ -55,32 +55,35 @@ keep every digest needed by a retained tag, runtime, or provenance binding.
 | In-flight and still-eligible Candidates | Exact source, deployment, and image bindings, including Candidate baselines still required for production selection. Retain a version until the applicable recovery or qualification authority releases its use. |
 | Dependencies of retained images | Registry manifest and index relationships, including shared child manifests and required provenance references. Keep child manifests out of independent removal proposals. |
 
-Prove protection coverage for the environment across operator sessions and worktrees. Reuse the
-accepted Finance record store and bounded, validated App Platform readbacks. Choose a complete
-registry-scoped source of pending and retained bindings in Slice 1 if the existing records cannot
-establish coverage. A missing local record, an ambiguous tag or manifest, or a changed generation
+Prove protection coverage for the environment across operator sessions and worktrees. Slice 1 uses
+a current owner-reviewed, registry-scoped protection record because one checkout's immutable Finance
+records cannot establish cross-session completeness. The operator validates the named Finance
+publications and accepted registration bindings against the exact registry and Cloud Run readback.
+See the [operator input and replay instructions](../../../infrastructure/python/README.md) for the
+private record format and freshness rule. A missing local record, an ambiguous tag or manifest, or a changed generation
 or traffic result blocks removal proposals for the affected package. A first deployment can report
 no live protection only when provider and lifecycle evidence agree. Mark older tagged versions
 blocked by provider policy while the repository uses immutable tags.
 [Artifact Registry tag rules](https://docs.cloud.google.com/artifact-registry/docs/docker/names#container_image_versions)
 
-## Proposed Make tasks and module responsibilities
+## Make tasks and module responsibilities
 
 | Make task | Planned behavior |
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
 | `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Insert the retention review after successful publication or verified reuse and before foundation. Candidate and accepted-main Release reuse the same step. |
-| `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Planned read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
-| `app-platform-image-retention-check` | Planned credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
+| `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
+| `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
 
-| Proposed module or existing seam | Responsibility |
+| Module or existing seam | Responsibility |
 | --- | --- |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention.py` | Calculate one deterministic preview from normalized inventory and protection facts. Own ranking, manifest dependencies, overflow, and per-package blocked results. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_readback.py` | Adapt the read-only registry and Cloud Run interfaces. Consume complete pages, validate scope and references, and project only the metadata used by the planner. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the preview, and handle skip or review. Add removal orchestration and its separate permission boundary only in the approved deletion slice. |
 | Existing `image_publication.py`, `cloud_run_readback.py`, and `operator_records.py` | Reuse publication verification, provider command and diagnostics conventions, and private record storage. Keep retention evidence separate from immutable publication and qualification records. |
 
-The proposed read-only interface is `preview(deployment_context) -> RetentionPreview`. It returns
+The read-only `preview` interface accepts the exact deployment context and injectable record store,
+provider readback, diagnostics, and clock. It returns a `RetentionPreview` containing
 the verified scope and source, observation time, coverage, and per-package results. Each result
 shows protected and retained digests with reasons, remaining capacity or overflow, exact proposed
 removals, and any provider blockers. Rows include the full image reference, tags, and upload time.
@@ -135,7 +138,7 @@ expected refusals and correlation of unexpected provider errors.
 
 | Slice | Delivery and exit gate |
 | --- | --- |
-| 1. Staging preview implementation | Confirm the cross-session protection authority, implement the read-only planner and adapters, then connect the operator step. Run deterministic tests for both publication paths, incomplete or changed coverage, and skip. Keep existing repository, IAM, and deletion settings in place. |
+| 1. Staging preview implementation | Implemented on the work branch. The private protection review supplies cross-session coverage, and the deterministic planner and read-only adapters run after publication. Credential-free tests cover both staging paths, incomplete or changed coverage, and skip. |
 | 2. Staging preview evidence | After the preview merges, collect separately authorized staging Candidate and accepted-main Release evidence. Compare image and tag inventories and registry settings around the preview to establish its read-only effect. Record verdicts, coverage, skips, and blockers. This is the exit gate for the selected preview work. |
 | 3. Staging tag policy and removal design | Separately approve the repository policy, exact deletion identity, and shared exclusion mechanism. If tagged deletion is selected, review an environment-scoped Terraform plan that permits it while preserving the repository, verified revision-tag bindings, and digest-pinned runtime references. Review any IAM or Terraform apply separately. |
 | 4. Approved staging removal | Add and qualify the exact approval, recheck, delete, and post-delete readback path after the preceding decisions. A separate HO confirmation is required for each exact removal plan. |

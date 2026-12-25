@@ -17,6 +17,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
+	app-platform-image-retention-review \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
@@ -41,6 +42,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-source-check \
 	source-images-create app-platform-images-publish \
+	app-platform-image-retention-review app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
 	app-platform-attachments-check app-platform-attachment-input-check \
@@ -488,6 +490,16 @@ app-platform-images-publish:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
+## Preview retention for the exact published staging transaction using read-only provider access.
+app-platform-image-retention-review:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)"
+
+## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
+app-platform-image-retention-check:
+	cd infrastructure/python && uv run pytest -q tests/test_image_retention.py
+
 
 ## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
 app-platform-attachments-check:
@@ -518,6 +530,7 @@ deploy-prepare-finance:
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
 	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-image-retention-review DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
