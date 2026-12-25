@@ -24,9 +24,10 @@ APP_PLATFORM_STARTING_PROMPT = (
 )
 APP_PLATFORM_M12_PLAN = REPO_ROOT / "docs/plans/016_M12_app_platform_staging_adoption.md"
 APP_PLATFORM_M13_PLAN = REPO_ROOT / "docs/plans/017_M13_app_platform_production_activation.md"
-APP_PLATFORM_M14_PLAN = (
-    REPO_ROOT / "docs/plans/018_M14_former_project_residual_audit_and_cleanup.md"
+APP_PLATFORM_M13_1_PLAN = (
+    REPO_ROOT / "docs/plans/018_M13_1_app_platform_rollback_restoration_qualification.md"
 )
+APP_PLATFORM_M14_PLAN = REPO_ROOT / "docs/plans/019_M14_former_project_residual_cleanup.md"
 FORMER_PROJECT_AUDIT = (
     REPO_ROOT
     / "backend/artifacts/release/deployment/former-project-residual-audit-2026-11-30.v1.json"
@@ -96,7 +97,9 @@ def _assert_container_image_policy(backend: str, frontend: str) -> None:
         "libmount1=2.38.1-5+deb12u4",
         "libsmartcols1=2.38.1-5+deb12u4",
         "libuuid1=2.38.1-5+deb12u4",
+        "login=1:4.13.1+dfsg1-0+deb12u1",
         "mount=2.38.1-5+deb12u4",
+        "passwd=1:4.13.1+dfsg1-0+deb12u1",
         "util-linux=2.38.1-5+deb12u4",
         "util-linux-extra=2.38.1-5+deb12u4",
     )
@@ -315,6 +318,7 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     starting_prompt = APP_PLATFORM_STARTING_PROMPT.read_text(encoding="utf-8")
     m12_plan = APP_PLATFORM_M12_PLAN.read_text(encoding="utf-8")
     m13_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
+    m13_1_plan = APP_PLATFORM_M13_1_PLAN.read_text(encoding="utf-8")
     m14_plan = APP_PLATFORM_M14_PLAN.read_text(encoding="utf-8")
     former_project_audit = json.loads(FORMER_PROJECT_AUDIT.read_text(encoding="utf-8"))
     cleanup_draft = json.loads(FORMER_PROJECT_CLEANUP_DRAFT.read_text(encoding="utf-8"))
@@ -323,6 +327,8 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     normalized_prompt = " ".join(starting_prompt.split())
     normalized_m12_plan = " ".join(m12_plan.split())
     normalized_m13_plan = " ".join(m13_plan.split())
+    normalized_m13_1_plan = " ".join(m13_1_plan.split())
+    normalized_m14_plan = " ".join(m14_plan.split())
 
     assert (
         "Status: **Reviewed supporting input — partially adopted into current Finance authority**"
@@ -374,9 +380,23 @@ def test_app_platform_migration_reviews_are_supporting_and_external() -> None:
     assert "Status: **In progress — M12 staging adoption is complete" in normalized_m13_plan
     assert "No production activation or qualification has run" in normalized_m13_plan
     assert "production Release Qualification" in " ".join(m13_plan.split())
+    assert "Required predecessor:" in m13_1_plan
+    assert "M13" in m13_1_plan
+    assert "Planned — not implemented; M13 is the required predecessor" in normalized_m13_1_plan
+    assert "platform-qualify" in m13_1_plan
+    assert "qualification-evidence.v1" in m13_1_plan
+    assert "## Audit scope" not in m13_1_plan
     assert "Required predecessor:" in m14_plan
+    assert "M12" in m14_plan
+    assert "Independent of:" in m14_plan
     assert "M13" in m14_plan
-    assert "Planned — not implemented; M13 is the required predecessor" in m14_plan
+    assert "M13.1" in m14_plan
+    assert "In progress — active GCP removals verified" in normalized_m14_plan
+    assert "M14 is independent of M13 and M13.1" in normalized_m14_plan
+    assert "The owner confirmed deletion of the historical OAuth client" in normalized_m14_plan
+    assert "## Audit scope" in m14_plan
+    assert "platform-qualify" not in m14_plan
+    assert "qualification-evidence.v1" not in m14_plan
     assert former_project_audit["status"] == "preliminary_m12_supporting_snapshot_m14_not_started"
     assert former_project_audit["authority"]["preparation_milestone"] == "M12"
     assert cleanup_draft["status"] == ("inactive_m12_draft_m14_not_started_no_commands_authorized")
@@ -433,45 +453,53 @@ def test_security_pipeline_covers_dependencies_secrets_code_and_images() -> None
     assert "id-token: write" in images
 
 
-def test_temporary_orjson_audit_exception_is_exact_bounded_and_enforced() -> None:
-    """Require the unpatched orjson waiver to stay narrow, visible, and expiring.
+def test_temporary_python_audit_exceptions_are_exact_bounded_and_enforced() -> None:
+    """Check the approved lock versions, advisory IDs, deadline, and release gate.
 
-    The contract is the repository-owned record consumed by the security workflow. It
-    may suppress only the four named advisories for the exact locked orjson release,
-    blocks new production qualification while active, and expires after 31 days. The
-    workflow remains responsible for querying the external advisory database and must
-    fail once the recorded expiry passes or any additional vulnerability is reported.
+    Read the committed exception contract, workflow, and M13 plan without contacting
+    advisory services. CI queries the advisory database and fails for an expired
+    exception or an additional finding. The exceptions confer no production authority.
     """
     security = _workflow("security.yml")
     contract = json.loads(DEPENDENCY_AUDIT_EXCEPTIONS.read_text(encoding="utf-8"))
-    exception = contract["exceptions"][0]
-    advisory_ids = {
+    orjson, pillow = contract["exceptions"]
+    orjson_advisory_ids = [
         "PYSEC-2026-4403",
         "PYSEC-2026-4404",
         "PYSEC-2026-4405",
         "PYSEC-2026-4406",
-    }
+    ]
+    pillow_advisory_ids = ["GHSA-rr9w-vmjp-9cg9"]
+    advisory_ids = orjson_advisory_ids + pillow_advisory_ids
     approved_on = date.fromisoformat(contract["approved_on"])
     expires_on = date.fromisoformat(contract["expires_on"])
 
     assert contract["schema_version"] == "1"
     assert contract["status"] == "active_temporary_exception"
     assert contract["owner"] == "hankgalt"
+    assert contract["approval_scope"] == "ci_dependency_audit_only"
+    assert expires_on == date(2027, 1, 14)
     assert expires_on == approved_on + timedelta(days=31)
     assert contract["release_posture"] == ("blocks_new_production_qualification_until_resolved")
     assert _contract()["repository_controls"]["dependency_audit_exceptions"] == (
         "contracts/deployment/dependency-audit-exceptions.v1.json"
     )
-    assert len(contract["exceptions"]) == 1
-    assert exception["package"] == "orjson"
-    assert exception["version"] == "3.13.0"
-    assert set(exception["advisory_ids"]) == advisory_ids
-    assert "no patched release" in exception["reason"].lower()
+    assert (orjson["package"], orjson["version"]) == ("orjson", "3.13.0")
+    assert orjson["advisory_ids"] == orjson_advisory_ids
+    assert "no patched release" in orjson["reason"].lower()
+    assert (pillow["package"], pillow["version"]) == ("pillow", "13.0.0")
+    assert pillow["advisory_ids"] == pillow_advisory_ids
+    assert pillow["approved_on"] == "2026-12-24"
+    assert pillow["expires_on"] == contract["expires_on"]
+    assert "no patched release" in pillow["reason"].lower()
     assert "dependency-audit-exceptions.v1.json" in security
     assert "date -u +%F" in security
-    assert security.count("--ignore-vuln") == len(advisory_ids)
-    for advisory_id in advisory_ids:
-        assert security.count(f"--ignore-vuln {advisory_id}") == 1
+    assert "grep -Fx 'orjson==3.13.0'" in security
+    assert "grep -Fx 'pillow==13.0.0'" in security
+    assert re.findall(r"--ignore-vuln\s+(\S+)", security) == advisory_ids
+    production_plan = APP_PLATFORM_M13_PLAN.read_text(encoding="utf-8")
+    assert "dependency-audit-exceptions.v1.json" in production_plan
+    assert "before starting production Candidate or Release Qualification" in production_plan
 
 
 def test_gitleaks_false_positive_uses_the_immutable_main_history_fingerprint() -> None:

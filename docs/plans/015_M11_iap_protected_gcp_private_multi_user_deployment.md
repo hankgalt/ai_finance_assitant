@@ -827,6 +827,17 @@ The audit exception does not assert that the vulnerabilities are unreachable or 
 the open exposure, keeps weekly advisory discovery active, and prevents this temporary CI
 accommodation from becoming production-qualification evidence.
 
+#### Pillow CI audit exception — 2026-12-24
+
+PR `#153` Security checks run `51655063193` reported `GHSA-rr9w-vmjp-9cg9` for
+`pillow==13.0.0`, a transitive dependency of FastEmbed. PyPI had no patched release.
+The owner approved a CI-only exception for that exact version and advisory through January 14,
+2027 UTC. The [exception contract](../../contracts/deployment/dependency-audit-exceptions.v1.json)
+records the approval and open risk. The repository and image scans retain their existing policies.
+The [M13 entry gate](017_M13_app_platform_production_activation.md#dependencies-and-entry-gates)
+requires resolving the affected advisories before production qualification. Remove the Pillow
+exception when a patched release is locked and verified.
+
 #### Security and privacy impact
 
 CI jobs start with read-only repository permissions and grant write scopes only to the image

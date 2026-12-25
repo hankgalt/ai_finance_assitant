@@ -25,12 +25,13 @@ is already feasible. Fresh knowledge collections and `credential_free` provider 
 first. Live providers remain a separate Finance rights and secret-activation gate.
 
 Old-project work is a separate M14 read-only residual audit followed, if explicitly authorized, by
-an exact deletion manifest. M14 begins only after M13 production activation is complete. M12 may
-retain a preliminary read-only inventory and draft manifest as supporting planning input, but those
-artifacts neither start M14 nor authorize cleanup; M14 must refresh provider and external-system
-state after its entry gate opens. M14 first owns the distinct App Platform whole-generation
-rollback/restoration qualification, which neither depends on the former project nor authorizes its
-cleanup. Neither M12 staging adoption nor M13 production activation itself authorizes cleanup or
-whole-project deletion. Reusing the former project was rejected because the owner chose a new
+an exact deletion manifest. M14 becomes dependency-ready when M12 completes and is independent of
+M13 production activation and M13.1 App Platform whole-generation rollback/restoration
+qualification. M12 may retain a preliminary read-only inventory and draft manifest as supporting
+planning input, but those artifacts neither start M14 nor authorize cleanup; M14 must refresh
+provider and external-system state when its execution begins. M13 and M13.1 neither gate nor
+authorize former-project cleanup. M12 staging adoption, M13 production activation, and M13.1
+lifecycle qualification authorize neither cleanup nor whole-project deletion. Reusing the former
+project was rejected because the owner chose a new
 project and accepted loss of the former Principal and data; importing former edge resources was
 rejected because the old DNS and deployment are unavailable and no continuity outcome is required.

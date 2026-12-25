@@ -1,6 +1,7 @@
 # AI Finance Assistant — System design
 
-Version 1.50 | Status: Product baseline, completed M12 staging adoption, and active M13 production design | 2026-12-08
+Version 1.52 | Status: Product baseline, completed M12 staging adoption, active M13 production
+design, and independent planned M13.1/M14 successors | 2026-12-21
 
 ## 1. Architecture principles
 
@@ -708,7 +709,8 @@ unavailable or stale verification material fails closed.
 Finance derives the Application Principal from the verified platform issuer and subject. Platform
 Membership is coarse admission only; Finance remains authoritative for Principal status,
 owner/viewer roles, provider rights, ownership, and resource authorization. The current product has
-no Feature Entitlement or feature-hiding behavior: through M12–M14 the only admitted owner receives
+no Feature Entitlement or feature-hiding behavior: through M12–M14, including M13.1, the only
+admitted owner receives
 the complete implemented live feature set. A future Finance permission may gate only
 market-data-backed features; model and news provider use is outside that future boundary.
 Email is optional display metadata, never identity or authority. Finance first emits the complete
@@ -841,7 +843,7 @@ rollback. M12-W6 may qualify the distinct accepted-main live staging Release wit
 Platform rollback/restoration result. M13 may separately qualify production activation without
 claiming that lifecycle result.
 
-After M13, M14 uses App Platform's canonical `platform-qualify` operator command as a separate
+After M13, M13.1 uses App Platform's canonical `platform-qualify` operator command as a separate
 whole-generation rollback/restoration gate. That command binds the exact accepted Platform source
 and active Registration Generation digest, activates the reviewed live-enabled predecessor only
 after exact confirmation, exercises it, requires a second exact confirmation to restore the
@@ -850,7 +852,7 @@ validate as `qualification-evidence.v1`, name `source_authority=accepted`, bind 
 `source_revision` and `registration_generation_digest`, record a provider-verified passing
 `lifecycle-rollback` check, and return `verdict=qualified`. Finance accepts schema digest
 `sha256:d011f1442b426d3728aa8c2e674667252fe8b3aa635af9b21f53805aa8fb24dd`
-for that M14 boundary. Passing it does not retroactively qualify the staging or production
+for that M13.1 boundary. Passing it does not retroactively qualify the staging or production
 Application Release.
 
 Finance does not import or call App Platform internal modules to bypass the public ownership
@@ -860,7 +862,7 @@ family and is referenced by canonical digest. Finance retains the exact prerequi
 Integration Bundle and its independently returned digest as transaction input. Platform handoff,
 registration, active-generation, and platform-qualification results remain authoritative in the
 App Platform repository; Finance reads them in place through the documented operator surfaces
-when the M14 lifecycle gate is required. The bundle digest must match the received bytes before
+when the M13.1 lifecycle gate is required. The bundle digest must match the received bytes before
 Finance projects or imports the document.
 
 Project setup and application deployment both load only the operator-selected project identity,
@@ -1103,7 +1105,8 @@ production Release Qualification binds an exact Finance `main` revision and its 
 capability, registration, and qualification-record digests. Before production activation, that
 selected runtime lineage must have successful credential-free and live Candidate baselines.
 Staging or Candidate evidence never by itself qualifies production or authorizes production DNS.
-M14 begins only after M13 completes. It separately qualifies App Platform whole-generation
-rollback/restoration, then refreshes any preliminary former-project inventory recorded during M12
-and permits deletion only from an exact owner-approved manifest. Neither M12/M13 Release evidence
-nor M14 lifecycle evidence authorizes cleanup.
+M13.1 begins only after M13 completes and separately qualifies App Platform whole-generation
+rollback/restoration. M14 is independently dependency-ready after M12, refreshes any preliminary
+former-project inventory when its execution begins, and permits deletion only from an exact
+owner-approved manifest. M13 and M13.1 neither gate nor authorize M14. No M12/M13 Application
+Release evidence or M13.1 lifecycle evidence authorizes cleanup.

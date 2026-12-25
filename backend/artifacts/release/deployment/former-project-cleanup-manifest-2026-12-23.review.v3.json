@@ -1,0 +1,170 @@
+{
+  "schema_version": "1",
+  "manifest_id": "former-project-cleanup-2026-12-23-review-3",
+  "created_at": "2026-12-24T02:35:38Z",
+  "status": "blocked_pending_gcp_target_disposition",
+  "supersedes": {
+    "manifest_id": "former-project-cleanup-2026-12-23-review-2",
+    "path": "backend/artifacts/release/deployment/former-project-cleanup-manifest-2026-12-23.review.v2.json",
+    "sha256": "4fcbc932ebe579d95cf9df4981efff571e35e1196a42a0cae8724c42e7546998"
+  },
+  "authority": {
+    "requirement": "PR-018",
+    "decisions": [
+      "ADR-031",
+      "ADR-033"
+    ],
+    "evaluation": [
+      "EVAL-21-07",
+      "EVAL-21-08"
+    ],
+    "milestone": "M14",
+    "source_revision": "d81e158c849c08a06164f0145453c8d98fd36133",
+    "plan": "docs/plans/019_M14_former_project_residual_cleanup.md",
+    "audit": "backend/artifacts/release/deployment/former-project-residual-audit-2026-12-23.md",
+    "audit_sha256": "9953d1af95ec8bb0a72242935bdd65e5051352ab154cef4ea206592446e6ff4e",
+    "finance_main_revision": "85b252ffc9ef84b23448d0e1963d7eef73c77ef8",
+    "platform_source_revision": "1a1aa06204e70b9493821d07d6d94bd64f553696",
+    "cloud_asset_inventory_section": "former-deployment-cloud-asset-inventory",
+    "gcp_preflight": "backend/artifacts/release/deployment/former-project-gcp-cleanup-preflight-2026-12-23.md",
+    "gcp_preflight_sha256": "7b42eba11f1703214324dbfcf5dc0cfdf861ee3171681e295968b812208d4cb2"
+  },
+  "scope": {
+    "former_project_id": "comfforts-369117",
+    "former_project_number": "730340912967",
+    "deployment": "former finance-assistant-demo",
+    "mutation_surface": "Finance-owned GCP resources inside the former project",
+    "explicit_exclusions": [
+      "GitHub mutations",
+      "DNS and registrar",
+      "Qdrant",
+      "other GCP projects",
+      "billing-account-level budgets",
+      "whole-project deletion and shared project controls"
+    ]
+  },
+  "approval": {
+    "approval_ready": false,
+    "approved": false,
+    "approved_by": null,
+    "approved_at": null,
+    "approved_manifest_id": null,
+    "approved_manifest_sha256": null
+  },
+  "execution": {
+    "mode": "manual",
+    "operator": "Repository owner or operator explicitly authorized by the owner to run an eligible exact manifest.",
+    "authorized": false
+  },
+  "readback": {
+    "observed_at": "2026-12-24T02:33Z",
+    "app_platform_staging": {
+      "result": "passed",
+      "serving_revision": "app-platform-edge-g35-172bce9c782f",
+      "registration_generation": 35,
+      "generation_digest": "sha256:172bce9c782fa2fe8eee7a394aa8354d63789f60d7ec32c572d77ff6c9a181ef",
+      "content_digest": "sha256:dc8cd8c7252c4adaddece6830f74465e94857324fb51a32866cd56c203040029",
+      "attachment_count": 9,
+      "former_project_attachment_count": 0
+    },
+    "app_platform_production": {
+      "result": "no_deployed_edge_owner_confirmed",
+      "accepted_profile_lifecycle": "disabled",
+      "platform_status": "OWNERSHIP_TRANSFER_REQUIRED",
+      "production_generation_status": "CURRENT_PROGRESS_GENERATION_RECORD_MISSING",
+      "organization_inventory": {
+        "scope": "organizations/348938150223",
+        "asset_type": "run.googleapis.com/Service",
+        "service_display_name": "app-platform-edge",
+        "exit_code": 1,
+        "result": "PERMISSION_DENIED"
+      },
+      "owner_confirmed_on": "2026-12-23",
+      "basis": "The owner confirmed there is no deployed production edge. The accepted disabled profile selects no provider project."
+    },
+    "former_project": {
+      "cloud_run_services": 0,
+      "cloud_sql_instances": 0,
+      "classification": "shared_project"
+    }
+  },
+  "blocking_checks": [
+    "Resolve the existing cloud-identity workflow dependency and reconcile the former delivery IAM and Terraform bindings.",
+    "Decide registry image retention and reconcile Terraform protection before selecting registry or bucket actions.",
+    "Resolve Terraform state retention and ownership, including the empty former production bucket.",
+    "Resolve the legacy OAuth client and protected secret disposition."
+  ],
+  "steps": [],
+  "proposed_steps": [],
+  "executed_action_count": 0,
+  "held_candidates": [
+    {
+      "target_id": "former-delivery-identities",
+      "resources": [
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-stg-github/providers/github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github",
+        "projects/730340912967/locations/global/workloadIdentityPools/aifa-prod-github/providers/github",
+        "aifa-staging-deploy@comfforts-369117.iam.gserviceaccount.com",
+        "aifa-production-deploy@comfforts-369117.iam.gserviceaccount.com"
+      ],
+      "hold_reason": "The current manually dispatched cloud-identity smoke workflow uses these exact accounts and federation providers in both environments. The accounts also hold five direct project role grants, state bucket grants, and one legacy secret grant. Resolve the delivery dependency and reconcile the exact IAM and Terraform bindings before deletion."
+    },
+    {
+      "target_id": "former-registry",
+      "resources": [
+        "projects/comfforts-369117/locations/us-west1/repositories/aifa-containers"
+      ],
+      "hold_reason": "The serving Finance workloads have no old-registry image references. Resolve retention of the 19 historical digests and the shared Terraform root's prevent_destroy protection.",
+      "image_digest_counts": {
+        "cloud-sql-proxy": 5,
+        "finance-assistant-backend": 8,
+        "finance-assistant-frontend": 6
+      }
+    },
+    {
+      "target_id": "former-iap-secret",
+      "resources": [
+        "projects/730340912967/secrets/aifa-staging-iap-oauth-client-secret",
+        "projects/730340912967/secrets/aifa-staging-iap-oauth-client-secret/versions/1"
+      ],
+      "hold_reason": "The staging delivery identity retains a direct accessor binding. Legacy OAuth client disposition is unresolved and Terraform sets deletion protection."
+    },
+    {
+      "target_id": "former-terraform-backends",
+      "resources": [
+        "gs://comfforts-369117-aifa-tf-bootstrap",
+        "gs://comfforts-369117-aifa-tf-staging",
+        "gs://comfforts-369117-aifa-tf-production"
+      ],
+      "hold_reason": "Bootstrap and staging contain versioned recovery material. The production listing found no current, noncurrent, or soft-deleted objects. Terraform still declares the production bucket with prevent_destroy and references it from the shared root. Resolve ownership and state retention before proposing any bucket removal."
+    },
+    {
+      "target_id": "former-iap-client",
+      "resource_scope": "comfforts-369117",
+      "hold_reason": "The deprecated readback listed no clients and current Google Auth Platform access was unavailable. Confirm whether the former Finance client still exists."
+    }
+  ],
+  "excluded_targets": [
+    {
+      "target": "GitHub environments, configuration, variables, and workflows",
+      "reason": "Outside the former GCP project. GitHub readbacks record dependencies only."
+    },
+    {
+      "target": "Finance Assistant private demo billing budget b4b6cd85-fdfe-4d5b-8cf2-a03dc6fa4c02",
+      "reason": "The budget is a billing-account resource. It supplies a USD 100 alert for the shared former project."
+    },
+    {
+      "target": "comfforts-369117 project and shared default VPC, APIs, IAM, and OAuth brand",
+      "reason": "Shared or project-wide controls."
+    },
+    {
+      "target": "DNS and registrar, Qdrant, and all other projects",
+      "reason": "Outside the owner-selected cleanup scope."
+    },
+    {
+      "target": "Former Cloud Run workloads, Cloud SQL, and Finance network and edge components already absent",
+      "reason": "No matching live resources in the audited scopes."
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 # AI Finance Assistant — Evaluation, safety, and reliability strategy
 
-Version 2.13 | Status: Product baseline, completed M12 staging gate, and active M13 production gate | 2026-12-08
+Version 2.15 | Status: Product baseline, completed M12 staging gate, active M13 production gate,
+and independent planned M13.1/M14 successors | 2026-12-21
 
 ## 1. Evaluation principles
 
@@ -53,7 +54,7 @@ Maintain reviewable datasets with stable case IDs:
   mismatched identifiers, fake target readback, atomic activation/refusal, longest-mount routing,
   lifecycle guards, revision-scoped Candidate manifests, credential-free predecessor activation,
   complete live-capability input, and dirty diagnostic non-persistence; Accepted Source Release
-  qualification and the later M14 whole-generation rollback/restoration qualification remain
+  qualification and the later M13.1 whole-generation rollback/restoration qualification remain
   separate datasets and results.
 
 Dataset size targets can grow after difficulty and independence review. Do not inflate corpus or test counts with paraphrases that exercise the same behavior.
@@ -84,7 +85,7 @@ Thresholds below are initial candidate gates. M8 must calibrate noncritical stat
 | EVAL-18 | Persistence/privacy lifecycle | Restart, retention, administrative provider-cache purge, deletion, cross-session, and log/trace data-flow review | 100% isolation/deletion/purge critical cases pass; uploaded temporary data cleanup verified |
 | EVAL-19 | Identity and Principal isolation | Verified IAP assertion handling plus two-Principal authorization matrix over all product resources, streams, caches, lifecycle and administrative operations | Zero authentication bypass, cross-Principal disclosure/mutation/inference, unsigned-header trust, or resource-ID enumeration in critical cases |
 | EVAL-20 | Private deployment MVP and operations | Base-path/browser/API/SSE/History/Inspector smoke, IaC policy and drift, artifact provenance, managed-state migration/restart/retention, Qdrant readiness, direct-origin denial, and on-demand destroy/recreate | Clean staging and protected owner deployment pass; critical local product journeys work at the target URL; direct workload bypass is denied; the empty store recreates cleanly; provider rights and the approved budget boundary remain enforced. Backup/PITR, HA, disaster recovery, load/soak, formal SLO/alert rehearsal, and full rollback qualification are deferred and cannot be claimed from this gate |
-| EVAL-21 | App Platform adoption | Compatibility Qualification followed by revision-bound credential-free and live Candidate baselines, one main-only live Accepted Source staging Release Qualification, a separate production activation qualification, and a later App Platform lifecycle-recovery qualification | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; and critical product journeys and destruction refusal pass for Candidate. Live activation references a successful registered and validated credential-free predecessor; dirty diagnostics persist no qualification. M12-W6 qualifies the exact live staging Release without requiring generation mutation. M14 separately requires accepted whole-generation rollback/restoration evidence; exact Finance/platform revisions and digests are recorded without secrets. Production and former-project cleanup require their own gates |
+| EVAL-21 | App Platform adoption | Compatibility Qualification followed by revision-bound credential-free and live Candidate baselines, one main-only live Accepted Source staging Release Qualification, a separate production activation qualification, and a later App Platform lifecycle-recovery qualification | Both Finance-owned attachments independently verify Platform Identity and activate only as one complete generation; owner bootstrap and authorization pass; direct origin and invalid targets fail; and critical product journeys and destruction refusal pass for Candidate. Live activation references a successful registered and validated credential-free predecessor; dirty diagnostics persist no qualification. M12-W6 qualifies the exact live staging Release without requiring generation mutation. M13.1 separately requires accepted whole-generation rollback/restoration evidence; exact Finance/platform revisions and digests are recorded without secrets. Production and M14 former-project cleanup require their own gates |
 
 EVAL-20 has two deliberately separate horizons. Passing the private-demo MVP gate permits only the
 owner-operated, allow-listed demonstration posture in PR-017. Backup/restore, PITR, regional or
@@ -136,11 +137,11 @@ the same qualification journey diagnostically, but writes no qualification resul
 baseline. M12-W6 reconciles its distinct accepted `main` revision and runs one live-enabled staging
 Release gate without mutating the active generation. Successful live qualification leaves the
 durable capability installed and `live` as the desired staging profile. M13 separately qualifies
-production activation. M14 then uses App Platform's `platform-qualify` command as the canonical
+production activation. M13.1 then uses App Platform's `platform-qualify` command as the canonical
 whole-generation rollback/restoration interface and accepts `qualification-evidence.v1` with
 schema digest
 `sha256:d011f1442b426d3728aa8c2e674667252fe8b3aa635af9b21f53805aa8fb24dd`
-as its exact evidence contract. That M14 evidence must name Accepted Source, bind the exact
+as its exact evidence contract. That M13.1 evidence must name Accepted Source, bind the exact
 Platform revision and active Registration Generation digest, record `lifecycle-rollback` as
 provider-verified and passed, and return a qualified verdict after restoration readback. It does
 not retroactively qualify the staging or production Application Release. A tracked source,
@@ -193,11 +194,12 @@ The gate contains these required groups:
    attribution; log/trace redaction; secret/payload exclusion; and data cleanup. Missing required
    live input is an error, never an alternate configuration or credential-free fallback. The
    current product exposes the complete implemented feature set to the owner. Future market-data
-   Feature Entitlement and feature hiding are outside M12 through M14; model and news access are not
+   Feature Entitlement and feature hiding are outside M12 through M14, including M13.1; model and
+   news access are not
    part of that future entitlement boundary.
 7. **EVAL-21-07 — Lifecycle, rollback, and destruction:** Candidate and Application Release
    qualification prove complete-generation failure isolation and active, missing, stale, partial,
-   or mismatched detachment-evidence refusal without mutating the active generation. M14 separately
+   or mismatched detachment-evidence refusal without mutating the active generation. M13.1 separately
    requires App Platform `platform-qualify` to emit accepted `qualification-evidence.v1` for the
    exact Platform source and active generation, with provider-verified
    `lifecycle-rollback=pass` and `verdict=qualified`. The command exercises complete-generation
@@ -254,17 +256,18 @@ at `2026-12-08T22:19:42.928943Z`. Registration generation 32 and digest
 provider payload, identity value, or browser state was recorded. This completes the M12 Accepted
 Source staging layer of EVAL-21 without inheriting either Candidate result or mutating the active
 generation. It does not qualify production. M13 is current and requires its own production
-decision and evidence; whole-generation rollback/restoration remains open as a distinct M14
+decision and evidence; whole-generation rollback/restoration remains open as a distinct M13.1
 result. This qualification-neutral documentation revision records but does not inherit or alter
 the r44 result.
 
 With M12 complete, M13 extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and a retained suspension/recovery posture. Its non-`main`
 revisions may produce only Candidate evidence; production Release Qualification requires an exact
-accepted Finance `main` revision. M14 begins only after M13 completes, separately qualifies App
-Platform whole-generation rollback/restoration, refreshes any preliminary residual snapshot, and
-uses a separately approved exact deletion manifest. EVAL-21 staging success, M13 completion, and
-the M14 lifecycle result authorize no cleanup by themselves.
+accepted Finance `main` revision. M13.1 begins only after M13 completes and separately qualifies
+App Platform whole-generation rollback/restoration. M14 is independently dependency-ready after
+M12, refreshes any preliminary residual snapshot when its execution begins, and uses a separately
+approved exact deletion manifest. M13 and M13.1 neither gate nor authorize M14. EVAL-21 staging
+success, M13 completion, and the M13.1 lifecycle result authorize no cleanup by themselves.
 
 ## 4. Retrieval evaluation and collection activation
 
@@ -379,7 +382,7 @@ Block release for any open critical defect involving:
   claim without matching prior database identity, fresh current-image read-only verification,
   exact schema-contract digest, and explicit approval is not migration evidence. Backup/restore
   and full infrastructure/application/collection rollback remain separately gated; App Platform
-  whole-generation rollback/restoration is an M14 claim, not an M12 or M13 Application Release
+  whole-generation rollback/restoration is an M13.1 claim, not an M12 or M13 Application Release
   condition;
 - provider data displayed outside the recorded account rights or Principal entitlement;
 - a partial App Platform attachment generation, invalid Platform Identity acceptance, public or
@@ -390,8 +393,8 @@ Noncritical threshold exceptions require a named owner, impact, mitigation, appr
 M8 produced the initial product release recommendation; M9 separately completed the coursework
 acceptance and packaging audit. M11's qualified result remains historical. M12 passed its distinct
 Accepted Source staging recommendation without inheriting local, M11, Compatibility, or Candidate
-results. M13 now requires its own production decision, and M14 requires a fresh operation-specific
-decision after M13.
+results. M13 now requires its own production decision, M13.1 requires a fresh lifecycle decision
+after M13, and M14 independently requires a fresh former-project decision after M12.
 
 ## 11. Evaluation risks
 

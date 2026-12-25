@@ -1,7 +1,7 @@
 # App Platform migration implementation plan
 
 Status: **Supporting review — superseded as authority by PR-018, ADR-031 through ADR-036,
-M12 through M14, and EVAL-21**
+M12 through M14 including M13.1, and EVAL-21**
 
 Reviewed: 2026-11-28
 
@@ -11,10 +11,11 @@ This review reconciled the Finance migration packet with the then-current Financ
 baselines and the owner's 2026-11-27 and 2026-11-28 direction. Its analysis informed the adopted
 Finance authority, but this file no longer owns implementation sequencing or acceptance. Use
 [M12](../plans/016_M12_app_platform_staging_adoption.md) for staging adoption,
-[M13](../plans/017_M13_app_platform_production_activation.md) for production activation, and
-[M14](../plans/018_M14_former_project_residual_audit_and_cleanup.md) for separate App Platform
-rollback/restoration qualification, former-project audit, and separately authorized cleanup. No
-cloud operation is authorized by this review.
+[M13](../plans/017_M13_app_platform_production_activation.md) for production activation,
+[M13.1](../plans/018_M13_1_app_platform_rollback_restoration_qualification.md) for separate App
+Platform rollback/restoration qualification, and
+[M14](../plans/019_M14_former_project_residual_cleanup.md) for the former-project audit
+and separately authorized cleanup. No cloud operation is authorized by this review.
 
 This superseded review retains its original Finance Slice labels as historical source terminology.
 They are not current Finance Work-Item identifiers. Current M12 delivery increments use `M12-Wn`
@@ -35,8 +36,9 @@ adopted authority is:
   binding to exact Platform Integration Bundle network references;
 - `M12` — new-project staging adoption and qualification;
 - `M13` — separately qualified production activation;
-- `M14` — post-M13 App Platform rollback/restoration qualification, former-project residual audit,
-  and separately authorized cleanup; and
+- `M13.1` — post-M13 App Platform rollback/restoration qualification;
+- `M14` — former-project residual audit and separately authorized cleanup, independently
+  dependency-ready after M12; and
 - `EVAL-21` — App Platform adoption and migration gate.
 
 Existing `QR-001` through `QR-015` continue to apply. Completed M11 delivery reports and evidence
@@ -92,7 +94,8 @@ cross-project IAM/network readback, product-parity qualification, provider-right
 detach-before-destroy lifecycle safety.
 
 ADR-036 and the current M12 plan additionally clarify that Feature Entitlement is not implemented
-or evaluated in M12 through M14. The only planned entitlement boundary is future Finance-owned
+or evaluated in M12 through M14, including M13.1. The only planned entitlement boundary is future
+Finance-owned
 permission for market-data-backed features; model and news providers are outside it. They also
 replace this review's single-revision credential-free/live assumption with independently
 source-bound staging successors and production-only exact-runtime pinning.

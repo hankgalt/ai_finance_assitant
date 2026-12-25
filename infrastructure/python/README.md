@@ -518,7 +518,7 @@ transition, owner bootstrap, detachment, destruction, generation rollback, or re
 Candidate result is neither Accepted Source staging evidence nor production qualification.
 Successful live qualification leaves the deployed live profile unchanged. Accepted Source Release
 qualification remains M12-W6 work; App Platform whole-generation rollback/restoration is a
-separate M14 gate. Candidate/dirty and Release use distinct entry points and immutable results; no
+separate M13.1 gate. Candidate/dirty and Release use distinct entry points and immutable results; no
 Candidate result is relabeled or inherited by a Release.
 
 After an exact clean Finance `main` Release is deployed, registered, and validated against an
@@ -536,7 +536,7 @@ profile, providers, budgets, quota effects, persistence, and non-mutation bounda
 the same registration, readback, denial, provider, product, privacy, accessibility, and cleanup
 journey and writes mode-0600 `qualification/release-result.v1.json`. An exact rerun returns that
 result as `unchanged`. The command never calls `platform-qualify`, changes the active generation,
-or proves rollback/restoration; that lifecycle qualification remains M14.
+or proves rollback/restoration; that lifecycle qualification remains M13.1.
 
 After foundation and knowledge qualification, run the database stages separately and in order:
 

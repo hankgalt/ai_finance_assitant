@@ -547,6 +547,7 @@ class CandidateQualificationResult(_ClosedModel):
             "future market-data Feature Entitlement is not implemented or qualified",
             "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
             "App Platform whole-generation rollback and restoration are deferred to M14",
+            "App Platform whole-generation rollback and restoration are deferred to M13.1",
         ],
         ...,
     ]
@@ -638,11 +639,19 @@ class CandidateQualificationResult(_ClosedModel):
                 *expected_limitations,
                 "whole-generation rollback and restoration are deferred to the M12-W6 entry gate",
             )
-        current_limitations = (
+        previous_limitations = (
             *expected_limitations,
             "App Platform whole-generation rollback and restoration are deferred to M14",
         )
-        if self.limitations not in {legacy_limitations, current_limitations}:
+        current_limitations = (
+            *expected_limitations,
+            "App Platform whole-generation rollback and restoration are deferred to M13.1",
+        )
+        if self.limitations not in {
+            legacy_limitations,
+            previous_limitations,
+            current_limitations,
+        }:
             raise ValueError("Candidate qualification limitations are incomplete or unordered")
         return self
 
@@ -701,6 +710,7 @@ class ReleaseQualificationResult(_ClosedModel):
             "owner-only Release qualification; ordinary-user admission remains unqualified",
             "future market-data Feature Entitlement is not implemented or qualified",
             "App Platform whole-generation rollback and restoration are deferred to M14",
+            "App Platform whole-generation rollback and restoration are deferred to M13.1",
             "staging Release qualification does not qualify production activation",
         ],
         ...,
@@ -742,13 +752,19 @@ class ReleaseQualificationResult(_ClosedModel):
             raise ValueError("Release qualification outcomes are incomplete or unordered")
         if self.failures or self.warnings or self.skips:
             raise ValueError("qualified Release result cannot contain unresolved findings")
-        expected_limitations = (
+        previous_limitations = (
             "owner-only Release qualification; ordinary-user admission remains unqualified",
             "future market-data Feature Entitlement is not implemented or qualified",
             "App Platform whole-generation rollback and restoration are deferred to M14",
             "staging Release qualification does not qualify production activation",
         )
-        if self.limitations != expected_limitations:
+        current_limitations = (
+            "owner-only Release qualification; ordinary-user admission remains unqualified",
+            "future market-data Feature Entitlement is not implemented or qualified",
+            "App Platform whole-generation rollback and restoration are deferred to M13.1",
+            "staging Release qualification does not qualify production activation",
+        )
+        if self.limitations not in {previous_limitations, current_limitations}:
             raise ValueError("Release qualification limitations are incomplete or unordered")
         return self
 
