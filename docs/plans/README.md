@@ -13,7 +13,7 @@ acceptance gates, or delivery records.
 
 ## Current repository work status
 
-Status snapshot: 2026-12-24
+Status snapshot: 2026-12-25
 
 - **Completed milestone:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W6
   are complete. Candidate r35 remains the exact one-time credential-free baseline and Candidate r42
@@ -27,11 +27,14 @@ Status snapshot: 2026-12-24
 - **Milestone in progress:** M13 — App Platform production activation. M12 now satisfies the exact
   staging entry gate, but no production project, state, route, registration, DNS/TLS publication,
   Candidate, or Release has been selected, changed, or qualified by this documentation update.
-- **Current work:** Review and select the M13 production project, state, database, knowledge,
+- **Next Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md).
+  Implement and verify the staging preview after image publication. Deletion and production
+  adoption have separate approval gates.
+- **Current M13 work:** Review and select the production project, state, database, knowledge,
   secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
   Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been
   approved; do not infer one from the milestone transition.
-- **Immediate next step:** Resolve every M13 dependency and entry decision before authorizing any
+- **Next M13 step:** Resolve every dependency and entry decision before authorizing any
   production mutation. Staging evidence is input only and cannot qualify production.
 - **Next milestone:** M13.1 begins only after M13 completes and separately qualifies App Platform
   whole-generation rollback/restoration.
@@ -51,7 +54,8 @@ Status snapshot: 2026-12-24
 - **In progress:** An adopted milestone has started but has not passed all acceptance gates.
 - **Planned — not implemented:** The milestone is adopted and sequenced, but no implementation
   delivery record exists.
-- **Next:** Repository work should begin here when no adopted milestone is in progress.
+- **Next:** The owner has selected this work for delivery. A work item may be next while a
+  milestone remains in progress.
 - **Supporting review:** Analysis retained as design input after its decisions have been adopted or
   superseded by current requirements, ADRs, design, plans, and evaluation gates.
 
@@ -72,6 +76,11 @@ parent milestone continues to own scope, exclusions, milestone dependencies, qua
 semantics, acceptance, and consolidated delivery history. The parent and Work-Item file must link
 each other and must not duplicate the delegated plan.
 
+For selected delivery maintenance outside a numbered milestone Work-Item, the
+[implementation-plan index](../04_implementation_plan.md#selected-delivery-maintenance) records
+the authorized scope. Its linked work-item file owns the slices and exit gate. The backlog
+entry links to that plan for current details.
+
 A planned milestone must not contain invented completion evidence. A completed milestone keeps its
 delivery record in the same file rather than creating a separate milestone report. Current product
 policies, research, machine contracts, and evidence artifacts remain in their capability-owned
@@ -84,6 +93,9 @@ locations and are linked rather than copied.
 - Active delegated Work-Item files use `<milestone>_W<number>_<short_scope>.md` under
   `docs/plans/work-items/` and are linked from their parent milestone and this dashboard while
   current. They are not separate milestones or delivery records.
+- Selected maintenance can retain its backlog ID in `BL-<number>-<short-scope>.md` under
+  `docs/plans/work-items/`. Link it from the backlog entry, implementation-plan index, and
+  this dashboard while it is selected.
 - A completed `.1` extension may share its parent's sequenced file when the dashboard links directly
   to a stable section anchor and both milestone records remain complete. Keep the historical
   sequence rows and identifiers; do not renumber later files to close filename gaps.

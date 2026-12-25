@@ -373,6 +373,10 @@ returns `unchanged` without a copy, Docker-configuration change, or record write
 state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or
 replaces them.
 
+[BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) plans a
+staging retention preview after image publication or reuse. The Work-Item plan owns the proposed
+Make interface, provider readbacks, and later removal approval gates.
+
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:
 
