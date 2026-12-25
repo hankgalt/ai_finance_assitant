@@ -17,7 +17,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
-	app-platform-image-retention-review \
+	app-platform-image-retention-review app-platform-image-retention-report \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
@@ -42,7 +42,8 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-source-check \
 	source-images-create app-platform-images-publish \
-	app-platform-image-retention-review app-platform-image-retention-check \
+	app-platform-image-retention-review app-platform-image-retention-report \
+	app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
 	app-platform-attachments-check app-platform-attachment-input-check \
@@ -495,6 +496,11 @@ app-platform-image-retention-review:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)"
+
+## List proposed staging image removals using an existing Finance publication.
+app-platform-image-retention-report:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)" --report-only
 
 ## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
 app-platform-image-retention-check:

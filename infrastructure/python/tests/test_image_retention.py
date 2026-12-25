@@ -23,6 +23,7 @@ from finance_assistant_infrastructure.image_retention import (
     Protection,
     RegistryImage,
     RegistryScope,
+    RetentionReadbackError,
     plan_package,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
@@ -72,9 +73,12 @@ def _write(path: Path, value: object) -> None:
 
 
 def _transaction(
-    store: OperatorRecordStore, *, kind: Literal["candidate", "release"], revision: int = 7
+    store: OperatorRecordStore,
+    *,
+    kind: Literal["candidate", "release", "dirty"],
+    revision: int = 7,
 ) -> operator.ReviewContext:
-    """Create an exact synthetic publication and integration record for either staging journey."""
+    """Create an exact synthetic publication and integration record for staging."""
 
     source = SOURCE if revision == 7 else "1" * 40
     runtime = build_runtime_profile(qualification_kind=kind, runtime_overrides={})
@@ -85,6 +89,7 @@ def _transaction(
             branch="main" if kind == "release" else "feat/staging-candidate",
             clean=True,
             pushed=True,
+            source_snapshot_digest=_digest(32) if kind == "dirty" else None,
         ),
         project_id=SCOPE.project,
         project_number=SCOPE.project_number,
@@ -352,6 +357,63 @@ def test_uncertain_scope_never_proposes_removal(tmp_path: Path, condition: str) 
     assert all(row.disposition != "proposed" for package in result.packages for row in package.rows)
 
 
+@pytest.mark.parametrize("coverage", ["missing", "unbound", "bound", "pin-file-missing"])
+def test_owner_pins_protect_diagnostic_images_and_bind_lifecycle_review(
+    tmp_path: Path, coverage: str
+) -> None:
+    """Protect owner-selected diagnostic digests and keep proposal authority fail-closed."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    pinned = _transaction(store, kind="dirty", revision=1)
+    path = (
+        store.root / "staging" / "image-retention" / SCOPE.project / SCOPE.region / "pins.v1.json"
+    )
+    pins = operator.RetentionPins(
+        contract_version=1,
+        environment="staging",
+        project_id=SCOPE.project,
+        project_number=SCOPE.project_number,
+        region=SCOPE.region,
+        repository="finance-containers",
+        deployments=(
+            operator.PublicationBinding(
+                deployment_id=pinned.intent.deployment_id,
+                image_publication_digest=document_digest(pinned.publication),
+            ),
+        ),
+    )
+    _write(path, pins.model_dump(mode="json"))
+    if coverage != "missing":
+        review_path = _review(store, context)
+        if coverage != "unbound":
+            review = json.loads(review_path.read_text(encoding="utf-8"))
+            review["pins_digest"] = document_digest(pins)
+            _write(review_path, review)
+    if coverage == "pin-file-missing":
+        path.unlink()
+
+    result = operator.preview(
+        context,
+        store,
+        StagingReadback(SCOPE, FakeReader()),
+        OperatorDiagnostics("test"),
+        clock=lambda: NOW,
+    )
+    assert result.pins_digest == (None if coverage == "pin-file-missing" else document_digest(pins))
+    for package, number in zip(result.packages, (1, 11), strict=True):
+        if coverage != "pin-file-missing":
+            row = next(row for row in package.rows if row.image.digest == _digest(number))
+            assert row.disposition == "protected"
+            assert row.reasons == ("operator pin",)
+        if coverage == "bound":
+            assert not package.blockers
+            assert any(row.disposition == "proposed" for row in package.rows)
+        else:
+            assert package.blockers
+            assert all(row.disposition != "proposed" for row in package.rows)
+
+
 def test_publication_drift_stops_the_deployment_preview(tmp_path: Path) -> None:
     """An actually missing source tag is a publication failure, independent of optional review."""
 
@@ -505,6 +567,79 @@ def test_cli_only_persists_an_acknowledged_private_preview(
         assert json.loads(text)["operator_decision"] == "acknowledged"
 
 
+@pytest.mark.parametrize("complete_coverage", [False, True])
+def test_standalone_report_lists_live_proposals_without_saving(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    complete_coverage: bool,
+) -> None:
+    """Print exact removals or coverage blockers using the same GET-only preview."""
+
+    def refuse_prompt() -> bool:
+        """Fail if the standalone report reaches the in-cycle acknowledgement."""
+
+        pytest.fail("standalone report prompted for acknowledgement")
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="release")
+    if complete_coverage:
+        _review(store, _transaction(store, kind="candidate", revision=1))
+    monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: FakeReader())
+    monkeypatch.setattr(operator, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(operator, "_acknowledge", refuse_prompt)
+
+    assert operator.main(["--deployment-id", context.intent.deployment_id, "--report-only"]) == 0
+    report = capsys.readouterr()
+    assert not report.err
+    assert context.intent.deployment_id in report.out
+    assert "Immutable tags: enabled" in report.out
+    assert f"{BACKEND}: 7 deployable versions" in report.out
+    assert f"{FRONTEND}: 7 deployable versions" in report.out
+    assert report.out.count(SCOPE.root) == 1
+    assert (
+        f"    {BACKEND}@{_digest(7)}\n      Uploaded: {NOW.isoformat()}  Tags: {SOURCE}\n"
+        in report.out
+    )
+    assert "selected publication" not in report.out
+    assert "finance-operator@example.test" not in report.out
+    assert not list((context.directory / "records").glob("image-retention-preview.*.v1.json"))
+    if complete_coverage:
+        assert report.out.count("1 proposed removals, 1 blocked by immutable tags") == 2
+        assert f"  Proposed removals (1)\n    {BACKEND}@{_digest(2)}\n" in report.out
+        assert f"  Proposed removals (1)\n    {FRONTEND}@{_digest(12)}\n" in report.out
+        assert f"  Blocked by immutable tags (1)\n    {BACKEND}@{_digest(3)}\n" in report.out
+        assert "Tags: legacy-tag, other-legacy-tag" in report.out
+        assert "Tags: untagged" in report.out
+    else:
+        assert report.out.count("0 proposed removals") == 2
+        assert "Proposals withheld:" in report.out
+        assert "  Withheld (" in report.out
+        assert "  Proposed removals (" not in report.out
+
+
+def test_standalone_report_requires_provider_authentication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Refuse before rendering if the exact deployment identity cannot authenticate."""
+
+    def unavailable(*_args: object) -> GcloudJsonReader:
+        """Raise the bounded expected readback failure from a synthetic auth adapter."""
+
+        raise RetentionReadbackError("gcloud readback authentication is unavailable")
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", unavailable)
+    assert operator.main(["--deployment-id", context.intent.deployment_id, "--report-only"]) == 2
+    report = capsys.readouterr()
+    assert not report.out
+    assert "gcloud readback authentication is unavailable" in report.err
+    assert "diagnostic_id=" not in report.err
+
+
 def test_http_adapter_logs_unexpected_failure_once_without_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -543,3 +678,15 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
     assert rendered.index("app-platform-image-retention-review") < rendered.index(
         'TERRAFORM_LAYER="foundation"'
     )
+
+
+def test_standalone_make_target_only_invokes_the_report() -> None:
+    """Expand the report recipe without invoking any other Make target or a provider."""
+
+    rendered = subprocess.check_output(
+        ["make", "-n", "app-platform-image-retention-report", "DEPLOYMENT_ID=synthetic"],
+        cwd=ROOT,
+        text=True,
+    )
+    assert len(rendered.splitlines()) == 2
+    assert 'image_retention_operator --deployment-id "synthetic" --report-only' in rendered

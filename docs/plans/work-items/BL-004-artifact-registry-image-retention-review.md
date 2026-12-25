@@ -55,6 +55,7 @@ keep every digest needed by a retained tag, runtime, or provenance binding.
 | Active or callable images | Current Cloud Run traffic, including split traffic and tagged zero-traffic revisions, plus configured Jobs and pending or running Executions that use either package. Resolve each reference to its digest. |
 | Rollback and recovery images | The selected retained Application Releases and Registration Generations, corroborated by Finance records and provider target readback. Keep the reviewed image until explicitly retired. |
 | In-flight and still-eligible Candidates | Exact source, deployment, and image bindings, including Candidate baselines still required for production selection. Retain a version until the applicable recovery or qualification authority releases its use. |
+| Explicit operator pins | Exact Finance publication, verified backend and frontend digests, and their revision tag bindings. An explicit pin can protect a diagnostic publication. |
 | Dependencies of retained images | Registry manifest and index relationships, including shared child manifests and required provenance references. Keep child manifests out of independent removal proposals. |
 
 Prove protection coverage for the environment across operator sessions and worktrees. Slice 1 uses
@@ -62,8 +63,10 @@ a current owner-reviewed, registry-scoped protection record because one checkout
 records cannot establish cross-session completeness. The operator validates the named Finance
 publications and accepted registration bindings against the exact registry and Cloud Run readback.
 See the [operator input and replay instructions](../../../infrastructure/python/README.md) for the
-private record format and freshness rule. A missing local record, an ambiguous tag or manifest, or a changed generation
-or traffic result blocks removal proposals for the affected package. A first deployment can report
+private record formats and freshness rule. Use an independent pin record for explicit owner
+selections and bind its canonical digest to the complete lifecycle review before offering proposals.
+Missing evidence, ambiguous tags or manifests, or changed generation or traffic results block
+removal proposals for the affected package. A first deployment can report
 no live protection only when provider and lifecycle evidence agree. Mark older tagged versions
 blocked by provider policy while the repository uses immutable tags.
 [Artifact Registry tag rules](https://docs.cloud.google.com/artifact-registry/docs/docker/names#container_image_versions)
@@ -75,6 +78,7 @@ blocked by provider policy while the repository uses immutable tags.
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
 | `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Insert the retention review after successful publication or verified reuse and before foundation. Candidate and accepted-main Release reuse the same step. |
 | `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
+| `app-platform-image-retention-report DEPLOYMENT_ID=<id>` | Standalone read-only report from an existing published staging Candidate or Release. Use its validated publication to select the registry and protect its images. Collect fresh registry, runtime, pin, and lifecycle evidence and print the preview without prompting or writing a record. |
 | `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
 
 | Module or existing seam | Responsibility |
@@ -88,7 +92,9 @@ The read-only `preview` interface accepts the exact deployment context and injec
 provider readback, diagnostics, and clock. It returns a `RetentionPreview` containing
 the verified scope and source, observation time, coverage, and per-package results. Each result
 shows protected and retained digests with reasons, remaining capacity or overflow, exact proposed
-removals, and any provider blockers. Rows include the full image reference, tags, and upload time.
+removals, and any provider blockers. The in-cycle preview includes the full image reference, tags,
+and upload time. The standalone report shows the registry once, groups images by review outcome,
+and displays only each image's tags, `package@sha256:...` label, and upload time.
 The later mutation interface takes one typed, purpose-bound approval of the canonical removal plan
 and returns verified outcomes for that plan. Use a single-use approval limited to the current
 operator session. Require a distinct removal confirmation after publication approval or preview
@@ -120,7 +126,9 @@ expected refusals and correlation of unexpected provider errors.
    proposed removals, and blocked rows. A blocked or skipped review produces a bounded result.
 3. In preview mode, offer the Human Operator (HO) an optional acknowledgement with skip as the
    default. A replay collects fresh evidence. The deployment proceeds through its ordinary gates
-   after an acknowledged, skipped, or blocked preview.
+   after an acknowledged, skipped, or blocked preview. For an ad hoc review, the standalone
+   report can use a previously published deployment without checking out its source or starting a
+   deployment. The standalone report has no qualification status.
 4. Once deletion is separately enabled, show and require explicit HO approval of the exact
    environment, repository, package, digest and tag list, bound to the plan digest. A non-interactive
    run skips deletion. Establish a shared exclusion mechanism with publication, image selection,
@@ -159,7 +167,8 @@ the pre-merge Candidate result.
 - Run the focused retention check and existing infrastructure and delivery gates. Test per-package
   counting and ordering, duplicate tags, wrapper and shared manifests, protected overflow,
   active traffic and tagged revisions, Job and Candidate references, and missing or stale
-  retention evidence. Cover unchanged publication and preview replay through their Make paths.
+  retention evidence. Cover unchanged publication, preview replay, and standalone reporting
+  through their Make paths.
 - Before enabling deletion, use deterministic adapters to prove exact approval binding, refusal on
   drift or an unavailable exclusion mechanism, no mutation on skip or ambiguity, protected digest
   survival, and bounded recovery from partial removal and verification errors.

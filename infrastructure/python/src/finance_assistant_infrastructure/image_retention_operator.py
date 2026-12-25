@@ -1,4 +1,4 @@
-"""Run the staging image retention preview after successful Finance publication."""
+"""Preview staging image retention in-cycle or from an existing Finance publication."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ import json
 import os
 import stat
 import sys
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, TextIO
+from typing import Any, Literal, TextIO
 from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
@@ -30,6 +31,7 @@ from finance_assistant_infrastructure.image_publication import (
 from finance_assistant_infrastructure.image_retention import (
     PACKAGE_NAMES,
     REPOSITORY,
+    Disposition,
     PackagePreview,
     Protection,
     RegistryImage,
@@ -70,19 +72,24 @@ class PublicationBindingError(RetentionReadbackError):
     """The exact image publication required by this deployment cannot be confirmed."""
 
 
-class ReviewedDeployment(BaseModel):
-    """One named Finance deployment selected for registry-scoped protection."""
+class PublicationBinding(BaseModel):
+    """One exact Finance image publication selected for protection."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     deployment_id: DeploymentId
     image_publication_digest: Digest
+
+
+class ReviewedDeployment(PublicationBinding):
+    """One publication protected by a reviewed deployment lifecycle role."""
+
     purpose: Literal["active", "rollback", "candidate", "pending"]
     registration_generation_digest: Digest | None = None
 
 
-class ProtectionReview(BaseModel):
-    """The operator's current, complete declaration of cross-session lifecycle references."""
+class RetentionRecordScope(BaseModel):
+    """Exact staging registry scope shared by private retention inputs."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -92,9 +99,30 @@ class ProtectionReview(BaseModel):
     project_number: str
     region: str
     repository: Literal["finance-containers"]
+
+    def matches(self, scope: RegistryScope) -> bool:
+        """Check the validated scope without accessing provider or local state."""
+
+        return (self.project_id, self.project_number, self.region) == (
+            scope.project,
+            scope.project_number,
+            scope.region,
+        )
+
+
+class RetentionPins(RetentionRecordScope):
+    """Owner-selected publications that remain protected independently of lifecycle review."""
+
+    deployments: tuple[PublicationBinding, ...]
+
+
+class ProtectionReview(RetentionRecordScope):
+    """The operator's current, complete declaration of cross-session lifecycle references."""
+
     reviewed_at: AwareDatetime
     complete_registry_scope_reviewed: Literal[True]
     deployments: tuple[ReviewedDeployment, ...]
+    pins_digest: Digest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +141,7 @@ class RetentionPreview:
 
     observed_at: str
     protection_review_digest: str | None
+    pins_digest: str | None
     immutable_tags: bool | None
     packages: tuple[PackagePreview, ...]
 
@@ -226,6 +255,85 @@ def _verify_registration(
         )
 
 
+def _registry_input(
+    store: OperatorRecordStore,
+    scope: RegistryScope,
+    filename: Literal["pins.v1.json", "protection.v1.json"],
+) -> dict[str, Any] | None:
+    """Read an optional bounded owner-private document within the exact registry scope."""
+
+    directory = store.root / "staging" / "image-retention" / scope.project / scope.region
+    path = directory / filename
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_uid != os.geteuid()
+        or metadata.st_size > 1024 * 1024
+        or not directory.resolve().is_relative_to(store.root.resolve())
+    ):
+        raise RetentionReadbackError("retention input is not a bounded private record")
+    return read_private_json(path, "registry retention input")
+
+
+def _bound_publication(
+    store: OperatorRecordStore, scope: RegistryScope, binding: PublicationBinding
+) -> tuple[Path, DeploymentIntent, ImagePublicationRecord]:
+    """Read the exact Finance publication and validate its scope and record digest."""
+
+    directory = store.find_deployment(binding.deployment_id)
+    intent = store.load_intent(directory)
+    publication = store.load_image_publication(directory)
+    if RegistryScope(
+        intent.project_id, intent.project_number, publication.region
+    ) != scope or binding.image_publication_digest != document_digest(publication):
+        raise RetentionReadbackError("retained deployment disagrees with its publication")
+    return directory, intent, publication
+
+
+def read_retention_pins(
+    store: OperatorRecordStore,
+    scope: RegistryScope,
+    inventory: dict[str, tuple[RegistryImage, ...]],
+    diagnostics: OperatorDiagnostics,
+) -> tuple[str | None, set[Protection]]:
+    """Verify optional owner pins against exact publications and live tag bindings.
+
+    This read-only input protects named digests even for diagnostic publications. It supplies no
+    lifecycle coverage or qualification evidence. Invalid pins block removal proposals.
+    """
+
+    try:
+        document = _registry_input(store, scope, "pins.v1.json")
+        if document is None:
+            return None, set()
+        pins = RetentionPins.model_validate(document)
+        if not pins.matches(scope) or len({b.deployment_id for b in pins.deployments}) != len(
+            pins.deployments
+        ):
+            raise RetentionReadbackError("operator pins select an unexpected scope or duplicate")
+        protection: set[Protection] = set()
+        for binding in pins.deployments:
+            _, intent, publication = _bound_publication(store, scope, binding)
+            try:
+                protection.update(
+                    _publication_protection(intent, publication, inventory, "operator pin")
+                )
+            except PublicationBindingError as error:
+                raise RetentionReadbackError(
+                    "operator pin disagrees with registry readback"
+                ) from error
+        return document_digest(pins), protection
+    except (OSError, ValidationError, OperatorRecordError) as error:
+        raise RetentionReadbackError("operator pins could not be verified") from error
+    except (RetentionReadbackError, UnexpectedInfrastructureError):
+        raise
+    except Exception as error:
+        raise diagnostics.unexpected("read-retention-pins", error) from error
+
+
 def _read_protection_review(
     store: OperatorRecordStore,
     context: ReviewContext,
@@ -233,6 +341,7 @@ def _read_protection_review(
     inventory: dict[str, tuple[RegistryImage, ...]],
     now: datetime,
     diagnostics: OperatorDiagnostics,
+    pins_digest: str | None,
 ) -> tuple[str, set[Protection], bool]:
     """Revalidate the registry-wide operator review and bind each named deployment to exact records.
 
@@ -242,31 +351,22 @@ def _read_protection_review(
     """
 
     scope = context.scope
-    review_root = store.root / "staging" / "image-retention" / scope.project / scope.region
-    path = review_root / "protection.v1.json"
     try:
-        metadata = path.lstat()
-        if (
-            not stat.S_ISREG(metadata.st_mode)
-            or metadata.st_uid != os.geteuid()
-            or metadata.st_size > 1024 * 1024
-            or not review_root.resolve().is_relative_to(store.root.resolve())
-        ):
-            raise RetentionReadbackError(
-                "registry protection review is not a bounded private record"
-            )
-        document = read_private_json(path, "registry protection review")
+        document = _registry_input(store, scope, "protection.v1.json")
+        if document is None:
+            raise RetentionReadbackError("registry-wide protection review is missing or unverified")
         if document.get("complete_registry_scope_reviewed") is not True:
             raise RetentionReadbackError("registry-wide protection coverage is unconfirmed")
         review = ProtectionReview.model_validate(document)
-        if (review.project_id, review.project_number, review.region) != (
-            scope.project,
-            scope.project_number,
-            scope.region,
-        ) or not timedelta(0) <= now - review.reviewed_at <= _MAX_REVIEW_AGE:
+        if (
+            not review.matches(scope)
+            or not timedelta(0) <= now - review.reviewed_at <= _MAX_REVIEW_AGE
+        ):
             raise RetentionReadbackError(
                 "registry protection review is stale or belongs to another scope"
             )
+        if review.pins_digest != pins_digest:
+            raise RetentionReadbackError("registry protection review does not bind current pins")
         active = sum(binding.purpose == "active" for binding in review.deployments)
         if active > 1 or len({(b.deployment_id, b.purpose) for b in review.deployments}) != len(
             review.deployments
@@ -274,17 +374,13 @@ def _read_protection_review(
             raise RetentionReadbackError("reviewed lifecycle references are ambiguous")
         protections: set[Protection] = set()
         for binding in review.deployments:
-            directory = store.find_deployment(binding.deployment_id)
-            intent = store.load_intent(directory)
-            publication = store.load_image_publication(directory)
-            if (
-                (intent.project_id, intent.project_number, publication.region)
-                != (scope.project, scope.project_number, scope.region)
-                or intent.qualification_kind == "dirty"
-                or (binding.purpose == "candidate" and intent.qualification_kind != "candidate")
-                or binding.image_publication_digest != document_digest(publication)
+            directory, intent, publication = _bound_publication(store, scope, binding)
+            if intent.qualification_kind == "dirty" or (
+                binding.purpose == "candidate" and intent.qualification_kind != "candidate"
             ):
-                raise RetentionReadbackError("reviewed deployment disagrees with its publication")
+                raise RetentionReadbackError(
+                    "reviewed lifecycle role disagrees with its deployment"
+                )
             if binding.purpose in {"active", "rollback"}:
                 _verify_registration(directory, intent, binding, publication, provider)
             try:
@@ -329,18 +425,22 @@ def preview(
     blockers: list[str] = []
     immutable: bool | None = None
     review_digest: str | None = None
+    pins_digest: str | None = None
     try:
         immutable, marker = provider.repository()
         inventory = provider.inventory()
         known.update(
             _publication_protection(
-                context.intent, context.publication, inventory, "current deployment"
+                context.intent, context.publication, inventory, "selected publication"
             )
         )
+        pins = read_retention_pins(store, context.scope, inventory, diagnostics)
+        pins_digest, pinned = pins
+        known.update(pinned)
         runtime = provider.runtime()
         known.update(runtime.bindings)
         coverage = _read_protection_review(
-            store, context, provider, inventory, clock(), diagnostics
+            store, context, provider, inventory, clock(), diagnostics, pins_digest
         )
         review_digest, bindings, has_active = coverage
         known.update(bindings)
@@ -352,14 +452,15 @@ def preview(
             )
         final_inventory = provider.inventory()
         _publication_protection(
-            context.intent, context.publication, final_inventory, "current deployment"
+            context.intent, context.publication, final_inventory, "selected publication"
         )
         if (
             inventory != final_inventory
             or provider.repository() != (immutable, marker)
             or provider.runtime() != runtime
+            or read_retention_pins(store, context.scope, final_inventory, diagnostics) != pins
             or _read_protection_review(
-                store, context, provider, final_inventory, clock(), diagnostics
+                store, context, provider, final_inventory, clock(), diagnostics, pins_digest
             )
             != coverage
         ):
@@ -372,6 +473,7 @@ def preview(
     return RetentionPreview(
         observed_at=clock().isoformat(),
         protection_review_digest=review_digest,
+        pins_digest=pins_digest,
         immutable_tags=immutable,
         packages=tuple(
             plan_package(
@@ -396,18 +498,62 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _display(result: RetentionPreview, context: ReviewContext, output: TextIO) -> None:
-    """Present bounded per-image decisions and reasons without authentication or raw payloads."""
+def _display_report_rows(package: PackagePreview, output: TextIO) -> None:
+    """Group an existing package result and render only its labels, upload times, and tags."""
+
+    images: dict[Disposition, list[RegistryImage]] = defaultdict(list)
+    for row in package.rows:
+        images[row.disposition].append(row.image)
+
+    headings: tuple[tuple[Disposition, str], ...] = (
+        ("proposed", "Proposed removals"),
+        ("immutable-tags", "Blocked by immutable tags"),
+        ("withheld", "Withheld"),
+        ("protected", "Protected"),
+        ("recent", "Recent"),
+        ("dependency", "Dependencies"),
+    )
+    for disposition, heading in headings:
+        rows = images.get(disposition)
+        if not rows:
+            continue
+        print(f"\n  {heading} ({len(rows)})", file=output)
+        for image in rows:
+            tags = ", ".join(image.tags) or "untagged"
+            print(f"    {package.package}@{image.digest}", file=output)
+            print(
+                f"      Uploaded: {image.uploaded_at.isoformat()}  Tags: {tags}",
+                file=output,
+            )
+
+
+def _display(
+    result: RetentionPreview, context: ReviewContext, output: TextIO, *, compact: bool = False
+) -> None:
+    """Write the verified scope, blockers, and in-cycle or standalone terminal view."""
 
     print(f"Finance staging image retention preview for {context.scope.root}", file=output)
-    for package in result.packages:
-        versions = package.versions if package.versions is not None else "unverified"
-        print(f"{package}: {versions} deployable versions", file=output)
-        if package.overflow:
-            print(f"  {package.overflow} protected versions above the target", file=output)
-        for reason in package.blockers:
+    tag_policy = {True: "enabled", False: "disabled", None: "unverified"}[result.immutable_tags]
+    print(f"Immutable tags: {tag_policy}", file=output)
+    for package_result in result.packages:
+        if compact:
+            print(file=output)
+        package = package_result.package
+        versions = package_result.versions if package_result.versions is not None else "unverified"
+        counts = Counter(row.disposition for row in package_result.rows)
+        print(
+            f"{package}: {versions} deployable versions, {counts['proposed']} proposed removals, "
+            f"{counts['immutable-tags']} blocked by immutable tags, {counts['withheld']} withheld",
+            file=output,
+        )
+        if package_result.overflow:
+            print(f"  {package_result.overflow} protected versions above the target", file=output)
+        for reason in package_result.blockers:
             print(f"  Proposals withheld: {reason}", file=output)
-        for row in package.rows:
+        if compact:
+            _display_report_rows(package_result, output)
+            continue
+        for row in package_result.rows:
             tags = ",".join(row.image.tags) or "untagged"
             reasons = f" ({', '.join(row.reasons)})" if row.reasons else ""
             print(
@@ -438,16 +584,22 @@ def _json_default(value: object) -> str:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Run the exact deployment preview without adding a provider mutation interface.
+    """Read one selected staging publication and calculate the live retention preview.
 
-    Return zero when an expected preview refusal is reported, allowing the deployment's
-    existing gates to decide whether it can proceed. Return two for an invalid deployment or
-    a disproven publication and one for an unexpected recorded failure. Dirty deployment
-    diagnostics skip retention. An acknowledged preview may write one private local record.
+    In-cycle previews use stderr, skip dirty diagnostics, and may save one acknowledged private
+    record. Standalone reports use stdout and skip acknowledgement and record creation.
+    Return zero after rendering, including when safety checks withhold proposals. Return two
+    for an invalid deployment, a disproven publication, or a standalone report that cannot
+    start, and one for an unexpected recorded failure.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment-id", required=True)
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="print the live preview to stdout without prompting or saving evidence",
+    )
     options = parser.parse_args(arguments)
     try:
         diagnostics = OperatorDiagnostics("image-retention", debug=debug_enabled(False, os.environ))
@@ -460,6 +612,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
         directory = store.find_deployment(options.deployment_id)
         intent = store.load_intent(directory)
         if intent.qualification_kind == "dirty":
+            if options.report_only:
+                print("Select a published staging Candidate or Release.", file=sys.stderr)
+                return 2
             print("Image retention preview skipped for dirty diagnostics.", file=sys.stderr)
             return 0
         context = _context(store, directory, intent)
@@ -469,6 +624,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
         result = preview(
             context, store, StagingReadback(context.scope, reader), diagnostics, clock=_utc_now
         )
+        if options.report_only:
+            print(f"Standalone read-only report for {intent.deployment_id}")
+            _display(result, context, sys.stdout, compact=True)
+            return 0
         _display(result, context, sys.stderr)
         if _acknowledge():
             report = {
@@ -503,6 +662,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 2
     except RetentionReadbackError as error:
         print(f"Image retention proposals withheld: {error}", file=sys.stderr)
+        if options.report_only:
+            return 2
     except UnexpectedInfrastructureError as error:
         print(f"Image retention preview failed: {error}", file=sys.stderr)
         return 1

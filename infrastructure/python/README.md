@@ -381,6 +381,22 @@ use the same preview. Dirty diagnostics skip it. The operator can acknowledge an
 owner-private preview under the deployment's `records/` directory. Skipping or blocking a retention
 proposal allows the existing deployment gates to decide whether to continue.
 
+For a standalone staging report, supply the exact ID of an existing published Candidate or
+Release whose images should be protected in the review.
+
+```bash
+make app-platform-image-retention-report DEPLOYMENT_ID=<published-staging-deployment-id>
+```
+
+Use the active gcloud account bound to that deployment. The report reads live Artifact Registry
+and Cloud Run state and uses the same protection inputs. The report shows the registry once and
+groups each package's images by review outcome. Each entry shows the tags, the
+`package@sha256:...` label, and the upload time. Look for the **Proposed removals** section or the
+blocker above the image groups. The selected publication establishes scope without a source
+checkout, deployment, acknowledgement, or evidence write. A report with withheld proposals still
+completes successfully. An invalid input or unavailable authentication fails the task before it
+prints a report.
+
 The protection review input belongs at
 `.operator-records/staging/image-retention/<project-id>/<region>/protection.v1.json`, with mode
 `0600`. The owner prepares it from the reviewed active and retained Registration Generations,
@@ -417,6 +433,15 @@ accessible to the operator. A pending publication with no exact digest, inaccess
 incomplete registry consumer list, or a review older than one hour leaves the preview blocked.
 Refresh the reviewed input when lifecycle bindings change. The preview independently checks the
 registry and Cloud Run targets, and contains no removal operation.
+
+Keep explicitly selected publications in the same private directory as `pins.v1.json`. Use the
+same `contract_version`, `environment`, `project_id`, `project_number`, `region`, and `repository`
+fields. In `deployments`, supply each exact `deployment_id` and `image_publication_digest` without
+a lifecycle role. These pins protect the verified backend and frontend digests and any required
+revision-tag manifests, including images published for diagnostic runs. When pins exist, set
+`pins_digest` in `protection.v1.json` to the canonical `document_digest` of the validated
+`RetentionPins` record. A missing or changed pin record blocks proposals when the review binds it.
+The preview displays verified pins even when the lifecycle review is incomplete.
 
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:
