@@ -836,6 +836,13 @@ kind when it performs source/project preflight and creates the immutable Deploym
 import then derives its admissible Platform posture from that intent; an operator parameter cannot
 create or promote Release authority.
 
+The read-only Finance staging status task derives its Cloud Run service pair from the configured
+Finance project and local deployment intents, publications, and attachment readbacks. It matches
+both ordinary-traffic revisions and their resolved images to one Finance deployment. It shows that
+deployment's recorded qualification and the generation covered by its evidence. Current shared-edge
+routing and Platform registration generation require separate App Platform evidence. The
+[operator instructions](../infrastructure/python/README.md) describe the task and its refusal cases.
+
 Registration and Application Release qualification are not rollback evidence. Candidate
 qualification requires exact complete-generation activation and failure isolation, but neither
 Candidate qualification nor M12/M13 Release qualification mutates the active generation to prove

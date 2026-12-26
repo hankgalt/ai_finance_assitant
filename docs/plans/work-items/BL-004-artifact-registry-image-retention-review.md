@@ -84,7 +84,15 @@ policy change and the same retention and protection checks.
 | `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
 | `app-platform-image-retention-report DEPLOYMENT_ID=<id>` | Standalone read-only report from an existing published staging Candidate or Release. Use its validated publication to select the registry and protect its images. Collect fresh registry, runtime, pin, and lifecycle evidence and print the preview without prompting or writing a record. |
 | `app-platform-image-retention-cleanup DEPLOYMENT_ID=<id>` | Planned standalone task in Slice 4. Use a valid published staging Candidate or Release to derive scope, show the same grouped image view with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
+| `app-platform-deployment-status` | Identify the Finance staging deployment serving on Cloud Run while reviewing protection. Derive its target pair from local Finance operator records and match both serving revisions and images to one transaction. Report its source, acceptance, and recorded qualification. The task supplies a deployment ID for review and creates no registry-wide protection declaration. |
 | `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
+
+Deployment status is optional operator context. The cleanup flow takes the Finance deployment ID
+from the operator or the current deployment cycle and verifies its own protection coverage. Finance
+operator records provide the recorded deployment identity, source, acceptance, and qualification
+generation. The status task adds live Finance Cloud Run readback to identify the deployment
+serving both Finance targets. A claim about the current shared-edge route or Platform registration
+generation requires current App Platform evidence from a separate operator surface.
 
 | Module or existing seam | Responsibility |
 | --- | --- |
@@ -190,8 +198,8 @@ the pre-merge Candidate result.
 - Run the focused retention check and existing infrastructure and delivery gates. Test per-package
   counting and ordering, duplicate tags, wrapper and shared manifests, protected overflow,
   active traffic and tagged revisions, Job and Candidate references, and missing or stale
-  retention evidence. Cover unchanged publication, preview replay, and standalone reporting
-  through their Make paths.
+  retention evidence. Cover unchanged publication, preview replay, standalone reporting, and
+  active deployment discovery through their Make paths.
 - Before enabling deletion, exercise both entry points with deterministic adapters. Verify that
   decline exits successfully standalone and continues a deployment, without repository writes in
   either case. Test exact approval binding, refusal on drift or unavailable exclusion, an

@@ -19,7 +19,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-image-retention-review app-platform-image-retention-report \
 	app-platform-attachments-readback deploy-prepare-finance \
-	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
 	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
@@ -50,7 +50,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-attachment-input-create \
 	app-platform-live-provider-capability-activate \
 	app-platform-handoff-create \
-	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify \
 	deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate \
@@ -408,6 +408,10 @@ app-platform-registration-verify:
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.application_activation \
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
+
+## Find the Finance staging deployment serving both Cloud Run services.
+app-platform-deployment-status:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_status
 
 ## Qualify a Candidate or run a non-persisted dirty diagnostic for its immutable runtime profile.
 app-platform-candidate-qualify:

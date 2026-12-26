@@ -498,6 +498,28 @@ compiled generation, provider readback, and stable active-generation pointer, th
 `records/application-activation.v1.json` through the shared closed contract. It is independent of
 owner bootstrap.
 
+To discover the Finance staging deployment currently serving through Cloud Run, run:
+
+```bash
+make app-platform-deployment-status
+```
+
+Use the configured `FA_GCP_PROJECT_ID` and a gcloud account with read access to Finance Cloud Run
+services and revisions. The task discovers the service pair from Finance operator records. It
+matches both revisions serving ordinary traffic and their resolved image digests to exactly one
+local Finance publication and attachment readback. Split traffic, ambiguous service pairs,
+missing or ambiguous deployment matches, and traffic changes during readback refuse a result.
+The task prints a read-only summary using Finance records and Cloud Run.
+
+The summary shows the exact Finance commit, deployment kind, acceptance and recorded qualification
+statuses, and the registration generation covered by the qualification. `accepted` comes from
+the selected Release's own verified qualification evidence. A Candidate or dirty deployment
+reports `candidate` or `diagnostic` for acceptance. A Release with unavailable or conflicting
+evidence reports `release_unverified`. Qualification reports `qualified` for validated Finance
+evidence, `not_recorded` for missing evidence, `unverified` for invalid or mismatched evidence,
+or `not_applicable` for a dirty deployment. Current shared-edge routing and Platform registration
+generation require separate App Platform evidence.
+
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
 ```bash
