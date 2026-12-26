@@ -1,7 +1,9 @@
 # BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Slice 1 implemented on the work branch. Staging Candidate evidence is the Slice 2
-exit gate. Accepted-main Release validation follows merge.
+**Status** — Slice 1's read-only preview is implemented on the work branch. Slice 2 awaits staging
+Candidate evidence with verified registry-wide protection coverage. Accepted-main Release
+validation follows the preview merge. The standalone cleanup task and shared deletion flow are
+planned for Slices 3 and 4.
 
 **Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
@@ -11,12 +13,12 @@ exit gate. Accepted-main Release validation follows merge.
 
 ## Scope and entry conditions
 
-Add a retention review to the Finance deployment operator after it publishes or revalidates the
-exact image digests and before it applies the foundation layer. The review runs inside each eligible
-deployment cycle. The selected delivery uses a staging Candidate on the exact clean, pushed work
-branch. Scope the first delivery to an inventory and preview using read-only access. The staging
-Release check runs after merge. Publication approval, preview acknowledgement, and approval of an
-exact removal plan are distinct operator decisions.
+Provide a standalone cleanup task and run the same review and execution flow in each eligible
+Finance deployment cycle after publishing or revalidating the exact images and before applying the
+foundation layer. The first delivery is read-only. It uses a staging Candidate on the exact
+clean, pushed work branch, with a staging Release check after merge. A later staging slice enables
+removal only after the Human Operator (HO) approves the exact removal plan. Publication approval,
+preview acknowledgement, and removal approval are distinct decisions.
 [Finance deployment entry points](../../../Makefile) · [Image publication](../../../infrastructure/python/src/finance_assistant_infrastructure/image_publication.py)
 
 The design follows PR-018 and QR-015, Finance ownership under ADR-033, and exact Candidate, Release,
@@ -67,8 +69,10 @@ private record formats and freshness rule. Use an independent pin record for exp
 selections and bind its canonical digest to the complete lifecycle review before offering proposals.
 Missing evidence, ambiguous tags or manifests, or changed generation or traffic results block
 removal proposals for the affected package. A first deployment can report
-no live protection only when provider and lifecycle evidence agree. Mark older tagged versions
-blocked by provider policy while the repository uses immutable tags.
+no live protection only when provider and lifecycle evidence agree. The read-only report marks
+otherwise eligible tagged versions as blocked while tags are immutable. After staging cleanup is
+enabled, its review can propose those versions subject to the explicitly approved temporary
+policy change and the same retention and protection checks.
 [Artifact Registry tag rules](https://docs.cloud.google.com/artifact-registry/docs/docker/names#container_image_versions)
 
 ## Make tasks and module responsibilities
@@ -76,16 +80,18 @@ blocked by provider policy while the repository uses immutable tags.
 | Make task | Planned behavior |
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
-| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Insert the retention review after successful publication or verified reuse and before foundation. Candidate and accepted-main Release reuse the same step. |
+| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Runs the read-only review after successful publication or verified reuse and before foundation today. Slice 4 will invoke the shared cleanup flow at that step for eligible staging Candidate and Release deployments, using the images just published or revalidated. A declined approval skips cleanup and continues deployment. |
 | `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
 | `app-platform-image-retention-report DEPLOYMENT_ID=<id>` | Standalone read-only report from an existing published staging Candidate or Release. Use its validated publication to select the registry and protect its images. Collect fresh registry, runtime, pin, and lifecycle evidence and print the preview without prompting or writing a record. |
+| `app-platform-image-retention-cleanup DEPLOYMENT_ID=<id>` | Planned standalone task in Slice 4. Use a valid published staging Candidate or Release to derive scope, show the same grouped image view with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
 | `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
 
 | Module or existing seam | Responsibility |
 | --- | --- |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention.py` | Calculate one deterministic preview from normalized inventory and protection facts. Own ranking, manifest dependencies, overflow, and per-package blocked results. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_readback.py` | Adapt the read-only registry and Cloud Run interfaces. Consume complete pages, validate scope and references, and project only the metadata used by the planner. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the preview, and handle skip or review. Add removal orchestration and its separate permission boundary only in the approved deletion slice. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the preview, and handle skip or review. In Slice 4, own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. |
+| Planned Artifact Registry mutation adapter | Use the approved staging cleanup identity to change tag immutability, delete exact digests, wait for provider operations, and return bounded outcomes. The preview continues to use read-only adapters. |
 | Existing `image_publication.py`, `cloud_run_readback.py`, and `operator_records.py` | Reuse publication verification, provider command and diagnostics conventions, and private record storage. Keep retention evidence separate from immutable publication and qualification records. |
 
 The read-only `preview` interface accepts the exact deployment context and injectable record store,
@@ -95,20 +101,21 @@ shows protected and retained digests with reasons, remaining capacity or overflo
 removals, and any provider blockers. The in-cycle preview includes the full image reference, tags,
 and upload time. The standalone report shows the registry once, groups images by review outcome,
 and displays only each image's tags, `package@sha256:...` label, and upload time.
-The later mutation interface takes one typed, purpose-bound approval of the canonical removal plan
-and returns verified outcomes for that plan. Use a single-use approval limited to the current
-operator session. Require a distinct removal confirmation after publication approval or preview
-acknowledgement.
+The later mutation interface takes one single-use approval bound to the canonical plan digest and
+the current operator session. The plan identifies the staging project, region, repository, package,
+digest, and every affected tag. It records the starting policy and the planned temporary change
+for a tagged batch. Publication approval and preview acknowledgement grant no removal authority.
 
 ## Provider APIs
 
 | API | Planned use |
 | --- | --- |
 | Artifact Registry `repositories.get` | Verify ownership labels, location, format, and immutable-tag posture on the exact repository. [Repository readback](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories/get) |
+| Artifact Registry repository update | Slice 4 only. Use `gcloud artifacts repositories update REPOSITORY --project=PROJECT --location=LOCATION` with `--no-immutable-tags` before an approved tagged batch and `--immutable-tags` during restoration. Read back `dockerConfig.immutableTags` on the exact repository after each change. [Update repository settings](https://docs.cloud.google.com/artifact-registry/docs/repositories/update-repo-settings) |
 | Artifact Registry `dockerImages.list`, `dockerImages.get`, and package `tags.list` | Follow every page token. Read digests, upload times, media types, manifest relationships, and complete tag-to-version bindings. Resolve manifest gaps through the existing digest-pinned registry readback path where possible. Fail closed on an unresolved relationship. [Image listing](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages/list) · [Image metadata](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.dockerImages) · [Tag listing](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.tags/list) |
 | Cloud Run Services, Revisions, Jobs, and Executions read APIs | Enumerate the approved consumer scope, inspect current traffic and revision tags, and bind each relevant runtime container to its exact image digest. Include configured Jobs and nonterminal Executions. Resolve provider fields to the actual deployed digest before comparing them with registry bindings. [Revisions](https://docs.cloud.google.com/run/docs/managing/revisions) · [Revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) · [Executions](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list) |
 | Existing Finance records and accepted App Platform readbacks | Verify active and retained Registration Generation, workload targets, rollback selection, and pending or eligible Candidate references. Consume bounded readback results, with App Platform using its own operator identity for Platform-owned state. |
-| Artifact Registry `packages.versions.delete` and operation readback | Future approved slice only. Delete the exact version by digest using the separately authorized deletion identity. Use the provider's tagged-version option only when the repository permits it and every affected tag is approved. Wait for the returned operation, then verify the exact version and tag state. [Version deletion](https://docs.cloud.google.com/artifact-registry/docs/reference/rest/v1/projects.locations.repositories.packages.versions/delete) · [Immutable-tag constraints](https://docs.cloud.google.com/artifact-registry/docs/docker/names#container_image_versions) |
+| Artifact Registry image version deletion and operation readback | Slice 4 only. Pass the fully qualified `LOCATION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE@sha256:DIGEST` to `gcloud artifacts docker images delete`. Use `--delete-tags` for a tagged digest only when every affected tag is approved and the mutable policy is verified. Wait for completion and verify the exact digest and tags are absent. [Image deletion](https://docs.cloud.google.com/sdk/gcloud/reference/artifacts/docker/images/delete) |
 
 Use the existing operator adapters where they expose complete, exact metadata. Use an approved
 scoped API adapter when those commands omit required fields or pagination. Keep authenticated
@@ -118,41 +125,57 @@ expected refusals and correlation of unexpected provider errors.
 
 ## Operator execution flow
 
-1. Admit the deployment through the existing preflight and source checks. Publish or revalidate
-   the exact images, then bind the retention review to the successful image-publication record.
-   A publication failure remains a deployment stop.
-2. Read the registry inventory and all protected references. Recheck scope, traffic, generation,
-   and lifecycle bindings across the inventory read. Show retained images and reasons, counts,
-   proposed removals, and blocked rows. A blocked or skipped review produces a bounded result.
-3. In preview mode, offer the Human Operator (HO) an optional acknowledgement with skip as the
-   default. A replay collects fresh evidence. The deployment proceeds through its ordinary gates
-   after an acknowledged, skipped, or blocked preview. For an ad hoc review, the standalone
-   report can use a previously published deployment without checking out its source or starting a
-   deployment. The standalone report has no qualification status.
-4. Once deletion is separately enabled, show and require explicit HO approval of the exact
-   environment, repository, package, digest and tag list, bound to the plan digest. A non-interactive
-   run skips deletion. Establish a shared exclusion mechanism with publication, image selection,
-   and rollback operations. Acquire it before the final recheck and hold it through verification.
-   A scope, tag, policy, dependency, or protected-reference change invalidates the approval. If the
-   deployment actors cannot share that protection, keep deletion disabled.
-5. Apply only the approved digest removals with scoped credentials. Wait for each provider result
-   and verify the expected absences and retained references. On partial failure, stop the removal
-   batch and preserve the verified outcomes. A retry uses a fresh preview and approval. If the
-   operator cannot verify an image required for the deployment, stop before its next mutation.
-6. Record the source and deployment ID, verified scope, coverage and blockers, protected digests,
-   exact plan and approval if applicable, and verified outcomes as least-data private operator
-   evidence. Use create-only records per attempt and preserve historical publication and
-   qualification records.
+The current preview collects fresh evidence and can ask the HO whether to save it. A declined or
+blocked preview leaves deployment to its ordinary gates. The standalone report uses an existing
+publication and prints the read-only view without prompting or recording qualification evidence.
+
+Once enabled in Slice 4, both cleanup entry points follow the same sequence.
+
+1. **Resolve scope.** The standalone task uses the specified published staging transaction. The
+   deployment path uses its own successful publication or revalidation before foundation. A failed
+   or disproven publication stops deployment before its next mutation.
+2. **Show the grouped review and ask for approval.** Verify coverage and present the retained,
+   proposed, and withheld versions. Show the exact digests, complete tag lists, and any temporary
+   policy change in the plan. With no verified proposals, finish the review without asking for
+   deletion approval. Approval defaults to No. A decline, empty answer, end of input, or
+   non-interactive invocation yields `skipped` with no policy change or deletion. The standalone
+   task exits successfully. The deployment path resumes at its next normal gate.
+3. **Reserve the repository and revalidate.** After approval, acquire a shared staging repository
+   lock before the final readback. The lock must cover image publication, repository configuration,
+   deployment image selection, Candidate qualification references, and rollback operations across
+   sessions. If an actor can change a required binding outside that exclusion, withhold removal.
+   Recheck repository settings, tag bindings, protected references, and manifest dependencies
+   against the approved plan. Any unplanned change invalidates the approval and requires a fresh
+   preview and approval.
+4. **Open the tagged-deletion window.** Record enough recovery state to restore the repository
+   policy before applying a tagged batch. With the shared lock held, temporarily disable immutable
+   tags on the exact approved repository and read back the disabled setting. Confirm the expected
+   policy change and unchanged target bindings before deletion. An untagged-only batch uses the
+   existing immutable posture.
+5. **Delete and verify the approved versions.** Use their digests and the approved tag lists.
+   Wait for each provider operation and verify the exact versions and tags are absent. Verify
+   that retained versions, tag bindings, and required manifests remain intact. On a partial or
+   uncertain result, stop the batch and preserve its verified outcomes.
+6. **Restore and verify the repository.** After any attempted policy change, restore immutability
+   and independently verify it before releasing the lock, including after a failure. An
+   interrupted run must leave a recoverable record visible to the next session. The recovery flow
+   restores and verifies policy before allowing ordinary mutations. If restoration or the
+   deployment's required images cannot be verified, stop before the next deployment mutation and
+   report the unresolved result. Any later deletion attempt needs a fresh preview and approval.
+
+Record the deployment and source, verified scope and protected references, approval or skip,
+provider outcomes, and verified final policy as least-data private evidence. Preserve the
+publication and qualification records and append outcomes per attempt.
 
 ## Ordered slices
 
 | Slice | Delivery and exit gate |
 | --- | --- |
-| 1. Staging preview implementation | Implemented on the work branch. The private protection review supplies cross-session coverage, and the deterministic planner and read-only adapters run after publication. Credential-free tests cover both staging paths, incomplete or changed coverage, and skip. |
+| 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, grouped standalone report, and in-cycle review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
 | 2. Staging Candidate preview evidence | Before merge, collect separately authorized evidence from a staging Candidate at the exact clean, pushed `feat/image-retention-review` revision. Compare image versions, tag bindings, and repository settings around the preview. Record protection coverage, outcomes, skips, and blockers. Verified Candidate preview evidence closes the selected preview work. |
-| 3. Staging tag policy and removal design | Separately approve the repository policy, exact deletion identity, and shared exclusion mechanism. If tagged deletion is selected, review an environment-scoped Terraform plan that permits it while preserving the repository, verified revision-tag bindings, and digest-pinned runtime references. Review any IAM or Terraform apply separately. |
-| 4. Approved staging removal | Add and qualify the exact approval, recheck, delete, and post-delete readback path after the preceding decisions. A separate HO confirmation is required for each exact removal plan. |
-| 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify the production preview using production records and registry. Keep production in preview mode until it has its own tag-policy, deletion-identity, and removal approvals. |
+| 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. Review the temporary policy change on the exact staging repository, the scoped policy-update and deletion permissions, the shared lock and all actors that must honor it, and the interruption and restoration procedure. Review any IAM or Terraform apply separately. Exit with those decisions approved before implementing removal. |
+| 4. Approval-gated staging cleanup | Add the standalone cleanup task and call its shared flow during deployment. Qualify decline behavior for both entry points and the exact approval, recheck, policy transition, digest deletion, post-delete verification, restoration, and interruption recovery paths. A live staging deletion requires separate approval of the exact plan. |
+| 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify production preview with production records and registry. Production deletion requires its own tag-policy, deletion-identity, exclusion, recovery, and exact removal approvals. |
 
 ## Post-merge staging Release check
 
@@ -169,9 +192,12 @@ the pre-merge Candidate result.
   active traffic and tagged revisions, Job and Candidate references, and missing or stale
   retention evidence. Cover unchanged publication, preview replay, and standalone reporting
   through their Make paths.
-- Before enabling deletion, use deterministic adapters to prove exact approval binding, refusal on
-  drift or an unavailable exclusion mechanism, no mutation on skip or ambiguity, protected digest
-  survival, and bounded recovery from partial removal and verification errors.
+- Before enabling deletion, exercise both entry points with deterministic adapters. Verify that
+  decline exits successfully standalone and continues a deployment, without repository writes in
+  either case. Test exact approval binding, refusal on drift or unavailable exclusion, an
+  untagged-only batch, verified mutability before tagged deletion, deleted digest and tag
+  absence, retained manifest and tag survival, and restoration after success, partial failure,
+  or interruption. Test that unverified restoration blocks subsequent deployment mutation.
 - The Slice 2 Candidate record identifies exact Finance source and deployment, staging environment,
   registry and packages, coverage, counts and reasons, operator decision, and observed provider
   results. After image publication or revalidation, capture the registry baseline before the
