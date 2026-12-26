@@ -684,7 +684,13 @@ def test_standalone_make_target_only_invokes_the_report() -> None:
     """Expand the report recipe without invoking any other Make target or a provider."""
 
     rendered = subprocess.check_output(
-        ["make", "-n", "app-platform-image-retention-report", "DEPLOYMENT_ID=synthetic"],
+        [
+            "make",
+            "--no-print-directory",
+            "-n",
+            "app-platform-image-retention-report",
+            "DEPLOYMENT_ID=synthetic",
+        ],
         cwd=ROOT,
         text=True,
     )

@@ -220,6 +220,7 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
         'TERRAFORM_LAYER="bootstrap"',
         'TERRAFORM_LAYER="delivery"',
         "app-platform-images-publish",
+        "app-platform-image-retention-review",
         'TERRAFORM_LAYER="foundation"',
         "finance-knowledge-release",
         "app-platform-database-privileges",
@@ -232,7 +233,7 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
 
     positions = [target.index(value) for value in ordered]
     assert positions == sorted(positions)
-    assert target.count('DEPLOYMENT_ID="$(DEPLOYMENT_ID)"') == 11
+    assert target.count('DEPLOYMENT_ID="$(DEPLOYMENT_ID)"') == len(ordered)
     assert "app-platform-handoff-create" not in target
     assert "app-platform-candidate" not in target
     assert "platform-register" not in target
