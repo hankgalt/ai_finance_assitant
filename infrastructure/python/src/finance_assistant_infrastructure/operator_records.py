@@ -2014,6 +2014,29 @@ class OperatorRecordStore:
             raise OperatorRecordError("platform integration disagrees with transaction")
         return record
 
+    def write_image_retention_preview(
+        self, deployment_directory: Path, attempt_id: str, report: Mapping[str, Any]
+    ) -> Path:
+        """Append an owner-private preview without modifying publication or qualification records.
+
+        The caller supplies a bounded, already-normalized report for the exact deployment and
+        a fresh opaque attempt ID. The store checks both bindings and creates a mode-0600 file
+        only once. It does not read cloud state or persist an approval for removal.
+        """
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        records = directory / "records"
+        if (
+            re.fullmatch(r"[0-9a-f]{32}", attempt_id) is None
+            or report.get("deployment_id") != intent.deployment_id
+            or records.is_symlink()
+        ):
+            raise OperatorRecordError("image retention preview disagrees with transaction")
+        path = records / f"image-retention-preview.{attempt_id}.v1.json"
+        _write_private_json(path, report)
+        return path
+
     def _qualification_bindings(
         self,
         directory: Path,

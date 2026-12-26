@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+import subprocess
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 import pytest
 
+from finance_assistant_infrastructure import deployment_status
 from finance_assistant_infrastructure.application_activation import (
     APPLICATION_ACTIVATION_RELATIVE_PATH,
     ApplicationActivationError,
@@ -21,11 +25,17 @@ from finance_assistant_infrastructure.attachments import (
     AttachmentTargetReadback,
     FinanceAttachmentReadback,
 )
+from finance_assistant_infrastructure.cloud_run_readback import (
+    CloudRunReadbackError,
+    GcloudCloudRunProvider,
+)
 from finance_assistant_infrastructure.deployment_profile import ApplicationActivationRecord
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import (
+    RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH,
+    ImagePublicationRecord,
     OperatorRecordStore,
     RepositoryState,
     build_deployment_intent,
@@ -43,6 +53,10 @@ FIXTURE_ROOT = REPO_ROOT / "backend/data/qualification/deployment/app-platform"
 REVISION = "7" * 40
 PROJECT_ID = "finance-app-staging"
 PROJECT_NUMBER = "123456789012"
+REGISTRY = f"us-west1-docker.pkg.dev/{PROJECT_ID}/finance-containers"
+BACKEND_IMAGE = f"{REGISTRY}/finance-assistant-backend@sha256:" + "1" * 64
+FRONTEND_IMAGE = f"{REGISTRY}/finance-assistant-frontend@sha256:" + "2" * 64
+PROXY_IMAGE = f"{REGISTRY}/cloud-sql-proxy@sha256:" + "3" * 64
 BUNDLE_DIGEST = "sha256:e9c0eb6534f62aaef2ad043e88f861d0d8de6c0d4745680ccdd492e9c1c50e03"
 HANDOFF_DIGEST = "sha256:" + "f" * 64
 GENERATION_DIGEST = "sha256:" + "8" * 64
@@ -64,14 +78,15 @@ def _finance_transaction(
     tmp_path: Path,
     *,
     qualification_kind: Literal["candidate", "release", "dirty"] = "candidate",
+    approved_at: datetime = NOW,
 ) -> tuple[OperatorRecordStore, Path, dict[str, Any]]:
     """Create one immutable local Candidate, Release, or dirty transaction fixture.
 
     The temporary root receives an owner-private operator transaction plus the fixed accepted and
-    qualified Platform integration projection; the selected kind determines its truthful source
-    branch and deployment stage. The helper returns the store, transaction directory, and handoff
-    request document. It performs no cloud, provider, Git, or App Platform interaction, and model
-    or filesystem validation failures propagate to the test.
+    qualified Platform integration projection; the selected kind determines its source branch and
+    stage, and approved_at distinguishes repeated transactions. The helper returns the store,
+    transaction directory, and handoff request. It performs no cloud, provider, Git, or App
+    Platform interaction, and model or filesystem validation failures propagate to the test.
     """
 
     profile = build_runtime_profile(
@@ -98,7 +113,7 @@ def _finance_transaction(
         authenticated_gcloud_account="finance-operator@example.com",
         previous_attachment_revision=None,
         runtime_profile=profile,
-        approved_at=NOW,
+        approved_at=approved_at,
     )
     store = OperatorRecordStore(tmp_path / ".operator-records")
     directory = store.write_intent(intent, profile)
@@ -361,7 +376,6 @@ def _write_attachment_readback(
         "environment_label": ("staging" if qualification_kind == "release" else "qualification"),
         "ready": True,
         "public_invoker": False,
-        "image": "us-west1-docker.pkg.dev/finance-app-staging/finance/web@sha256:" + "a" * 64,
     }
     readback = FinanceAttachmentReadback(
         platform_environment="staging",
@@ -377,6 +391,7 @@ def _write_attachment_readback(
                 forwarding_mode="strip_application_prefix",
                 service_account_email="finance-backend@finance-app-staging.iam.gserviceaccount.com",
                 latest_ready_revision="finance-backend-00001-abc",
+                image=BACKEND_IMAGE,
                 **common,
             ),
             AttachmentTargetReadback(
@@ -386,6 +401,7 @@ def _write_attachment_readback(
                 forwarding_mode="preserve",
                 service_account_email="finance-frontend@finance-app-staging.iam.gserviceaccount.com",
                 latest_ready_revision="finance-frontend-00001-def",
+                image=FRONTEND_IMAGE,
                 **common,
             ),
         ),
@@ -395,6 +411,224 @@ def _write_attachment_readback(
         readback.model_dump(mode="json"),
         private=True,
     )
+
+
+class _StatusCloudRun:
+    """Serve the two configured traffic revisions and reject commands outside readback."""
+
+    def __init__(self, *, split_traffic: bool = False, wrong_image: bool = False) -> None:
+        """Choose a deterministic normal, split, or conflicting provider response."""
+
+        self.split_traffic = split_traffic
+        self.wrong_image = wrong_image
+
+    def run(self, arguments: Sequence[str]) -> str:
+        """Serve only scoped service and revision describe responses."""
+
+        api = "finance-backend"
+        web = "finance-frontend"
+        revisions = {api: f"{api}-00001-abc", web: f"{web}-00001-def"}
+        images = {api: BACKEND_IMAGE, web: FRONTEND_IMAGE}
+        assert f"--project={PROJECT_ID}" in arguments
+        assert "--region=us-west1" in arguments
+        command, resource, action, name, *_ = arguments
+        assert (command, action) == ("run", "describe")
+        if resource == "services":
+            traffic = [{"percent": 100, "revisionName": revisions[name]}]
+            if self.split_traffic and name == api:
+                traffic = [
+                    {"percent": 80, "revisionName": revisions[name]},
+                    {"percent": 20, "revisionName": f"{api}-00002-abc"},
+                ]
+            return json.dumps(
+                {
+                    "metadata": {"name": name, "namespace": PROJECT_NUMBER},
+                    "status": {
+                        "latestReadyRevisionName": f"{name}-00002-abc",
+                        "conditions": [{"type": "Ready", "status": "True"}],
+                        "traffic": traffic,
+                    },
+                }
+            )
+        assert resource == "revisions"
+        service = next(service for service, revision in revisions.items() if revision == name)
+        return json.dumps(
+            {
+                "metadata": {
+                    "name": name,
+                    "namespace": PROJECT_NUMBER,
+                    "labels": {"serving.knative.dev/service": service},
+                },
+                "status": {
+                    "containerStatuses": [
+                        {"imageDigest": PROXY_IMAGE if self.wrong_image else images[service]}
+                    ],
+                },
+            }
+        )
+
+
+def _status_transaction(
+    tmp_path: Path, *, kind: Literal["candidate", "release"], approved_at: datetime = NOW
+) -> tuple[OperatorRecordStore, Path]:
+    """Prepare a published transaction with Finance records only."""
+
+    store, directory, request = _finance_transaction(
+        tmp_path, qualification_kind=kind, approved_at=approved_at
+    )
+    _write_attachment_readback(directory=directory, request=request, qualification_kind=kind)
+    store.write_image_publication(
+        directory,
+        ImagePublicationRecord(
+            deployment_id=directory.name,
+            application_source_revision=REVISION,
+            project_id=PROJECT_ID,
+            region="us-west1",
+            backend_source_image="ghcr.io/hankgalt/ai-finance-assitant-backend@sha256:" + "1" * 64,
+            frontend_source_image="ghcr.io/hankgalt/ai-finance-assitant-frontend@sha256:"
+            + "2" * 64,
+            cloud_sql_proxy_source_image="gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:"
+            + "3" * 64,
+            backend_image=BACKEND_IMAGE,
+            frontend_image=FRONTEND_IMAGE,
+            cloud_sql_proxy_image=PROXY_IMAGE,
+            published_at=NOW,
+        ),
+    )
+    return store, directory
+
+
+@pytest.mark.parametrize("qualification_status", ["not_recorded", "unverified", "qualified"])
+def test_deployment_status_finds_serving_release_and_reports_evidence_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    qualification_status: str,
+) -> None:
+    """Resolve live traffic without a checkout and report only the recorded qualification."""
+
+    store, directory = _status_transaction(tmp_path, kind="release")
+    if qualification_status != "not_recorded":
+        _json(directory / RELEASE_QUALIFICATION_RESULT_RELATIVE_PATH, {}, private=True)
+    if qualification_status == "qualified":
+        # Stub only the existing validated qualification reader. Discovery uses real files.
+        record = SimpleNamespace(status="qualified", registration_generation=8)
+        monkeypatch.setattr(OperatorRecordStore, "load_release_qualification", lambda *_: record)
+    monkeypatch.setattr(deployment_status, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(
+        deployment_status,
+        "load_project_environment",
+        lambda *_, **__: {
+            "FA_GCP_PROJECT_ID": PROJECT_ID,
+        },
+    )
+    monkeypatch.setattr(deployment_status, "SubprocessCommandRunner", lambda **_: _StatusCloudRun())
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*.json")}
+    assert deployment_status.main([]) == 0
+    result = capsys.readouterr()
+    assert not result.err
+    assert json.loads(result.out) == {
+        "deployment_id": directory.name,
+        "source_commit": REVISION,
+        "deployment_kind": "release",
+        "acceptance_status": "accepted"
+        if qualification_status == "qualified"
+        else "release_unverified",
+        "qualification_status": qualification_status,
+        "qualified_registration_generation": 8 if qualification_status == "qualified" else None,
+    }
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*.json")} == before
+
+
+def test_deployment_status_refuses_split_or_conflicting_traffic(tmp_path: Path) -> None:
+    """Refuse to claim one current deployment for split traffic or a conflicting live image."""
+
+    store, _ = _status_transaction(tmp_path, kind="candidate")
+    cases = (
+        (_StatusCloudRun(split_traffic=True), CloudRunReadbackError, "one serving revision"),
+        (_StatusCloudRun(wrong_image=True), deployment_status.DeploymentStatusError, "exactly one"),
+    )
+    for runner, error, message in cases:
+        with pytest.raises(error, match=message):
+            deployment_status.read_deployment_status(
+                store=store,
+                project_id=PROJECT_ID,
+                provider=GcloudCloudRunProvider(runner),
+                diagnostics=OperatorDiagnostics("deployment-status"),
+            )
+
+
+def test_deployment_status_refuses_traffic_change_after_initial_match(tmp_path: Path) -> None:
+    """Discard a previously matched deployment when a second traffic read changes its images."""
+
+    class ChangingCloudRun(_StatusCloudRun):
+        """Simulate a change starting after both initial service and revision reads."""
+
+        calls = 0
+
+        def run(self, arguments: Sequence[str]) -> str:
+            """Return the initial pair once and change the provider evidence on the recheck."""
+
+            self.calls += 1
+            self.wrong_image = self.calls > 4
+            return super().run(arguments)
+
+    store, _ = _status_transaction(tmp_path, kind="candidate")
+    with pytest.raises(deployment_status.DeploymentStatusError, match="changed during status"):
+        deployment_status.read_deployment_status(
+            store=store,
+            project_id=PROJECT_ID,
+            provider=GcloudCloudRunProvider(ChangingCloudRun()),
+            diagnostics=OperatorDiagnostics("deployment-status"),
+        )
+
+
+def test_deployment_status_uses_one_exact_match_even_with_a_newer_publication(
+    tmp_path: Path,
+) -> None:
+    """Refuse duplicate serving claims and use traffic to identify the older deployment."""
+
+    store, current = _status_transaction(tmp_path, kind="candidate")
+    _, newer = _status_transaction(
+        tmp_path, kind="candidate", approved_at=NOW + timedelta(minutes=1)
+    )
+    provider = GcloudCloudRunProvider(_StatusCloudRun())
+    diagnostics = OperatorDiagnostics("deployment-status")
+    with pytest.raises(
+        deployment_status.DeploymentStatusError, match="exactly one local Finance deployment"
+    ):
+        deployment_status.read_deployment_status(
+            store=store, project_id=PROJECT_ID, provider=provider, diagnostics=diagnostics
+        )
+
+    path = newer / "attachments/readback.v1.json"
+    readback = _object(path)
+    for target in readback["targets"]:
+        target["latest_ready_revision"] = target["latest_ready_revision"].replace(
+            "-00001-", "-00002-"
+        )
+    _json(path, readback, private=True)
+
+    status = deployment_status.read_deployment_status(
+        store=store, project_id=PROJECT_ID, provider=provider, diagnostics=diagnostics
+    )
+    assert status.deployment_id == current.name
+    assert status.acceptance_status == "candidate"
+    assert status.qualification_status == "not_recorded"
+
+
+def test_deployment_status_make_target_requires_no_selectors() -> None:
+    """Verify Make selects the read-only handler without a deployment or checkout selector."""
+
+    recipe = subprocess.check_output(
+        ["make", "-n", "app-platform-deployment-status"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    assert "finance_assistant_infrastructure.deployment_status" in recipe
+    assert "DEPLOYMENT_ID" not in recipe
+    assert "apps-platform-repository" not in recipe
+    assert "registration-verify" not in recipe
 
 
 @pytest.mark.parametrize("qualification_kind", ["candidate", "release", "dirty"])

@@ -2,14 +2,13 @@
 
 Status: **Supporting backlog — not implementation authority or current work status**
 
-This document records useful future work that has not been adopted into a milestone. A backlog
-item does not authorize implementation, external mutation, deployment, release, or a change to the
-current work item. The [milestone dashboard](plans/README.md) remains the source of truth for
-repository work status and sequencing.
+This document records candidate work and links selected entries to their governing plans.
+Implementation and external operations require the documented scope and approval gates. The
+[milestone dashboard](plans/README.md) owns repository work status and selection.
 
 Before implementation, promote an item through the applicable Finance-owned requirement,
-architecture decision, milestone, and evaluation gate. Resolve its open decisions there rather
-than treating the recommendation below as an accepted design.
+architecture decision, owning plan, and evaluation gate. Resolve its open decisions in the
+governing plan.
 
 ## BL-001 — Finance Principal administration command
 
@@ -287,3 +286,13 @@ Before scheduling implementation:
 6. qualify operator recovery, repository/owner rename handling, and any machine-operator path
    before making owner-only verification a release dependency.
 
+## BL-004 — Operator-reviewed Artifact Registry image retention
+
+**Status** — Selected as the next delivery Work-Item for a staging preview.
+
+Candidate and Release deployments accumulate image versions in Finance Artifact Registry. Review
+retention within the operator cycle after publishing or revalidating images, with a target of
+five versions per package and protection for active, rollback, and still-eligible Candidate
+images. The [implementation plan](plans/work-items/BL-004-artifact-registry-image-retention-review.md)
+owns the retention rule, pre-merge Candidate evidence, post-merge staging Release check, and
+separate approval gates for deletion and production.

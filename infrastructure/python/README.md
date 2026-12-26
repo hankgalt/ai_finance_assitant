@@ -373,6 +373,76 @@ returns `unchanged` without a copy, Docker-configuration change, or record write
 state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or
 replaces them.
 
+[BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) adds a
+read-only staging retention preview after image publication or revalidation. Replay the same
+review with `make app-platform-image-retention-review DEPLOYMENT_ID=<id>`. The target derives the
+registry and packages from that exact published transaction. Candidate and accepted-main Release
+use the same preview. Dirty diagnostics skip it. The operator can acknowledge and save an
+owner-private preview under the deployment's `records/` directory. Skipping or blocking a retention
+proposal allows the existing deployment gates to decide whether to continue.
+
+For a standalone staging report, supply the exact ID of an existing published Candidate or
+Release whose images should be protected in the review.
+
+```bash
+make app-platform-image-retention-report DEPLOYMENT_ID=<published-staging-deployment-id>
+```
+
+Use the active gcloud account bound to that deployment. The report reads live Artifact Registry
+and Cloud Run state and uses the same protection inputs. The report shows the registry once and
+groups each package's images by review outcome. Each entry shows the tags, the
+`package@sha256:...` label, and the upload time. Look for the **Proposed removals** section or the
+blocker above the image groups. The selected publication establishes scope without a source
+checkout, deployment, acknowledgement, or evidence write. A report with withheld proposals still
+completes successfully. An invalid input or unavailable authentication fails the task before it
+prints a report.
+
+The protection review input belongs at
+`.operator-records/staging/image-retention/<project-id>/<region>/protection.v1.json`, with mode
+`0600`. The owner prepares it from the reviewed active and retained Registration Generations,
+Finance deployment records, and the complete set of pending and eligible deployments across
+operator sessions. Use the following fields for the intended registry scope.
+
+```json
+{
+  "contract_version": 1,
+  "environment": "staging",
+  "project_id": "<exact project ID>",
+  "project_number": "<exact project number>",
+  "region": "<exact region>",
+  "repository": "finance-containers",
+  "reviewed_at": "<RFC3339 time of the review>",
+  "complete_registry_scope_reviewed": true,
+  "deployments": [
+    {
+      "deployment_id": "<exact Finance deployment ID>",
+      "image_publication_digest": "<canonical SHA-256 of its image-publication record>",
+      "purpose": "rollback",
+      "registration_generation_digest": "<digest of the reviewed Registration Generation>"
+    }
+  ]
+}
+```
+
+Use `active` or `rollback` for reviewed registrations and include their exact generation digest
+from the Finance Application Activation Record. Use `candidate` for still-eligible Candidates or
+`pending` for in-flight Candidate or Release deployments with a verified publication. Calculate
+the canonical publication digest with the existing `integration_input.document_digest` helper on
+the validated `ImagePublicationRecord`. The corresponding Finance transaction records must be
+accessible to the operator. A pending publication with no exact digest, inaccessible records, an
+incomplete registry consumer list, or a review older than one hour leaves the preview blocked.
+Refresh the reviewed input when lifecycle bindings change. The preview independently checks the
+registry and Cloud Run targets, and contains no removal operation.
+
+Keep explicitly selected publications in the same private directory as `pins.v1.json`. Use the
+same `contract_version`, `environment`, `project_id`, `project_number`, `region`, and `repository`
+fields. In `deployments`, supply each exact `deployment_id` and `image_publication_digest` without
+a lifecycle role. These pins protect the verified backend and frontend digests and any required
+revision-tag manifests, including images published for diagnostic runs. When pins exist, set
+`pins_digest` in `protection.v1.json` to the canonical `document_digest` of the validated
+`RetentionPins` record. A missing or changed pin record blocks proposals when the review binds it.
+The preview displays verified pins even when the lifecycle review is incomplete.
+
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:
 
@@ -382,8 +452,9 @@ make deploy-prepare-finance DEPLOYMENT_ID=<id>
 
 The target invokes the existing interactive, resumable operations in their required order:
 bootstrap, delivery, Artifact Registry authentication and digest-preserving image publication,
-foundation, knowledge release, database privileges, schema migration, attachment resolution, the
-complete `api`/`web` attachment layer, and all-or-none target readback. It stops before Application
+staging retention preview, foundation, knowledge release, database privileges, schema migration,
+attachment resolution, the complete `api`/`web` attachment layer, and all-or-none target readback.
+It stops before Application
 Handoff Request creation and never calls App Platform registration or Candidate qualification.
 Knowledge release accepts the intent-selected credential-free or live runtime profile without
 activating application model, market, or news providers; its collection-release contract retains
@@ -426,6 +497,28 @@ transactions, binds the Finance request to the durable current handoff family, r
 compiled generation, provider readback, and stable active-generation pointer, then writes
 `records/application-activation.v1.json` through the shared closed contract. It is independent of
 owner bootstrap.
+
+To discover the Finance staging deployment currently serving through Cloud Run, run:
+
+```bash
+make app-platform-deployment-status
+```
+
+Use the configured `FA_GCP_PROJECT_ID` and a gcloud account with read access to Finance Cloud Run
+services and revisions. The task discovers the service pair from Finance operator records. It
+matches both revisions serving ordinary traffic and their resolved image digests to exactly one
+local Finance publication and attachment readback. Split traffic, ambiguous service pairs,
+missing or ambiguous deployment matches, and traffic changes during readback refuse a result.
+The task prints a read-only summary using Finance records and Cloud Run.
+
+The summary shows the exact Finance commit, deployment kind, acceptance and recorded qualification
+statuses, and the registration generation covered by the qualification. `accepted` comes from
+the selected Release's own verified qualification evidence. A Candidate or dirty deployment
+reports `candidate` or `diagnostic` for acceptance. A Release with unavailable or conflicting
+evidence reports `release_unverified`. Qualification reports `qualified` for validated Finance
+evidence, `not_recorded` for missing evidence, `unverified` for invalid or mismatched evidence,
+or `not_applicable` for a dirty deployment. Current shared-edge routing and Platform registration
+generation require separate App Platform evidence.
 
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
