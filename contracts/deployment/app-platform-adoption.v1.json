@@ -6,7 +6,7 @@
   "route_intent": "/finance_assistant",
   "access_mode": "restricted",
   "identity_delivery": "required",
-  "catalogue_visibility": "unlisted",
+  "default_catalogue_visibility": "unlisted",
   "compatibility_manifest": "contracts/deployment/app-platform-compatibility.v1.json",
   "deployment_profile_progression": {
     "credential_free_candidate": "qualified",

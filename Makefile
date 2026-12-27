@@ -577,7 +577,7 @@ deploy-prepare-finance:
 	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	@echo "Finance deployment $(DEPLOYMENT_ID) is ready for Application Handoff Request creation."
 
-## Create or verify one immutable complete-set Application Handoff Request after target readback.
+## Create or verify an immutable Application Handoff Request with optional CATALOGUE_VISIBILITY.
 app-platform-handoff-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

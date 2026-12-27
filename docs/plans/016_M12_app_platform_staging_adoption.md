@@ -33,7 +33,9 @@ successor plans control future work.
 ## Outcome
 
 Adopt Finance Assistant at `https://apps-staging.comfforts.com/finance_assistant` as one restricted,
-unlisted Registered Application with required Identity Delivery and one complete attachment set:
+Registered Application with required Identity Delivery and one complete attachment set. M12 used
+`unlisted` catalogue visibility. Subsequent handoffs follow
+[ADR-031](../adr/0031-app-platform-shared-edge-adoption.md).
 
 | Attachment | Finance-owned Cloud Run service | Mount | Forwarding |
 |---|---|---|---|

@@ -79,14 +79,15 @@ def _finance_transaction(
     *,
     qualification_kind: Literal["candidate", "release", "dirty"] = "candidate",
     approved_at: datetime = NOW,
+    catalogue_visibility: Literal["listed", "unlisted"] = "unlisted",
 ) -> tuple[OperatorRecordStore, Path, dict[str, Any]]:
     """Create one immutable local Candidate, Release, or dirty transaction fixture.
 
-    The temporary root receives an owner-private operator transaction plus the fixed accepted and
-    qualified Platform integration projection; the selected kind determines its source branch and
-    stage, and approved_at distinguishes repeated transactions. The helper returns the store,
-    transaction directory, and handoff request. It performs no cloud, provider, Git, or App
-    Platform interaction, and model or filesystem validation failures propagate to the test.
+    The selected kind determines the source branch and deployment stage. The approval time
+    distinguishes repeated transactions, and the handoff stores the selected catalogue visibility.
+    Write owner-private records with the accepted and qualified Platform integration projection and
+    return the store, transaction directory, and handoff request. Model or filesystem failures
+    propagate without cloud, provider, Git, or App Platform interaction.
     """
 
     profile = build_runtime_profile(
@@ -146,7 +147,7 @@ def _finance_transaction(
         "attachment_revision": 1,
         "catalogue_summary": ("Private multi-agent financial education and portfolio analysis."),
         "catalogue_title": "Finance Assistant",
-        "catalogue_visibility": "unlisted",
+        "catalogue_visibility": catalogue_visibility,
         "contract_version": 1,
         "document_kind": "application-handoff-request",
         "environment": "staging",
@@ -163,7 +164,15 @@ def _finance_transaction(
     return store, directory, request
 
 
-def _platform_repository(tmp_path: Path, deployment_id: str, request: dict[str, Any]) -> Path:
+def _platform_repository(
+    tmp_path: Path,
+    deployment_id: str,
+    request: dict[str, Any],
+    *,
+    registration_visibility: str | None = None,
+) -> Path:
+    """Write synthetic Platform state bound to the handoff, optionally changing its visibility."""
+
     repository = (tmp_path / "apps-platform").resolve()
     state = repository / ".platform-operator/environments/staging"
     application = state / "applications/finance-assistant"
@@ -220,7 +229,7 @@ def _platform_repository(tmp_path: Path, deployment_id: str, request: dict[str, 
         "attachment_id": "web",
         "catalogue_summary": request["catalogue_summary"],
         "catalogue_title": request["catalogue_title"],
-        "catalogue_visibility": "unlisted",
+        "catalogue_visibility": registration_visibility or request["catalogue_visibility"],
         "contract_version": 3,
         "document_kind": "registration-intent",
         "forwarding_mode": "preserve",
@@ -632,13 +641,18 @@ def test_deployment_status_make_target_requires_no_selectors() -> None:
 
 
 @pytest.mark.parametrize("qualification_kind", ["candidate", "release", "dirty"])
+@pytest.mark.parametrize("catalogue_visibility", ["listed", "unlisted"])
 def test_registration_verification_reads_platform_state_without_finance_writes(
     tmp_path: Path,
     qualification_kind: Literal["candidate", "release", "dirty"],
+    catalogue_visibility: Literal["listed", "unlisted"],
 ) -> None:
+    """Verify a matching restricted registration for either visibility without writes."""
+
     store, directory, request = _finance_transaction(
         tmp_path,
         qualification_kind=qualification_kind,
+        catalogue_visibility=catalogue_visibility,
     )
     deployment_id = store.load_intent(directory).deployment_id
     platform = _platform_repository(tmp_path, deployment_id, request)
@@ -664,6 +678,29 @@ def test_registration_verification_reads_platform_state_without_finance_writes(
     assert result.generation_digest == GENERATION_DIGEST
     assert result.handoff_digest == HANDOFF_DIGEST
     assert after == before
+
+
+@pytest.mark.parametrize(
+    "registration_visibility, error",
+    [("listed", "disagrees: catalogue"), ("public", "Registration Intent contract is invalid")],
+)
+def test_registration_verification_refuses_unapproved_visibility(
+    tmp_path: Path, registration_visibility: str, error: str
+) -> None:
+    """Refuse visibility drift and values outside the Platform contract."""
+
+    store, directory, request = _finance_transaction(tmp_path)
+    deployment_id = store.load_intent(directory).deployment_id
+    platform = _platform_repository(
+        tmp_path, deployment_id, request, registration_visibility=registration_visibility
+    )
+    with pytest.raises(RegistrationVerificationError, match=error):
+        verify_platform_registration(
+            store=store,
+            deployment_id=deployment_id,
+            apps_platform_repository=platform,
+            diagnostics=OperatorDiagnostics("registration-verify"),
+        )
 
 
 @pytest.mark.parametrize("qualification_kind", ["candidate", "release"])

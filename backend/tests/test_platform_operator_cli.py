@@ -79,7 +79,7 @@ def test_cli_failure_does_not_reflect_private_path_or_document(
     assert "not-json" not in output
 
 
-def test_deployment_intent_projects_fixed_catalogue_choices() -> None:
+def test_deployment_intent_projects_default_catalogue_choices() -> None:
     """Derive handoff choices without asking the operator to restate transaction values."""
 
     intent = handoff_intent_from_deployment(
@@ -170,11 +170,13 @@ def test_cli_derives_candidate_bundle_policy_from_deployment_intent(tmp_path: Pa
     assert projected["qualification_status"] == "unqualified"
 
 
+@pytest.mark.parametrize("visibility", [None, "listed"])
 def test_cli_compiles_private_handoff_from_deployment_intent(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    visibility: str | None,
 ) -> None:
-    """Project fixed Finance choices and emit one complete private handoff."""
+    """Emit one private complete-set handoff with the default or requested visibility."""
 
     bundle = _fixture("platform-integration-bundle.staging.synthetic.v3.json")
     readback = _fixture("attachment-readback.staging.expected.v1.json")
@@ -202,6 +204,7 @@ def test_cli_compiles_private_handoff_from_deployment_intent(
         encoding="utf-8",
     )
 
+    selection = ["--catalogue-visibility", visibility] if visibility is not None else []
     assert (
         main(
             [
@@ -218,16 +221,13 @@ def test_cli_compiles_private_handoff_from_deployment_intent(
                 document_digest(readback),
                 "--output",
                 str(paths["output"]),
+                *selection,
             ]
         )
         == 0
     )
-    assert json.loads(paths["output"].read_text(encoding="utf-8"))["application_id"] == (
-        "finance-assistant"
-    )
+    request = json.loads(paths["output"].read_text(encoding="utf-8"))
+    assert request["application_id"] == "finance-assistant"
+    assert request["catalogue_visibility"] == (visibility or "unlisted")
     assert main(["document-digest", "--document", str(paths["output"])]) == 0
-    assert (
-        capsys.readouterr()
-        .out.rstrip()
-        .endswith(document_digest(json.loads(paths["output"].read_text(encoding="utf-8"))))
-    )
+    assert capsys.readouterr().out.rstrip().endswith(document_digest(request))

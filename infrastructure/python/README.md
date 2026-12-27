@@ -916,10 +916,16 @@ contacts App Platform.
 
 After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
 Candidate, Release, or dirty-test transaction and every handoff input without additional paths or
-digests. It
-compiles the expected request privately and displays the exact local intent and Platform posture
-before asking `y/N` permission to create
-`handoff/application-handoff-request.v1.json`. An identical rerun reports `unchanged` without
-rewriting or prompting; a conflicting existing request is never replaced. The complete Candidate
-wizard calls this same Make target. Handoff creation is local and does not register or activate the
-application.
+digests. New handoffs default to `unlisted`. To list Finance in the public catalogue, pass
+`CATALOGUE_VISIBILITY=listed`. Both choices retain restricted admission and required Identity Delivery.
+
+```bash
+make app-platform-handoff-create DEPLOYMENT_ID=<id> CATALOGUE_VISIBILITY=listed
+```
+
+The command shows the selected visibility and Platform posture before asking `y/N` to create
+`handoff/application-handoff-request.v1.json`. A rerun without a selection uses the visibility in
+the existing request. Matching content reports `unchanged`, and a conflicting selection is refused.
+To change visibility after creation, use a new deployment and its reviewed registration generation.
+The Candidate wizard calls the same Make task. Handoff creation is local. Registration verification
+and both qualification flows check the approved visibility against the Platform Registration Intent.

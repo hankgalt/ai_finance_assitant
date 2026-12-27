@@ -92,13 +92,15 @@ class _AttachmentBinding(_ClosedModel):
 
 
 class _RegistrationIntent(_ClosedModel):
+    """Restricted Finance registration intent with a Platform-supported visibility value."""
+
     access_mode: Literal["restricted"]
     additional_attachment_bindings: tuple[_AttachmentBinding, ...]
     application_id: Literal["finance-assistant"]
     attachment_id: Literal["web"]
     catalogue_summary: str
     catalogue_title: str
-    catalogue_visibility: Literal["unlisted"]
+    catalogue_visibility: Literal["listed", "unlisted"]
     contract_version: Literal[3]
     document_kind: Literal["registration-intent"]
     forwarding_mode: Literal["preserve"]

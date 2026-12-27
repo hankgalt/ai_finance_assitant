@@ -698,7 +698,8 @@ Revision-template annotations do not satisfy platform target readback. Finance's
 
 ### 15.2 Identity and authorization flow
 
-The staging application is `restricted`, requires Identity Delivery, and is unlisted. App Platform
+The staging application is `restricted` and requires Identity Delivery. Catalogue visibility
+follows [ADR-031](adr/0031-app-platform-shared-edge-adoption.md). App Platform
 authenticates a Platform Member, owns the Platform Session, strips visitor-controlled identity
 input, and sends a short-lived ES256 Verified Identity Context in
 `X-Comfforts-Verified-Identity`. Both `web` and `api` independently verify the exact issuer,
@@ -818,9 +819,12 @@ Handoff construction has one operator interface for staged and end-to-end operat
 `make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact
 intent, bundle, recorded bundle digest, and complete attachment readback; compiles the expected
 request in an owner-private temporary directory; and displays the Finance revision, attachment
-revision, Platform posture, generation, and input/output digests. First creation requires explicit
-`y/N` approval and uses no-overwrite publication. An exact rerun verifies content and returns
-`unchanged` without rewriting or prompting, while any conflicting durable request fails closed.
+revision, catalogue visibility, Platform posture, generation, and input/output digests. The optional
+`CATALOGUE_VISIBILITY` parameter selects the visibility for first creation, which requires explicit
+`y/N` approval and uses no-overwrite publication. A rerun with no selection uses the existing
+request's visibility. An exact rerun returns `unchanged` without rewriting or prompting, while a
+conflicting durable request fails closed. Registration and qualification verify that the Platform
+Registration Intent matches the Finance handoff's catalogue metadata.
 The Candidate wizard calls that same interface after target readback. This local operation neither
 registers the application nor mutates provider or Platform state.
 

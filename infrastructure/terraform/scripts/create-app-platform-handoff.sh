@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if [[ $# -ne 1 ]]; then
-  echo "usage: create-app-platform-handoff.sh DEPLOYMENT_ID" >&2
+  echo "usage: [CATALOGUE_VISIBILITY=listed|unlisted] create-app-platform-handoff.sh DEPLOYMENT_ID" >&2
   exit 2
 fi
 
@@ -12,6 +12,12 @@ if [[ ! "$DEPLOYMENT_ID" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}-r[1-9][0-9]*$ ]]; t
   echo "Finance handoff creation refused: deployment ID is invalid" >&2
   exit 2
 fi
+
+CATALOGUE_VISIBILITY=${CATALOGUE_VISIBILITY:-}
+case "$CATALOGUE_VISIBILITY" in
+  ""|listed|unlisted) ;;
+  *) echo "Finance handoff creation refused: CATALOGUE_VISIBILITY must be listed or unlisted" >&2; exit 2 ;;
+esac
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../../.." && pwd)
@@ -72,6 +78,17 @@ if [[ ! -d "$HANDOFF_DIRECTORY" || -L "$HANDOFF_DIRECTORY" ]] ||
   echo "Finance handoff creation refused: handoff directory is unavailable" >&2
   exit 2
 fi
+
+# On a replay without a new selection, use the visibility already bound to the immutable request.
+if [[ -z "$CATALOGUE_VISIBILITY" && -f "$HANDOFF_PATH" && ! -L "$HANDOFF_PATH" ]] &&
+  [[ "$(file_mode "$HANDOFF_PATH")" == "600" ]]; then
+  CATALOGUE_VISIBILITY=$(jq -er '.catalogue_visibility | select(. == "listed" or . == "unlisted")' \
+    "$HANDOFF_PATH" 2>/dev/null) || {
+    echo "Finance handoff creation refused: existing handoff request disagrees" >&2
+    exit 2
+  }
+fi
+CATALOGUE_VISIBILITY=${CATALOGUE_VISIBILITY:-unlisted}
 
 INTENT_SUMMARY=$(jq -er --arg deployment_id "$DEPLOYMENT_ID" '
   select(
@@ -161,6 +178,7 @@ trap cleanup_handoff EXIT
     --bundle "$BUNDLE_PATH" \
     --bundle-digest "$BUNDLE_DIGEST" \
     --deployment-intent "$INTENT_PATH" \
+    --catalogue-visibility "$CATALOGUE_VISIBILITY" \
     --readback "$READBACK_PATH" \
     --readback-digest "$READBACK_DIGEST" \
     --output "$TEMPORARY_REQUEST" >/dev/null
@@ -190,6 +208,7 @@ Qualification kind: $QUALIFICATION_KIND
 Deployment stage: $DEPLOYMENT_STAGE
 Finance source revision: $SOURCE_REVISION
 Attachment revision: $ATTACHMENT_REVISION
+Catalogue visibility: $CATALOGUE_VISIBILITY
 Platform source authority: $PLATFORM_SOURCE_AUTHORITY
 Platform qualification status: $PLATFORM_QUALIFICATION_STATUS
 Platform generation: $PLATFORM_GENERATION
