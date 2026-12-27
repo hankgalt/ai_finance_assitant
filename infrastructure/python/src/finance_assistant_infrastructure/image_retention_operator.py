@@ -1,4 +1,4 @@
-"""Preview staging image retention in-cycle or from an existing Finance publication."""
+"""Review staging image retention and optionally record the observed preview."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TextIO
 from uuid import uuid4
@@ -21,8 +21,19 @@ from finance_assistant_infrastructure.application_activation import (
     APPLICATION_ACTIVATION_RELATIVE_PATH,
 )
 from finance_assistant_infrastructure.attachments import FinanceAttachmentReadback
+from finance_assistant_infrastructure.cloud_run_readback import CloudRunReadbackError
 from finance_assistant_infrastructure.deployment_profile import ApplicationActivationRecord
+from finance_assistant_infrastructure.deployment_status import (
+    DeploymentStatusError,
+    read_configured_deployment_status,
+)
+from finance_assistant_infrastructure.environment import (
+    DEFAULT_MAX_REMOVALS,
+    RetentionLimitError,
+    load_retention_max_removals,
+)
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
+from finance_assistant_infrastructure.gcp_project import ProjectConfigurationError
 from finance_assistant_infrastructure.image_publication import (
     ImagePublicationError,
     SubprocessCommandRunner,
@@ -37,10 +48,18 @@ from finance_assistant_infrastructure.image_retention import (
     RegistryImage,
     RegistryScope,
     RetentionReadbackError,
+    cap_removal_candidates,
     plan_package,
+)
+from finance_assistant_infrastructure.image_retention_cleanup_provider import (
+    CleanupError,
+    CleanupPolicy,
+    StagingCleanupProvider,
+    VersionedProtection,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
     GcloudJsonReader,
+    RuntimeSnapshot,
     StagingReadback,
 )
 from finance_assistant_infrastructure.integration_input import (
@@ -54,6 +73,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
 )
 from finance_assistant_infrastructure.operator_records import (
     ATTACHMENT_READBACK_RELATIVE_PATH,
+    IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     DeploymentId,
     DeploymentIntent,
@@ -65,11 +85,13 @@ from finance_assistant_infrastructure.operator_records import (
     read_private_json,
 )
 
-_MAX_REVIEW_AGE = timedelta(hours=1)
-
 
 class PublicationBindingError(RetentionReadbackError):
     """The exact image publication required by this deployment cannot be confirmed."""
+
+
+class RetentionDeploymentError(OperatorRecordError):
+    """Report a bounded refusal to select a default staging deployment."""
 
 
 class PublicationBinding(BaseModel):
@@ -117,12 +139,32 @@ class RetentionPins(RetentionRecordScope):
 
 
 class ProtectionReview(RetentionRecordScope):
-    """The operator's current, complete declaration of cross-session lifecycle references."""
+    """The operator's declaration of the complete set of staging lifecycle references."""
 
     reviewed_at: AwareDatetime
     complete_registry_scope_reviewed: Literal[True]
     deployments: tuple[ReviewedDeployment, ...]
     pins_digest: Digest | None = None
+
+
+class ProtectionSnapshot(BaseModel):
+    """Reviewed references bound to the observed registry and Cloud Run state."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    review: ProtectionReview
+    registry_bindings_digest: Digest
+    runtime_bindings_digest: Digest
+
+
+class SharedProtectionRecord(BaseModel):
+    """One shared protection generation, with an empty snapshot marking invalidation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    contract_version: Literal[2] = 2
+    repository: str
+    snapshot: ProtectionSnapshot | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +179,7 @@ class ReviewContext:
 
 @dataclass(frozen=True, slots=True)
 class RetentionPreview:
-    """Least-data preview with an explicit coverage result and no execution authority."""
+    """Read-only preview of protection coverage and the per-package removal limit."""
 
     observed_at: str
     protection_review_digest: str | None
@@ -147,6 +189,58 @@ class RetentionPreview:
     repository_marker: str | None = None
     repository_configuration_digest: str | None = None
     runtime_digest: str | None = None
+    registry_bindings_digest: str | None = None
+    protection_review_generation: str | None = None
+    max_removals: int = DEFAULT_MAX_REMOVALS
+
+
+def _select_deployment(
+    store: OperatorRecordStore, deployment_id: str | None, diagnostics: OperatorDiagnostics
+) -> tuple[Path, DeploymentIntent]:
+    """Read an exact local intent or select the latest staging Candidate or Release publication.
+
+    Defaults are ordered by intent approval time and then numeric attachment revision. An
+    incomplete transaction without a publication is ineligible. Refuse ambiguous or invalid
+    selections rather than falling back. Explicit selection can address an unpublished intent for
+    the pre-publication deployment guard. This reads local records without checking Git or GCP.
+    """
+
+    if deployment_id is not None:
+        directory = store.find_deployment(deployment_id)
+        return directory, store.load_intent(directory)
+
+    try:
+        staging = store.root / "staging"
+        intents: list[DeploymentIntent] = []
+        for kind in ("candidate", "release"):
+            for path in (staging / kind).glob(f"*/{IMAGE_PUBLICATION_RELATIVE_PATH.as_posix()}"):
+                directory = path.parent.parent
+                intent = store.load_intent(directory)
+                if directory != store.deployment_directory(intent):
+                    raise RetentionDeploymentError("a staging publication path is invalid")
+                intents.append(intent)
+        if not intents:
+            raise RetentionDeploymentError("no published staging Candidate or Release was found")
+        newest = max((intent.approved_at, intent.attachment_revision) for intent in intents)
+        matches = [
+            intent
+            for intent in intents
+            if (intent.approved_at, intent.attachment_revision) == newest
+        ]
+        if len(matches) != 1:
+            raise RetentionDeploymentError(
+                "the latest staging publication is ambiguous; specify DEPLOYMENT_ID"
+            )
+        intent = matches[0]
+        directory = store.find_deployment(intent.deployment_id)
+        store.load_image_publication(directory)
+        return directory, intent
+    except RetentionDeploymentError:
+        raise
+    except (OSError, OperatorRecordError, UnicodeError) as error:
+        raise RetentionDeploymentError("the local staging publication record is invalid") from error
+    except Exception as error:
+        raise diagnostics.unexpected("select-staging-publication", error) from error
 
 
 def _transaction_scope(
@@ -303,6 +397,48 @@ def _bound_publication(
     return directory, intent, publication
 
 
+def _read_cleanup_policy(store: OperatorRecordStore, scope: RegistryScope) -> CleanupPolicy | None:
+    """Read the optional private coordination configuration and verify exact staging scope."""
+
+    document = _registry_input(store, scope, "cleanup.v1.json")
+    if document is None:
+        return None
+    try:
+        policy = CleanupPolicy.model_validate(document)
+    except ValueError as error:
+        raise CleanupError("staging cleanup policy is invalid") from error
+    if not policy.matches(scope):
+        raise CleanupError("cleanup policy disagrees with the staging registry")
+    return policy
+
+
+def _registry_bindings_digest(inventory: dict[str, tuple[RegistryImage, ...]]) -> str:
+    """Fingerprint exact in-scope digests, tags, and manifest relationships independent of order."""
+
+    return document_digest(
+        {
+            package: [
+                {
+                    "digest": image.digest,
+                    "tags": sorted(image.tags),
+                    "children": sorted(image.children),
+                    "subject": image.subject,
+                    "deployable": image.deployable,
+                    "uploaded_at": image.uploaded_at.astimezone(UTC).isoformat(),
+                }
+                for image in sorted(images, key=lambda image: image.digest)
+            ]
+            for package, images in inventory.items()
+        }
+    )
+
+
+def _runtime_bindings_digest(runtime: RuntimeSnapshot) -> str:
+    """Bind shared protection to live image references, excluding unrelated metadata updates."""
+
+    return document_digest({"bindings": [asdict(binding) for binding in runtime.bindings]})
+
+
 def read_retention_pins(
     store: OperatorRecordStore,
     scope: RegistryScope,
@@ -344,37 +480,25 @@ def read_retention_pins(
         raise diagnostics.unexpected("read-retention-pins", error) from error
 
 
-def _read_protection_review(
+def _verify_protection_references(
     store: OperatorRecordStore,
     context: ReviewContext,
     provider: StagingReadback,
     inventory: dict[str, tuple[RegistryImage, ...]],
-    now: datetime,
+    review: ProtectionReview,
     diagnostics: OperatorDiagnostics,
     pins_digest: str | None,
-) -> tuple[str, set[Protection], bool]:
-    """Revalidate the registry-wide operator review and bind each named deployment to exact records.
+) -> tuple[set[Protection], bool]:
+    """Bind every reviewed reference to the exact publication, registration, and registry image.
 
-    The private input is a positive declaration of cross-session coverage. Its absence does not
-    imply an empty set. Stale, unbound, or malformed evidence becomes a bounded refusal. No
-    Platform-owned private files are read or copied by this step.
+    Verify the scope, pin revision, lifecycle roles, and named references without reading private
+    App Platform state. Missing or changed Finance evidence becomes a bounded refusal.
     """
 
     scope = context.scope
     try:
-        document = _registry_input(store, scope, "protection.v1.json")
-        if document is None:
-            raise RetentionReadbackError("registry-wide protection review is missing or unverified")
-        if document.get("complete_registry_scope_reviewed") is not True:
-            raise RetentionReadbackError("registry-wide protection coverage is unconfirmed")
-        review = ProtectionReview.model_validate(document)
-        if (
-            not review.matches(scope)
-            or not timedelta(0) <= now - review.reviewed_at <= _MAX_REVIEW_AGE
-        ):
-            raise RetentionReadbackError(
-                "registry protection review is stale or belongs to another scope"
-            )
+        if not review.matches(scope):
+            raise RetentionReadbackError("registry protection review belongs to another scope")
         if review.pins_digest != pins_digest:
             raise RetentionReadbackError("registry protection review does not bind current pins")
         active = sum(binding.purpose == "active" for binding in review.deployments)
@@ -403,7 +527,7 @@ def _read_protection_review(
                 raise RetentionReadbackError(
                     "reviewed publication disagrees with registry"
                 ) from error
-        return document_digest(review), protections, active == 1
+        return protections, active == 1
     except (OSError, ValidationError, OperatorRecordError) as error:
         raise RetentionReadbackError(
             "registry-wide protection review is missing or unverified"
@@ -411,7 +535,84 @@ def _read_protection_review(
     except (RetentionReadbackError, UnexpectedInfrastructureError):
         raise
     except Exception as error:
-        raise diagnostics.unexpected("read-protection-review", error) from error
+        raise diagnostics.unexpected("verify-protection-references", error) from error
+
+
+def _read_protection_review(
+    store: OperatorRecordStore,
+    context: ReviewContext,
+    provider: StagingReadback,
+    inventory: dict[str, tuple[RegistryImage, ...]],
+    diagnostics: OperatorDiagnostics,
+    *,
+    read_protection: Callable[[], VersionedProtection | None] | None,
+    registry_digest: str | None,
+    runtime_bindings_digest: str,
+    pins_digest: str | None,
+) -> tuple[VersionedProtection, set[Protection], bool]:
+    """Read and validate one shared generation against the verified registry and lifecycle facts."""
+
+    version = read_protection() if read_protection is not None else None
+    if version is None:
+        raise RetentionReadbackError("shared registry protection review is missing")
+    try:
+        record = SharedProtectionRecord.model_validate(version.document)
+    except ValidationError as error:
+        raise RetentionReadbackError("shared registry protection record is invalid") from error
+    if record.repository != context.scope.repository:
+        raise RetentionReadbackError("shared registry protection belongs to another scope")
+    snapshot = record.snapshot
+    if snapshot is None:
+        raise RetentionReadbackError("shared registry protection was invalidated")
+    if snapshot.registry_bindings_digest != registry_digest:
+        raise RetentionReadbackError(
+            "registry digest or tag bindings changed since protection review"
+        )
+    if snapshot.runtime_bindings_digest != runtime_bindings_digest:
+        raise RetentionReadbackError("live runtime references changed since protection review")
+    protections, active = _verify_protection_references(
+        store, context, provider, inventory, snapshot.review, diagnostics, pins_digest
+    )
+    return version, protections, active
+
+
+def _capture_protection_snapshot(
+    store: OperatorRecordStore,
+    context: ReviewContext,
+    provider: StagingReadback,
+    diagnostics: OperatorDiagnostics,
+) -> ProtectionSnapshot:
+    """Bind the local protection draft to observed state for an explicit shared publication."""
+
+    try:
+        document = _registry_input(store, context.scope, "protection.v1.json")
+        if document is None:
+            raise RetentionReadbackError("an operator protection draft is required")
+        review = ProtectionReview.model_validate(document)
+    except (OSError, ValidationError, OperatorRecordError) as error:
+        raise RetentionReadbackError(
+            "the operator protection draft could not be verified"
+        ) from error
+    if not provider.repository(require_manual_cleanup=True).immutable_tags:
+        raise RetentionReadbackError(
+            "staging immutability requires recovery before protection review"
+        )
+    inventory = provider.inventory()
+    _publication_protection(context.intent, context.publication, inventory, "selected publication")
+    pins_digest, _ = read_retention_pins(store, context.scope, inventory, diagnostics)
+    runtime = provider.runtime()
+    _, active = _verify_protection_references(
+        store, context, provider, inventory, review, diagnostics, pins_digest
+    )
+    if not active and any(
+        item.reason == "observed Cloud Run revision" for item in runtime.bindings
+    ):
+        raise RetentionReadbackError("an active Registration Generation has not been accounted for")
+    return ProtectionSnapshot(
+        review=review,
+        registry_bindings_digest=_registry_bindings_digest(inventory),
+        runtime_bindings_digest=_runtime_bindings_digest(runtime),
+    )
 
 
 def preview(
@@ -421,14 +622,17 @@ def preview(
     diagnostics: OperatorDiagnostics,
     *,
     clock: Callable[[], datetime],
+    read_protection: Callable[[], VersionedProtection | None] | None = None,
     require_manual_cleanup: bool = False,
+    max_removals: int = DEFAULT_MAX_REMOVALS,
 ) -> RetentionPreview:
     """Inventory the verified registry and withhold proposals on missing coverage or drift.
 
     The preview rechecks the lifecycle, registry, and runtime facts used to calculate its
-    rows. It raises ``PublicationBindingError`` if provider readback disproves the required
-    publication. Ordinary inability to prove retention safety produces a blocked result.
-    No credential, provider payload, or deletion capability is returned.
+    rows, including the current shared protection generation. It raises ``PublicationBindingError``
+    if provider readback disproves the publication. Inability to prove coverage blocks proposals.
+    Apply the removal limit to each package after classifying protection. No credential, provider
+    payload, or deletion capability is returned.
     """
 
     inventory: dict[str, tuple[RegistryImage, ...]] = {}
@@ -437,12 +641,15 @@ def preview(
     immutable: bool | None = None
     repository = None
     runtime_digest: str | None = None
+    registry_digest: str | None = None
     review_digest: str | None = None
+    review_generation: str | None = None
     pins_digest: str | None = None
     try:
         repository = provider.repository(require_manual_cleanup=require_manual_cleanup)
         immutable = repository.immutable_tags
         inventory = provider.inventory()
+        registry_digest = _registry_bindings_digest(inventory)
         known.update(
             _publication_protection(
                 context.intent, context.publication, inventory, "selected publication"
@@ -453,11 +660,22 @@ def preview(
         known.update(pinned)
         runtime = provider.runtime()
         runtime_digest = document_digest(asdict(runtime))
+        runtime_bindings_digest = _runtime_bindings_digest(runtime)
         known.update(runtime.bindings)
         coverage = _read_protection_review(
-            store, context, provider, inventory, clock(), diagnostics, pins_digest
+            store,
+            context,
+            provider,
+            inventory,
+            diagnostics,
+            read_protection=read_protection,
+            registry_digest=registry_digest,
+            runtime_bindings_digest=runtime_bindings_digest,
+            pins_digest=pins_digest,
         )
-        review_digest, bindings, has_active = coverage
+        version, bindings, has_active = coverage
+        review_generation = version.generation
+        review_digest = document_digest(version.document)
         known.update(bindings)
         if not has_active and any(
             item.reason == "observed Cloud Run revision" for item in runtime.bindings
@@ -475,16 +693,37 @@ def preview(
             or provider.runtime() != runtime
             or read_retention_pins(store, context.scope, final_inventory, diagnostics) != pins
             or _read_protection_review(
-                store, context, provider, final_inventory, clock(), diagnostics, pins_digest
+                store,
+                context,
+                provider,
+                final_inventory,
+                diagnostics,
+                read_protection=read_protection,
+                registry_digest=registry_digest,
+                runtime_bindings_digest=runtime_bindings_digest,
+                pins_digest=pins_digest,
             )
             != coverage
         ):
             raise RetentionReadbackError("registry or lifecycle readback changed during review")
     except PublicationBindingError:
         raise
-    except RetentionReadbackError as error:
+    except (RetentionReadbackError, CleanupError) as error:
         blockers.append(str(error))
 
+    packages = tuple(
+        plan_package(
+            package,
+            inventory.get(package, ()),
+            (item for item in known if item.package == package),
+            immutable_tags=immutable is not False,
+            blockers=tuple(blockers),
+        )
+        for package in PACKAGE_NAMES
+        if package in inventory
+    ) or tuple(
+        PackagePreview(package, None, None, (), tuple(blockers)) for package in PACKAGE_NAMES
+    )
     return RetentionPreview(
         observed_at=clock().isoformat(),
         protection_review_digest=review_digest,
@@ -495,20 +734,10 @@ def preview(
             repository.configuration_digest if repository is not None else None
         ),
         runtime_digest=runtime_digest,
-        packages=tuple(
-            plan_package(
-                package,
-                inventory.get(package, ()),
-                (item for item in known if item.package == package),
-                immutable_tags=immutable is not False,
-                blockers=tuple(blockers),
-            )
-            for package in PACKAGE_NAMES
-            if package in inventory
-        )
-        or tuple(
-            PackagePreview(package, None, None, (), tuple(blockers)) for package in PACKAGE_NAMES
-        ),
+        registry_bindings_digest=registry_digest,
+        protection_review_generation=review_generation,
+        packages=cap_removal_candidates(packages, max_removals),
+        max_removals=max_removals,
     )
 
 
@@ -518,46 +747,112 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _display_report_rows(package: PackagePreview, output: TextIO) -> None:
-    """Group an existing package result and render only its labels, upload times, and tags."""
+def _display_image_table(
+    package: str, images: Sequence[RegistryImage], output: TextIO, *, bordered: bool
+) -> None:
+    """Print aligned image metadata newest first, with optional column separators."""
+
+    rows = [
+        (image.tags or ("untagged",), f"{package}@{image.digest}", image.uploaded_at.isoformat())
+        for image in sorted(images, key=lambda image: image.uploaded_at, reverse=True)
+    ]
+    tag_width = max(len("Tags"), max(len(tag) for tags, _, _ in rows for tag in tags))
+    image_width = max(len(label) for _, label, _ in rows)
+    separator = " | " if bordered else "  "
+    print(
+        f"    {'Tags':<{tag_width}}{separator}{'Image':<{image_width}}{separator}Uploaded",
+        file=output,
+    )
+    if bordered:
+        uploaded_width = max(len(uploaded) for _, _, uploaded in rows)
+        print(f"    {'-' * tag_width}-+-{'-' * image_width}-+-{'-' * uploaded_width}", file=output)
+    for tags, label, uploaded in rows:
+        first_tag, *other_tags = tags
+        print(
+            f"    {first_tag:<{tag_width}}{separator}{label:<{image_width}}{separator}{uploaded}",
+            file=output,
+        )
+        for tag in other_tags:
+            line = f"    {tag:<{tag_width}}{separator}{'':<{image_width}}{separator}"
+            print(line.rstrip(), file=output)
+
+
+def _display_image_groups(
+    package: PackagePreview, output: TextIO, *, bordered: bool, reference_digest: str | None
+) -> None:
+    """Show review reference and protections first or group the cleanup table by disposition."""
 
     images: dict[Disposition, list[RegistryImage]] = defaultdict(list)
+    reference_images: list[RegistryImage] = []
     for row in package.rows:
-        images[row.disposition].append(row.image)
+        if row.image.digest == reference_digest:
+            reference_images.append(row.image)
+        else:
+            images[row.disposition].append(row.image)
 
-    headings: tuple[tuple[Disposition, str], ...] = (
-        ("proposed", "Proposed removals"),
-        ("immutable-tags", "Blocked by immutable tags"),
-        ("withheld", "Withheld"),
-        ("protected", "Protected"),
-        ("recent", "Recent"),
-        ("dependency", "Dependencies"),
+    if reference_digest is not None:
+        print("\n  Reference image", file=output)
+        if reference_images:
+            _display_image_table(package.package, reference_images, output, bordered=bordered)
+        else:
+            print(f"    {package.package}@{reference_digest}", file=output)
+            print("      Registry details unavailable", file=output)
+
+    headings: dict[Disposition, str] = {
+        "proposed": "Proposed removals",
+        "immutable-tags": "Eligible for removal (Blocked by immutable tags)",
+        "deferred": "Deferred by removal limit",
+        "withheld": "Withheld",
+        "protected": "Protected",
+        "recent": "Recent",
+        "dependency": "Dependencies",
+    }
+    order: tuple[Disposition, ...] = (
+        tuple(headings)
+        if reference_digest is None
+        else (
+            "protected",
+            "dependency",
+            "recent",
+            "proposed",
+            "immutable-tags",
+            "deferred",
+            "withheld",
+        )
     )
-    for disposition, heading in headings:
+    for disposition in order:
         rows = images.get(disposition)
         if not rows:
             continue
-        print(f"\n  {heading} ({len(rows)})", file=output)
-        for image in rows:
-            tags = ", ".join(image.tags) or "untagged"
-            print(f"    {package.package}@{image.digest}", file=output)
-            print(
-                f"      Uploaded: {image.uploaded_at.isoformat()}  Tags: {tags}",
-                file=output,
-            )
+        print(f"\n  {headings[disposition]} ({len(rows)})", file=output)
+        _display_image_table(package.package, rows, output, bordered=bordered)
 
 
 def _display(
-    result: RetentionPreview, context: ReviewContext, output: TextIO, *, compact: bool = False
+    result: RetentionPreview,
+    context: ReviewContext,
+    output: TextIO,
+    *,
+    cleanup: bool = False,
 ) -> None:
-    """Write the verified scope, blockers, and in-cycle or standalone terminal view."""
+    """Write the verified scope, blockers, and image rows in the requested terminal layout."""
 
     print(f"Finance staging image retention preview for {context.scope.root}", file=output)
+    references = (
+        {}
+        if cleanup
+        else {
+            package: reference.rsplit("@", 1)[1]
+            for package, reference in _application_images(context.publication)
+        }
+    )
     tag_policy = {True: "enabled", False: "disabled", None: "unverified"}[result.immutable_tags]
     print(f"Immutable tags: {tag_policy}", file=output)
+    if result.protection_review_generation is not None:
+        print(f"Shared protection generation: {result.protection_review_generation}", file=output)
+    print(f"Removal limit: {result.max_removals} per package (oldest eligible first)", file=output)
     for package_result in result.packages:
-        if compact:
-            print(file=output)
+        print(file=output)
         package = package_result.package
         versions = package_result.versions if package_result.versions is not None else "unverified"
         counts = Counter(row.disposition for row in package_result.rows)
@@ -566,21 +861,18 @@ def _display(
             f"{counts['immutable-tags']} blocked by immutable tags, {counts['withheld']} withheld",
             file=output,
         )
+        if counts["deferred"]:
+            print(
+                f"  {counts['deferred']} eligible digests deferred by the removal limit",
+                file=output,
+            )
         if package_result.overflow:
             print(f"  {package_result.overflow} protected versions above the target", file=output)
         for reason in package_result.blockers:
             print(f"  Proposals withheld: {reason}", file=output)
-        if compact:
-            _display_report_rows(package_result, output)
-            continue
-        for row in package_result.rows:
-            tags = ",".join(row.image.tags) or "untagged"
-            reasons = f" ({', '.join(row.reasons)})" if row.reasons else ""
-            print(
-                f"  {row.disposition} {context.scope.root}/{package}@{row.image.digest} "
-                f"uploaded={row.image.uploaded_at.isoformat()} tags={tags}{reasons}",
-                file=output,
-            )
+        _display_image_groups(
+            package_result, output, bordered=cleanup, reference_digest=references.get(package)
+        )
 
 
 def _acknowledge() -> bool:
@@ -606,20 +898,16 @@ def _json_default(value: object) -> str:
 def main(arguments: Sequence[str] | None = None) -> int:
     """Read one selected staging publication and calculate the live retention preview.
 
-    In-cycle previews use stderr, skip dirty diagnostics, and may save one acknowledged private
-    record. Standalone reports use stdout and skip acknowledgement and record creation.
-    Return zero after rendering, including when safety checks withhold proposals. Return two
-    for an invalid deployment, a disproven publication, or a standalone report that cannot
-    start, and one for an unexpected recorded failure.
+    Select the deployment serving staging Cloud Run traffic when no ID is supplied. Present the
+    reference deployment and grouped preview on stdout. Saving the preview requires interactive
+    acknowledgement. Return zero after review, including when safety checks withhold proposals or
+    a dirty diagnostic skips. Return two for an unavailable reference or invalid publication and
+    one for an unexpected recorded failure.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment-id", required=True)
-    parser.add_argument(
-        "--report-only",
-        action="store_true",
-        help="print the live preview to stdout without prompting or saving evidence",
-    )
+    parser.add_argument("--deployment-id", help="override the currently serving staging deployment")
+    parser.add_argument("--max-removals", help="limit oldest eligible digests per package")
     options = parser.parse_args(arguments)
     try:
         diagnostics = OperatorDiagnostics("image-retention", debug=debug_enabled(False, os.environ))
@@ -628,27 +916,46 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 2
 
     try:
+        max_removals = load_retention_max_removals(options.max_removals, os.environ, diagnostics)
         store = OperatorRecordStore()
-        directory = store.find_deployment(options.deployment_id)
-        intent = store.load_intent(directory)
+        deployment_id = options.deployment_id
+        if deployment_id is None:
+            deployment_id = read_configured_deployment_status(store, diagnostics).deployment_id
+        directory, intent = _select_deployment(store, deployment_id, diagnostics)
         if intent.qualification_kind == "dirty":
-            if options.report_only:
-                print("Select a published staging Candidate or Release.", file=sys.stderr)
-                return 2
             print("Image retention preview skipped for dirty diagnostics.", file=sys.stderr)
             return 0
         context = _context(store, directory, intent)
+        runner = SubprocessCommandRunner()
         reader = GcloudJsonReader.from_gcloud(
-            SubprocessCommandRunner(), intent.authenticated_gcloud_account, diagnostics
+            runner, intent.authenticated_gcloud_account, diagnostics
+        )
+        policy = _read_cleanup_policy(store, context.scope)
+        coordination = (
+            StagingCleanupProvider(
+                context.scope,
+                policy,
+                runner,
+                diagnostics,
+                reader.token,
+                intent.authenticated_gcloud_account,
+            )
+            if policy is not None
+            else None
         )
         result = preview(
-            context, store, StagingReadback(context.scope, reader), diagnostics, clock=_utc_now
+            context,
+            store,
+            StagingReadback(context.scope, reader),
+            diagnostics,
+            clock=_utc_now,
+            read_protection=coordination.read_protection if coordination is not None else None,
+            max_removals=max_removals,
         )
-        if options.report_only:
-            print(f"Standalone read-only report for {intent.deployment_id}")
-            _display(result, context, sys.stdout, compact=True)
-            return 0
-        _display(result, context, sys.stderr)
+        serving_label = " (serving staging)" if options.deployment_id is None else ""
+        print(f"Reference deployment: {intent.deployment_id}{serving_label}")
+        _display(result, context, sys.stdout)
+        sys.stdout.flush()
         if _acknowledge():
             report = {
                 "contract_version": 1,
@@ -670,6 +977,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 print(f"Image retention evidence skipped: {error}", file=sys.stderr)
         else:
             print("Private image retention evidence skipped.", file=sys.stderr)
+    except RetentionLimitError as error:
+        print(f"Image retention refused: {error}", file=sys.stderr)
+        return 2
+    except (CloudRunReadbackError, DeploymentStatusError, ProjectConfigurationError) as error:
+        print(
+            f"Current staging deployment could not be resolved: {error}. "
+            "Supply DEPLOYMENT_ID to review a published deployment.",
+            file=sys.stderr,
+        )
+        return 2
     except (
         PublicationBindingError,
         OperatorRecordError,
@@ -680,10 +997,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         print("Image retention refused: deployment or publication is invalid.", file=sys.stderr)
         diagnostics.failure("validate-publication", error)
         return 2
-    except RetentionReadbackError as error:
+    except (RetentionReadbackError, CleanupError) as error:
         print(f"Image retention proposals withheld: {error}", file=sys.stderr)
-        if options.report_only:
-            return 2
     except UnexpectedInfrastructureError as error:
         print(f"Image retention preview failed: {error}", file=sys.stderr)
         return 1

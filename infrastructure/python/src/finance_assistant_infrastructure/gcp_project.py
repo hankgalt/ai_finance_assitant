@@ -108,7 +108,7 @@ def load_project_environment(
     """Load one optional allow-listed local environment and apply process overrides.
 
     ``environment_file`` is read as UTF-8 data without shell evaluation; a missing file is treated
-    as empty. The file may also contain the global non-secret ``FA_DEBUG`` Make preference, but only
+    as empty. The file still accepts legacy ``FA_DEBUG`` as a Make fallback, but only
     ``PROJECT_ENVIRONMENT_KEYS`` are returned. A project key present in ``environment`` replaces
     the file value even when explicitly empty. Malformed, duplicate, unsupported, improperly
     quoted input raises ``ProjectConfigurationError`` with the line number when applicable but

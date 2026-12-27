@@ -1500,6 +1500,70 @@ def test_active_infrastructure_contains_no_former_project_identifier() -> None:
     assert findings == []
 
 
+@pytest.mark.parametrize(
+    ("operator_file", "project_file", "exported", "make_override", "expected"),
+    [
+        (None, None, None, None, ""),
+        (None, "FA_DEBUG=1\n", None, None, "1"),
+        ("MAX_REMOVALS=5\n", "FA_DEBUG=1\n", None, None, "1"),
+        ("  FA_DEBUG = 0  \n", "FA_DEBUG=1\n", None, None, "0"),
+        ("FA_DEBUG=\n", "FA_DEBUG=1\n", None, None, ""),
+        ("FA_DEBUG=0\n", "FA_DEBUG=0\n", "yes", None, "yes"),
+        ("FA_DEBUG=1\n", "FA_DEBUG=1\n", "yes", "0", "0"),
+        ("FA_DEBUG=$(printf evaluated)\n", None, None, None, "$(printf evaluated)"),
+    ],
+)
+def test_make_resolves_operator_debug_preference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operator_file: str | None,
+    project_file: str | None,
+    exported: str | None,
+    make_override: str | None,
+    expected: str,
+) -> None:
+    """Exercise operator settings precedence and verification isolation with synthetic local files.
+
+    Use the real Make recipes with a fake uv that reports the received value without launching
+    any Python operator or provider interaction. A shell expression in the file stays literal.
+    """
+    project_path = _local_project_environment_file(tmp_path)
+    if project_file is not None:
+        project_path.write_text(project_file, encoding="utf-8")
+    if operator_file is not None:
+        project_path.with_name(".operator.env").write_text(operator_file, encoding="utf-8")
+    (tmp_path / "infrastructure" / "python").mkdir(parents=True)
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\nprintf "<%s>\\n" "${FA_DEBUG-unset}"\n', encoding="utf-8")
+    uv.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    monkeypatch.delenv("FA_DEBUG", raising=False)
+    if exported is not None:
+        monkeypatch.setenv("FA_DEBUG", exported)
+
+    command = [
+        "make",
+        "--silent",
+        "--no-print-directory",
+        "-j1",
+        "-f",
+        str(REPO_ROOT / "Makefile"),
+        "gcp-project-check",
+        "app-platform-image-retention-review",
+        "app-platform-image-retention-check",
+    ]
+    if make_override is not None:
+        command.append(f"FA_DEBUG={make_override}")
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
+
+    verification_value = make_override or exported or "unset"
+    assert result.stdout.splitlines() == [
+        f"<{expected}>",
+        f"<{expected}>",
+        f"<{verification_value}>",
+    ]
+
+
 def test_makefile_exposes_project_bootstrap_platform_repair_and_shared_checks() -> None:
     """Route project mutation and live transaction commands through one prerequisite service."""
 

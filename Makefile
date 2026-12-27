@@ -7,9 +7,15 @@ TARGET_ENVIRONMENT ?= staging
 DEPLOYMENT_ID ?=
 APPS_PLATFORM_REPOSITORY ?=
 
-# Persist the one non-secret operator debug preference in the ignored project environment file.
-# An explicitly exported FA_DEBUG value takes precedence. The value is never evaluated as shell.
-FA_DEBUG_FILE_VALUE := $(strip $(shell awk -F= '/^[[:space:]]*FA_DEBUG[[:space:]]*=/{value=$$0; sub(/^[^=]*=/, "", value); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value); print value}' .env/.gcp.env 2>/dev/null))
+# Explicit FA_DEBUG values override the ignored files. Read the first file containing the key
+# in preference order, with the legacy project environment file last. Treat values as data.
+FA_DEBUG_FILE_VALUE := $(strip $(shell awk \
+	'/^[[:space:]]*FA_DEBUG[[:space:]]*=/ { \
+		if (source != "" && source != FILENAME) exit; \
+		source = FILENAME; \
+		sub(/^[^=]*=/, ""); \
+		print; \
+	}' $(wildcard .env/.operator.env .env/.gcp.env) </dev/null 2>/dev/null))
 FA_DEBUG ?= $(FA_DEBUG_FILE_VALUE)
 FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
@@ -17,9 +23,10 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
-	app-platform-image-retention-review app-platform-image-retention-report \
+	app-platform-image-retention-review \
 	app-platform-image-retention-guard app-platform-image-retention-cleanup \
-	app-platform-image-retention-recover \
+	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
+	app-platform-image-retention-protection-invalidate \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
@@ -44,9 +51,10 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-source-check \
 	source-images-create app-platform-images-publish \
-	app-platform-image-retention-review app-platform-image-retention-report \
+	app-platform-image-retention-review \
 	app-platform-image-retention-guard app-platform-image-retention-cleanup \
-	app-platform-image-retention-recover \
+	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
+	app-platform-image-retention-protection-invalidate \
 	app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
@@ -499,31 +507,29 @@ app-platform-images-publish:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
-## Preview retention for the exact published staging transaction using read-only provider access.
+## Preview staging image retention with an optional per-package MAX_REMOVALS override.
 app-platform-image-retention-review:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
-	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)"
-
-## List proposed staging image removals using an existing Finance publication.
-app-platform-image-retention-report:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)" --report-only
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
 ## Check for an outstanding staging cleanup reservation before deployment.
 app-platform-image-retention-guard:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup guard --deployment-id "$(DEPLOYMENT_ID)"
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup guard $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
-## Review and explicitly approve eligible staging digest removals.
+## Review and approve staging digest removals with an optional per-package MAX_REMOVALS override.
 app-platform-image-retention-cleanup:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup cleanup --deployment-id "$(DEPLOYMENT_ID)"
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup cleanup $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
-## Verify and restore immutable tags after an interrupted staging cleanup.
+## Recover an interrupted staging cleanup or shared protection update.
 app-platform-image-retention-recover:
-	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
-	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup recover --deployment-id "$(DEPLOYMENT_ID)"
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup recover $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Review and publish a shared staging protection generation.
+app-platform-image-retention-protection-publish:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup protect $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Invalidate shared staging protection before making an external lifecycle change.
+app-platform-image-retention-protection-invalidate:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup invalidate $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
 ## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
 app-platform-image-retention-check:

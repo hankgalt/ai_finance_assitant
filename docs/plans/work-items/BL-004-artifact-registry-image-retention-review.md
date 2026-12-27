@@ -3,8 +3,9 @@
 **Status** — Slice 1's read-only preview is implemented, and staging Candidate r45 passed the
 [Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence). Accepted-main Release
 validation follows the preview merge. The staging cleanup and recovery flow is implemented in
-Slices 3 and 4. The dedicated staging bucket and scoped IAM are provisioned and verified.
-Live removal awaits HO approval of an exact plan.
+Slices 3 and 4. The dedicated staging bucket and scoped IAM for the lock and protection objects
+are provisioned and verified. The first shared protection generation passed live read-only
+verification. Live removal awaits HO approval of an exact plan.
 
 **Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
@@ -52,6 +53,13 @@ the protected set exceeds five and report the overflow. Treat manifests required
 image as dependencies. Count a verified legacy wrapper and its child as one deployable build and
 keep every digest needed by a retained tag, runtime, or provenance binding.
 
+Once protection and retention are verified, select up to five of the oldest eligible digests per
+package for each cleanup plan. The HO can change the per-package limit with `MAX_REMOVALS` in
+`.env/.operator.env` or with a Make parameter that takes precedence. Break upload-time ties within
+each package by digest. Show extra eligible digests as deferred for this run. Withheld proposals
+still indicate unverified removal eligibility. Bind the effective limit and selected digests to
+the same approval plan and recheck them under the staging lock.
+
 | Protect | Required readback |
 | --- | --- |
 | Images just published or revalidated | The exact staging intent and successful image-publication record, corroborated by current registry digests and source-tag bindings. |
@@ -61,16 +69,18 @@ keep every digest needed by a retained tag, runtime, or provenance binding.
 | Explicit operator pins | Exact Finance publication, verified backend and frontend digests, and their revision tag bindings. An explicit pin can protect a diagnostic publication. |
 | Dependencies of retained images | Registry manifest and index relationships, including shared child manifests and required provenance references. Keep child manifests out of independent removal proposals. |
 
-Prove protection coverage for the environment across operator sessions and worktrees. Slice 1 uses
-a current owner-reviewed, registry-scoped protection record because one checkout's immutable Finance
-records cannot establish cross-session completeness. The operator validates the named Finance
-publications and accepted registration bindings against the exact registry and Cloud Run readback.
-See the [operator input and replay instructions](../../../infrastructure/python/README.md) for the
-private record formats and freshness rule. Use an independent pin record for explicit owner
-selections and bind its canonical digest to the complete lifecycle review before offering proposals.
+Prove protection coverage for the environment across operator sessions and worktrees. The owner
+publishes a reviewed declaration to the dedicated staging bucket as a versioned protection
+generation. The generation binds the declared Finance publications, registration references,
+operator pins, exact registry inventory and tag bindings, and current Cloud Run image references.
+Readback changes invalidate the declaration independently of elapsed time. For changes invisible
+to provider readback, including rollback selections and Candidate eligibility, invalidate the
+shared generation before changing the reference set. See the
+[operator workflow](../../../infrastructure/python/README.md#shared-staging-protection-review)
+for the draft, publish, and invalidation steps.
 Missing evidence, ambiguous tags or manifests, or changed generation or traffic results block
 removal proposals for the affected package. A first deployment can report
-no live protection only when provider and lifecycle evidence agree. The read-only report marks
+no live protection only when provider and lifecycle evidence agree. The read-only review marks
 otherwise eligible tagged versions as blocked while tags are immutable. After staging cleanup is
 enabled, its review can propose those versions subject to the explicitly approved temporary
 policy change and the same retention and protection checks.
@@ -82,36 +92,47 @@ policy change and the same retention and protection checks.
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
 | `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Invoke the shared staging cleanup flow after successful publication or verified reuse and before foundation. A declined approval skips cleanup and continues deployment. |
-| `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the exact replay and optional evidence acknowledgement. Validate the existing publication for that deployment and derive the target from the record. |
-| `app-platform-image-retention-report DEPLOYMENT_ID=<id>` | Standalone read-only report from an existing published staging Candidate or Release. Use its validated publication to select the registry and protect its images. Collect fresh registry, runtime, pin, and lifecycle evidence and print the preview without prompting or writing a record. |
-| `app-platform-image-retention-cleanup DEPLOYMENT_ID=<id>` | Standalone task. Use a valid published staging Candidate or Release to derive scope, show the grouped review with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
-| `app-platform-image-retention-recover DEPLOYMENT_ID=<id>` | Review the exact outstanding reservation and require HO confirmation before restoring tag immutability. Verify retained digests and tags before releasing the reservation. |
+| `app-platform-image-retention-review` | Standalone read-only review with optional evidence saving. Default to the serving staging deployment, show its ID and each reference image first, and collect fresh registry, runtime, pin, and lifecycle evidence. |
+| `app-platform-image-retention-cleanup` | Standalone task. Use a valid published staging Candidate or Release to derive scope, show the grouped review with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
+| `app-platform-image-retention-guard` | Check the selected staging registry for an outstanding reservation and verify immutable tags when the cleanup policy is configured. Deployment supplies its own transaction before publication. |
+| `app-platform-image-retention-protection-publish` | Reconcile the local draft with current registry, runtime and lifecycle references. On explicit approval, conditionally publish the shared generation under the staging lock. |
+| `app-platform-image-retention-protection-invalidate` | Conditionally replace the shared review with an invalidation generation before a lifecycle change that other operators cannot observe in registry or runtime readback. |
+| `app-platform-image-retention-recover` | Review the exact outstanding reservation and require HO confirmation before restoring tag immutability. Verify retained digests and tags before releasing the reservation. |
 | `app-platform-deployment-status` | Identify the Finance staging deployment serving on Cloud Run while reviewing protection. Derive its target pair from local Finance operator records and match both serving revisions and images to one transaction. Report its source, acceptance, and recorded qualification. The task supplies a deployment ID for review and creates no registry-wide protection declaration. |
 | `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
 
-Deployment status is optional operator context. The cleanup flow takes the Finance deployment ID
-from the operator or the current deployment cycle and verifies its own protection coverage. Finance
-operator records provide the recorded deployment identity, source, acceptance, and qualification
-generation. The status task adds live Finance Cloud Run readback to identify the deployment
-serving both Finance targets. A claim about the current shared-edge route or Platform registration
-generation requires current App Platform evidence from a separate operator surface.
+Review defaults to the local deployment matched to both currently serving Cloud Run revisions
+using the deployment-status readback. Cleanup, guard, and recovery default to the local published
+staging Candidate or Release with the latest intent approval time, breaking ties by numeric
+attachment revision. Use `DEPLOYMENT_ID=<id>` to select a specific transaction, including recovery
+for an older reservation. The standalone tasks validate publication and integration records
+independently of the current Git checkout. The deployment path passes its own exact transaction to
+the guard and cleanup.
+
+The cleanup flow verifies its own protection coverage. Finance operator records provide the
+deployment identity, source, acceptance, and qualification generation. The status task adds live
+Finance Cloud Run readback to identify the deployment serving both Finance targets. A claim about
+the current shared-edge route or Platform registration generation requires current App Platform
+evidence from a separate operator surface.
 
 | Module or existing seam | Responsibility |
 | --- | --- |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention.py` | Calculate one deterministic preview from normalized inventory and protection facts. Own ranking, manifest dependencies, overflow, and per-package blocked results. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_readback.py` | Adapt the read-only registry and Cloud Run interfaces. Consume complete pages, validate scope and references, and project only the metadata used by the planner. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the read-only preview, and handle acknowledgement. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup.py` | Own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup_provider.py` | Use the approved staging cleanup identity for conditional Cloud Storage lock operations and exact Artifact Registry writes. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup.py` | Own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. Publish and invalidate the protection generation under the same staging lock. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup_provider.py` | Use the approved staging cleanup identity for conditional Cloud Storage lock and protection operations and exact Artifact Registry writes. |
 | Existing `image_publication.py`, `cloud_run_readback.py`, and `operator_records.py` | Reuse publication verification, provider command and diagnostics conventions, and private record storage. Keep retention evidence separate from immutable publication and qualification records. |
 
 The read-only `preview` interface accepts the exact deployment context and injectable record store,
 provider readback, diagnostics, and clock. It returns a `RetentionPreview` containing
 the verified scope and source, observation time, coverage, and per-package results. Each result
 shows protected and retained digests with reasons, remaining capacity or overflow, exact proposed
-removals, and any provider blockers. The in-cycle preview includes the full image reference, tags,
-and upload time. The standalone report shows the registry once, groups images by review outcome,
-and displays only each image's tags, `package@sha256:...` label, and upload time.
+removals, and any provider blockers. The standalone preview prints the reference deployment ID and
+registry on stdout. For each package, its reference image comes first, followed by protected
+images, dependencies, and remaining groups. Each group shows the tags, full `package@sha256:...`
+label, and upload time in a borderless table, ordered by newest upload first. The cleanup review
+presents the proposed removals first in its grouped tables.
 The later mutation interface takes one single-use approval bound to the canonical plan digest and
 the current operator session. The plan identifies the staging project, region, repository, package,
 digest, and every affected tag. It records the starting policy and the planned temporary change
@@ -127,7 +148,7 @@ for a tagged batch. Publication approval and preview acknowledgement grant no re
 | Cloud Run Services, Revisions, Jobs, and Executions read APIs | Enumerate the approved consumer scope, inspect current traffic and revision tags, and bind each relevant runtime container to its exact image digest. Include configured Jobs and nonterminal Executions. Resolve provider fields to the actual deployed digest before comparing them with registry bindings. [Revisions](https://docs.cloud.google.com/run/docs/managing/revisions) · [Revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) · [Executions](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list) |
 | Existing Finance records and accepted App Platform readbacks | Verify active and retained Registration Generation, workload targets, rollback selection, and pending or eligible Candidate references. Consume bounded readback results, with App Platform using its own operator identity for Platform-owned state. |
 | Artifact Registry image version deletion and operation readback | Slice 4 only. Pass the fully qualified `LOCATION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE@sha256:DIGEST` to `gcloud artifacts docker images delete`. Use `--delete-tags` for a tagged digest only when every affected tag is approved and the mutable policy is verified. Wait for completion and verify the exact digest and tags are absent. [Image deletion](https://docs.cloud.google.com/sdk/gcloud/reference/artifacts/docker/images/delete) |
-| Cloud Storage object preconditions | Use the dedicated Finance staging coordination bucket. Create a single live lock per repository with a generation-zero precondition, read back the exact generation and approved plan, and release conditionally after verified restoration. The bucket contains recovery metadata and protects it against replacement by concurrent sessions. [Cloud Storage preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions) |
+| Cloud Storage object preconditions | Use the dedicated Finance staging coordination bucket. Create a single live lock per repository with a generation-zero precondition, read back the exact generation and approved plan, and release conditionally after verified restoration. Read and update the separate protection object with generation preconditions. Abort cleanup if its approved protection generation is displaced. [Cloud Storage preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions) |
 
 Use the existing operator adapters where they expose complete, exact metadata. Use an approved
 scoped API adapter when those commands omit required fields or pagination. Keep authenticated
@@ -137,23 +158,24 @@ expected refusals and correlation of unexpected provider errors.
 
 ## Operator execution flow
 
-The current preview collects fresh evidence and can ask the HO whether to save it. A declined or
-blocked preview leaves deployment to its ordinary gates. The standalone report uses an existing
-publication and prints the read-only view without prompting or recording qualification evidence.
+The standalone review collects fresh evidence and offers to save the preview in the selected
+deployment's private records. Saving defaults to No, and non-interactive invocations skip it.
 
 Both cleanup entry points use the same sequence when the reviewed staging cleanup policy
 is installed. See the [operator setup](../../../infrastructure/python/README.md#approval-gated-staging-image-cleanup)
 for the dedicated bucket and scoped identity. The setup is independent of Terraform state storage.
 
-1. **Resolve scope.** The standalone task uses the specified published staging transaction. The
-   deployment path uses its own successful publication or revalidation before foundation. A failed
-   or disproven publication stops deployment before its next mutation.
+1. **Resolve scope.** The standalone task uses the latest published staging transaction by default
+   or the exact transaction selected by `DEPLOYMENT_ID`. The deployment path uses its own successful
+   publication or revalidation before foundation. A failed or disproven publication stops
+   deployment before its next mutation.
 2. **Show the grouped review and ask for approval.** Verify coverage and present the retained,
-   proposed, and withheld versions. Show the exact digests, complete tag lists, and any temporary
-   policy change in the plan. With no verified proposals, finish the review without asking for
-   deletion approval. Approval defaults to No. A decline, empty answer, end of input, or
-   non-interactive invocation yields `skipped` with no policy change or deletion. The standalone
-   task exits successfully. The deployment path resumes at its next normal gate.
+   proposed, and withheld versions. Each group has a table with complete tags, full image digests,
+   and upload times. Show any temporary policy change in the plan. With no verified proposals,
+   finish the review without asking for deletion approval. Approval defaults to No. A decline,
+   empty answer, end of input, or non-interactive invocation yields `skipped` with no policy
+   change or deletion. The standalone task exits successfully. The deployment path resumes at its
+   next normal gate.
 3. **Reserve the repository and revalidate.** After approval, acquire a shared staging repository
    lock before the final readback. The lock must cover image publication, repository configuration,
    deployment image selection, Candidate qualification references, and rollback operations across
@@ -161,22 +183,24 @@ for the dedicated bucket and scoped identity. The setup is independent of Terraf
    path outside the lock, including separately owned App Platform registration and rollback
    operations, until cleanup or recovery finishes. Withhold removal if an actor cannot honor
    exclusion or if an automatic registry cleanup policy is active.
-   Recheck repository settings, tag bindings, protected references, and manifest dependencies
-   against the approved plan. Any unplanned change invalidates the approval and requires a fresh
-   preview and approval.
+   Recheck repository settings, tag bindings, protected references, manifest dependencies, and
+   the exact shared protection generation against the approved plan. Any unplanned change
+   invalidates the approval and requires a fresh preview and approval.
 4. **Open the tagged-deletion window.** Record enough recovery state to restore the repository
-   policy before applying a tagged batch. With the shared lock held, temporarily disable immutable
-   tags on the exact approved repository and read back the disabled setting. Confirm the expected
-   policy change and unchanged target bindings before deletion. An untagged-only batch uses the
-   existing immutable posture.
+   policy before applying a tagged batch. With the shared lock held, display the disabling phase,
+   temporarily disable immutable tags on the exact approved repository, and read back the setting.
+   Confirm the expected policy change and unchanged target bindings before deletion. An untagged-only
+   batch uses the existing immutable posture.
 5. **Delete and verify the approved versions.** Use their digests and the approved tag lists.
    Wait for each provider operation and verify the exact versions and tags are absent. Verify
-   that retained versions, tag bindings, and required manifests remain intact. On a partial or
-   uncertain result, stop the batch and preserve its verified outcomes.
-6. **Restore and verify the repository.** After any attempted policy change, restore immutability
-   and independently verify it before releasing the lock, including after a failure. An
-   interrupted run must leave a recoverable record visible to the next session. The recovery flow
-   restores and verifies policy before allowing ordinary mutations. If restoration or the
+   that retained versions, tag bindings, and required manifests remain intact. During the batch,
+   compare against the inventory minus verified approved removals and keep the same protection
+   generation. The resulting inventory mismatch makes that generation unusable for later cleanup.
+   On a partial or uncertain result, stop the batch and preserve its verified outcomes.
+6. **Restore and verify the repository.** After any attempted policy change, display the restoration
+   phase, restore immutability, and independently verify it before releasing the lock, including
+   after a failure. An interrupted run must leave a recoverable record visible to the next session.
+   The recovery flow restores and verifies policy before allowing ordinary mutations. If restoration or the
    deployment's required images cannot be verified, stop before the next deployment mutation and
    report the unresolved result. Any later deletion attempt needs a fresh preview and approval.
 
@@ -188,7 +212,7 @@ publication and qualification records and append outcomes per attempt.
 
 | Slice | Delivery and exit gate |
 | --- | --- |
-| 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, grouped standalone report, and in-cycle review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
+| 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, and standalone review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
 | 2. Staging Candidate preview evidence | Passed on the exact clean, pushed staging Candidate r45 before merge. The acknowledged preview verified registry-wide protection coverage and consistent image, tag, settings, and runtime readback. See the [Slice 2 evidence](#slice-2-staging-candidate-preview-evidence). |
 | 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. The HO selected a dedicated Finance staging Cloud Storage bucket and a maintenance window for operations that cannot honor its lock. The separately approved bucket, IAM, and cleanup identity passed the [coordination setup check](#staging-coordination-setup). |
 | 4. Approval-gated staging cleanup | The standalone task and shared deployment flow are implemented. Deterministic tests cover decline, exact approval, drift, deletion, and verified restoration and recovery. Live qualification awaits an exact HO removal approval. |
@@ -239,17 +263,20 @@ the pre-merge Candidate result.
 
 ## Verification and evidence
 
-- Run the focused retention check and existing infrastructure and delivery gates. Test per-package
+- Run the focused retention check and existing infrastructure and delivery gates. Verify that a
+  stable shared generation stays usable over time and that registry binding changes, live reference
+  changes, and conditional generation replacement withhold removals or abort an approval. Test per-package
   counting and ordering, duplicate tags, wrapper and shared manifests, protected overflow,
   active traffic and tagged revisions, Job and Candidate references, and missing or stale
-  retention evidence. Cover unchanged publication, preview replay, standalone reporting, and
+  retention evidence. Cover unchanged publication, standalone review with optional saving, and
   active deployment discovery through their Make paths.
 - Before enabling deletion, exercise both entry points with deterministic adapters. Verify that
   decline exits successfully standalone and continues a deployment, without repository writes in
   either case. Test exact approval binding, refusal on drift or unavailable exclusion, an
-  untagged-only batch, verified mutability before tagged deletion, deleted digest and tag
-  absence, retained manifest and tag survival, and restoration after success, partial failure,
-  or interruption. Test that unverified restoration blocks subsequent deployment mutation.
+  untagged-only batch, independent removal limits per package, verified mutability before tagged
+  deletion, deleted digest and tag absence, retained manifest and tag survival, and restoration
+  after success, partial failure, or interruption. Test that unverified restoration blocks
+  subsequent deployment mutation.
 - The Slice 2 Candidate record identifies exact Finance source and deployment, staging environment,
   registry and packages, coverage, counts and reasons, operator decision, and observed provider
   results. After image publication or revalidation, capture the registry baseline before the
@@ -292,3 +319,20 @@ was refused, and released the exact generation. Both identities verified the loc
 passed with the installed mode-0600 policy and immutable tags enabled. The operator's private
 `coordination-setup.v1.json` records the scope and outcomes. The check made no registry settings
 changes or deletions.
+
+### Shared protection generation verification
+
+The worktree at base `a9396e3` passed `make app-platform-image-retention-check` (68 tests),
+`make infrastructure-python-check` (545 tests plus formatting, lint, and types),
+`make delivery-check` (52 tests), and `make app-platform-contracts-check` (29 tests). The test
+adapters verified generation-conditional writes, invalidation, registry and runtime drift,
+protection replacement after plan approval, and reuse of unchanged evidence after time elapsed.
+
+The HO approved extending the dedicated staging bucket's conditional IAM to the exact shared
+protection object. Readback verified that both the operator and the cleanup service account could
+look up its live generation and that the original lock grants remained in place. A live read-only
+capture verified the draft's Finance publication and registration bindings. The HO confirmed the
+scope and approved publishing generation `1798404612861677`. A subsequent
+`make app-platform-image-retention-review` selected serving staging Release r44 and verified that
+generation with 36 deployable versions per package, zero withheld, and 29 blocked by immutable tags
+per package. Immutable tags remained enabled. The reservation guard passed after publication.

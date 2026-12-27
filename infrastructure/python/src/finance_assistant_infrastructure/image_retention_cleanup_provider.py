@@ -1,4 +1,4 @@
-"""Exact staging repository writes and a Cloud Storage cleanup lock."""
+"""Exact staging repository writes and versioned Cloud Storage coordination."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class ImageVersion(BaseModel):
 
 
 class CleanupReservation(BaseModel):
-    """Durable recovery evidence established before the registry can change."""
+    """Durable recovery evidence for one cleanup or shared protection update."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -75,6 +75,7 @@ class CleanupReservation(BaseModel):
     plan_digest: Digest
     removals: tuple[ImageVersion, ...]
     retained: tuple[ImageVersion, ...]
+    operation: Literal["cleanup", "protection"] = "cleanup"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,8 +87,16 @@ class HeldReservation:
 
 
 @dataclass(frozen=True, slots=True)
+class VersionedProtection:
+    """The verified live Cloud Storage generation and decoded protection document."""
+
+    generation: str
+    document: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
 class StagingCleanupProvider:
-    """Use a scoped service account for Artifact Registry writes and conditional lock I/O."""
+    """Access exact staging registry writes, reservations, and shared protection generations."""
 
     scope: RegistryScope
     policy: CleanupPolicy
@@ -137,6 +146,12 @@ class StagingCleanupProvider:
         """Return the single staging repository mutex and recovery object name."""
 
         return f"staging/{self.scope.project}/{self.scope.region}/{REPOSITORY}/cleanup.v1.json"
+
+    @property
+    def _protection_name(self) -> str:
+        """Return the exact live protection object for this staging repository."""
+
+        return self._object_name.removesuffix("cleanup.v1.json") + "protection.v2.json"
 
     @property
     def _bucket_path(self) -> str:
@@ -213,25 +228,82 @@ class StagingCleanupProvider:
         ):
             raise CleanupError("staging cleanup coordination bucket is outside approved scope")
 
-    def current(self) -> HeldReservation | None:
-        """Read exactly one live lock, including its generation and recovery payload."""
+    def _read_versioned(self, name: str) -> tuple[str, dict[str, Any]] | None:
+        """Read the live object's exact metadata and media under the same generation."""
 
-        status, metadata = self._storage("GET", self._object_path, {})
+        path = f"{self._bucket_path}/o/{quote(name, safe='')}"
+        status, metadata = self._storage("GET", path, {})
         if status == 404:
             return None
         generation = str(metadata.get("generation", ""))
         if (
             status != 200
-            or metadata.get("name") != self._object_name
+            or metadata.get("name") != name
             or metadata.get("bucket") != self.policy.coordination_bucket
             or re.fullmatch(r"[1-9][0-9]*", generation) is None
         ):
-            raise CleanupError("cleanup lock metadata could not be verified")
+            raise CleanupError("staging coordination object metadata could not be verified")
         status, document = self._storage(
-            "GET", self._object_path, {"alt": "media", "ifGenerationMatch": generation}
+            "GET", path, {"alt": "media", "ifGenerationMatch": generation}
         )
         if status != 200:
-            raise CleanupError("cleanup lock changed during readback")
+            raise CleanupError("staging coordination object changed during readback")
+        return generation, document
+
+    def read_protection(self) -> VersionedProtection | None:
+        """Read only the latest protection generation from the verified staging bucket."""
+
+        self.verify_bucket()
+        value = self._read_versioned(self._protection_name)
+        return VersionedProtection(*value) if value is not None else None
+
+    def write_protection(
+        self, held: HeldReservation, document: dict[str, Any], *, expected_generation: str
+    ) -> VersionedProtection:
+        """Replace the exact reviewed generation under the shared lock and verify the result."""
+
+        if (
+            held.record.operation != "protection"
+            or document.get("repository") != self.scope.repository
+        ):
+            raise CleanupError("the reservation does not authorize a shared protection update")
+        if re.fullmatch(r"0|[1-9][0-9]*", expected_generation) is None:
+            raise CleanupError("the expected protection generation is invalid")
+        payload = json.dumps(document, sort_keys=True, allow_nan=False)
+        if len(payload) > _MAX_LOCK_BYTES:
+            raise CleanupError("shared protection record exceeded its limit")
+        self.assert_held(held)
+        status, metadata = self._storage(
+            "POST",
+            f"/upload{self._bucket_path}/o",
+            {
+                "uploadType": "media",
+                "name": self._protection_name,
+                "ifGenerationMatch": expected_generation,
+            },
+            body=payload,
+        )
+        if status == 412:
+            raise CleanupError("shared protection generation changed before the update")
+        if status not in {200, 201}:
+            raise CleanupError("shared protection record could not be written")
+        updated = self.read_protection()
+        if (
+            updated is None
+            or updated.generation != str(metadata.get("generation"))
+            or updated.generation == expected_generation
+            or updated.document != document
+        ):
+            raise CleanupError("shared protection update could not be verified")
+        return updated
+
+    def current(self) -> HeldReservation | None:
+        """Read exactly one live lock, including its generation and recovery payload."""
+
+        value = self._read_versioned(self._object_name)
+        if value is None:
+            return None
+        generation, document = value
         try:
             record = CleanupReservation.model_validate(document)
         except ValueError as error:
@@ -243,7 +315,7 @@ class StagingCleanupProvider:
     def acquire(self, reservation: CleanupReservation) -> HeldReservation:
         """Atomically create and read back the sole live lock before any registry write."""
 
-        payload = reservation.model_dump_json()
+        payload = reservation.model_dump_json(exclude_defaults=True)
         if reservation.repository != self.scope.repository or len(payload) > _MAX_LOCK_BYTES:
             raise CleanupError("cleanup recovery record cannot be stored in scope")
         status, _ = self._storage(
@@ -302,7 +374,9 @@ class StagingCleanupProvider:
     def set_immutable(self, held: HeldReservation, enabled: bool) -> None:
         """Update only tag immutability while the exact cleanup reservation is held."""
 
-        if not enabled and not any(image.tags for image in held.record.removals):
+        if held.record.operation != "cleanup" or (
+            not enabled and not any(image.tags for image in held.record.removals)
+        ):
             raise CleanupError("cleanup reservation does not authorize a tag policy change")
         self.assert_held(held)
         self._run(
@@ -320,7 +394,7 @@ class StagingCleanupProvider:
     def delete(self, held: HeldReservation, image: ImageVersion) -> None:
         """Delete one digest and its reviewed tag set under the exact reservation."""
 
-        if image not in held.record.removals:
+        if held.record.operation != "cleanup" or image not in held.record.removals:
             raise CleanupError("image is outside the reserved removal plan")
         self.assert_held(held)
         arguments = [

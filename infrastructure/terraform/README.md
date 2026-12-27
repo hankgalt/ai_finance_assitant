@@ -212,10 +212,9 @@ service retains its provider-derived HTTPS `run.app` URI because Shared Edge res
 at request time; internal ingress and exact Invoker IAM, rather than URI removal, enforce private
 access.
 
-Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
-global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
-preference into supported operator recipes—not verification or application test processes—with an
-explicit process value taking precedence. Copy
+Project creation and deployment share `.env/.gcp.env` for project and bootstrap selections. Store
+the shared `FA_DEBUG` preference in `.env/.operator.env`. The operator guide documents the
+[override and compatibility rules](../python/README.md#terraform-failure-diagnostics). Copy
 `.env/.finance.env.example` to `.env/.finance.env` for optional non-secret provider/model mode,
 model-provider/model overrides, existing numeric provider-secret version selectors, and runtime
 diagnostic/observability overrides. It cannot select a stage, source/attachment
@@ -470,7 +469,7 @@ successful provider readback. Approved reuse writes new transaction-local v2 evi
 declined, or explicitly bypassed reuse retains the idempotent migration prompt, while failed
 verification stops without automatic mutation. Failed migration attempts remain bounded, and an
 exact completed v2 result revalidates its provider execution without launching another job.
-Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
+Set global `FA_DEBUG=1` in `.env/.operator.env` for bounded phase, provider-exit, allow-listed
 error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
 migration operator flows; raw provider output, SQL, identities, environment values, and secrets
 remain omitted.

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shlex
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -13,10 +16,15 @@ from typing import Any, Literal, cast
 
 import pytest
 
+from finance_assistant_infrastructure import environment as operator_environment
 from finance_assistant_infrastructure import image_retention_cleanup as cleanup
 from finance_assistant_infrastructure import image_retention_operator as operator
 from finance_assistant_infrastructure.application_activation import (
     APPLICATION_ACTIVATION_RELATIVE_PATH,
+)
+from finance_assistant_infrastructure.deployment_status import (
+    DeploymentStatus,
+    DeploymentStatusError,
 )
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.image_publication import (
@@ -25,10 +33,14 @@ from finance_assistant_infrastructure.image_publication import (
 )
 from finance_assistant_infrastructure.image_retention import (
     PACKAGE_NAMES,
+    ImageDecision,
+    PackagePreview,
     Protection,
     RegistryImage,
     RegistryScope,
     RetentionReadbackError,
+    cap_removal_candidates,
+    oldest_removal_candidates,
     plan_package,
 )
 from finance_assistant_infrastructure.image_retention_cleanup_provider import (
@@ -38,6 +50,7 @@ from finance_assistant_infrastructure.image_retention_cleanup_provider import (
     HeldReservation,
     ImageVersion,
     StagingCleanupProvider,
+    VersionedProtection,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
     GcloudJsonReader,
@@ -48,6 +61,7 @@ from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import (
     ATTACHMENT_READBACK_RELATIVE_PATH,
+    IMAGE_PUBLICATION_RELATIVE_PATH,
     INTEGRATION_INPUT_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
     ImagePublicationRecord,
@@ -72,6 +86,16 @@ REVISION = f"{SERVING}/revisions/finance-api-00001"
 JOB = f"{RUN_PARENT}/jobs/finance-migrate"
 
 
+@pytest.fixture(autouse=True)
+def isolate_operator_removal_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep deterministic retention tests independent of private operator preferences."""
+
+    monkeypatch.delenv("MAX_REMOVALS", raising=False)
+    monkeypatch.setattr(
+        operator_environment, "DEFAULT_OPERATOR_ENVIRONMENT_FILE", tmp_path / ".operator.env"
+    )
+
+
 def _digest(number: int) -> str:
     """Create one distinct synthetic digest without reading an artifact."""
 
@@ -91,6 +115,7 @@ def _transaction(
     *,
     kind: Literal["candidate", "release", "dirty"],
     revision: int = 7,
+    approved_at: datetime = NOW - timedelta(minutes=1),
 ) -> operator.ReviewContext:
     """Create an exact synthetic publication and integration record for staging."""
 
@@ -110,7 +135,7 @@ def _transaction(
         authenticated_gcloud_account="finance-operator@example.test",
         previous_attachment_revision=revision - 1 if revision > 1 else None,
         runtime_profile=runtime,
-        approved_at=NOW - timedelta(minutes=1),
+        approved_at=approved_at,
     )
     directory = store.write_intent(intent, runtime)
     projection: dict[str, Any] = json.loads(
@@ -191,6 +216,20 @@ def _review(store: OperatorRecordStore, candidate: operator.ReviewContext) -> Pa
     return path
 
 
+def _shared_review(path: Path, readback: StagingReadback) -> VersionedProtection:
+    """Simulate a shared snapshot published against a stable set of protection facts."""
+
+    record = operator.SharedProtectionRecord(
+        repository=SCOPE.repository,
+        snapshot=operator.ProtectionSnapshot(
+            review=operator.ProtectionReview.model_validate_json(path.read_text(encoding="utf-8")),
+            registry_bindings_digest=operator._registry_bindings_digest(readback.inventory()),
+            runtime_bindings_digest=operator._runtime_bindings_digest(readback.runtime()),
+        ),
+    )
+    return VersionedProtection("42", record.model_dump(mode="json"))
+
+
 @dataclass
 class FakeReader:
     """Provide paginated registry rows and optional Cloud Run consumers without credentials."""
@@ -200,6 +239,8 @@ class FakeReader:
     changed: bool = False
     repeat_page: bool = False
     broken_publication: bool = False
+    retagged: bool = False
+    token: str = "synthetic-token"
     repository_calls: int = 0
     retained_revisions: dict[str, str] = field(default_factory=dict)
 
@@ -244,6 +285,8 @@ class FakeReader:
             collection = path.removeprefix("/v1/").removesuffix("/tags")
             offset = 10 if f"/{FRONTEND}" in path else 0
             tags = [("legacy-tag", 3), ("other-legacy-tag", 3), ("1" * 40, 1)]
+            if self.retagged:
+                tags.append(("new-tag", 3))
             if not self.broken_publication:
                 tags.append((SOURCE, 7))
             return {
@@ -324,15 +367,19 @@ def test_staging_journeys_preview_all_pages_and_protect_candidates(
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind=kind)
-    _review(store, _transaction(store, kind="candidate", revision=1))
+    path = _review(store, _transaction(store, kind="candidate", revision=1))
+    readback = StagingReadback(SCOPE, FakeReader())
+    protection = _shared_review(path, readback)
     result = operator.preview(
         context,
         store,
-        StagingReadback(SCOPE, FakeReader()),
+        readback,
         OperatorDiagnostics("test"),
-        clock=lambda: NOW,
+        clock=lambda: NOW + timedelta(days=30),
+        read_protection=lambda: protection,
     )
     assert result.protection_review_digest is not None
+    assert result.protection_review_generation == "42"
     for preview, offset in zip(result.packages, (0, 10), strict=True):
         assert preview.versions == 7
         assert preview.overflow == 0
@@ -346,26 +393,46 @@ def test_staging_journeys_preview_all_pages_and_protect_candidates(
 
 
 @pytest.mark.parametrize(
-    "condition", ["missing", "expired", "drift", "pagination", "identity-unverified"]
+    "condition",
+    [
+        "missing",
+        "invalidated",
+        "registry-drift",
+        "runtime-drift",
+        "drift",
+        "pagination",
+        "identity-unverified",
+    ],
 )
 def test_uncertain_scope_never_proposes_removal(tmp_path: Path, condition: str) -> None:
     """Keep removal proposals empty when lifecycle coverage or provider freshness is unverified."""
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind="candidate")
-    if condition != "missing":
-        _review(store, _transaction(store, kind="candidate", revision=1))
+    path = _review(store, _transaction(store, kind="candidate", revision=1))
+    protection = _shared_review(
+        path, StagingReadback(SCOPE, FakeReader(live=condition == "identity-unverified"))
+    )
+    if condition == "invalidated":
+        protection = VersionedProtection(
+            "43",
+            operator.SharedProtectionRecord(repository=SCOPE.repository, snapshot=None).model_dump(
+                mode="json"
+            ),
+        )
     reader = FakeReader(
         changed=condition == "drift",
         repeat_page=condition == "pagination",
-        live=condition == "identity-unverified",
+        live=condition in {"identity-unverified", "runtime-drift"},
+        retagged=condition == "registry-drift",
     )
     result = operator.preview(
         context,
         store,
         StagingReadback(SCOPE, reader),
         OperatorDiagnostics("test"),
-        clock=lambda: NOW + timedelta(hours=2) if condition == "expired" else NOW,
+        clock=lambda: NOW,
+        read_protection=lambda: None if condition == "missing" else protection,
     )
     assert all(package.blockers for package in result.packages)
     assert all(row.disposition != "proposed" for package in result.packages for row in package.rows)
@@ -398,21 +465,25 @@ def test_owner_pins_protect_diagnostic_images_and_bind_lifecycle_review(
         ),
     )
     _write(path, pins.model_dump(mode="json"))
+    readback = StagingReadback(SCOPE, FakeReader())
+    protection = None
     if coverage != "missing":
         review_path = _review(store, context)
         if coverage != "unbound":
             review = json.loads(review_path.read_text(encoding="utf-8"))
             review["pins_digest"] = document_digest(pins)
             _write(review_path, review)
+        protection = _shared_review(review_path, readback)
     if coverage == "pin-file-missing":
         path.unlink()
 
     result = operator.preview(
         context,
         store,
-        StagingReadback(SCOPE, FakeReader()),
+        readback,
         OperatorDiagnostics("test"),
         clock=lambda: NOW,
+        read_protection=lambda: protection,
     )
     assert result.pins_digest == (None if coverage == "pin-file-missing" else document_digest(pins))
     for package, number in zip(result.packages, (1, 11), strict=True):
@@ -514,12 +585,15 @@ def test_rollback_generation_must_match_exact_provider_revision(
             "activated_at": NOW.isoformat(),
         },
     )
+    provider = StagingReadback(SCOPE, reader)
+    protection = _shared_review(review, provider)
     result = operator.preview(
         current,
         store,
-        StagingReadback(SCOPE, reader),
+        provider,
         OperatorDiagnostics("test"),
         clock=lambda: NOW,
+        read_protection=lambda: protection,
     )
     for package, number in zip(result.packages, (1, 11), strict=True):
         if provider_matches:
@@ -560,18 +634,109 @@ def test_incomplete_manifest_graph_withholds_every_row() -> None:
     assert result.rows[0].disposition == "withheld"
 
 
-@pytest.mark.parametrize("acknowledge", [False, True])
+def test_removal_cap_selects_oldest_eligible_digests_in_each_package() -> None:
+    """Apply the same budget to each package, using digest order to break upload ties."""
+
+    older = NOW - timedelta(days=10)
+    oldest = RegistryImage(FRONTEND, _digest(7), older, ("tagged",))
+    frontend_next = RegistryImage(FRONTEND, _digest(8), older, ("tagged",))
+    frontend_tie = RegistryImage(FRONTEND, _digest(9), older, ("tagged",))
+    backend_oldest = RegistryImage(BACKEND, _digest(3), NOW - timedelta(days=1))
+    backend_next = RegistryImage(BACKEND, _digest(4), NOW)
+    backend_tie = RegistryImage(BACKEND, _digest(5), NOW)
+    protected = RegistryImage(BACKEND, _digest(1), older - timedelta(days=1))
+    withheld = RegistryImage(BACKEND, _digest(2), older - timedelta(days=1))
+    backend = PackagePreview(
+        BACKEND,
+        5,
+        0,
+        (
+            ImageDecision(protected, "protected"),
+            ImageDecision(withheld, "withheld"),
+            ImageDecision(backend_tie, "proposed"),
+            ImageDecision(backend_next, "proposed"),
+            ImageDecision(backend_oldest, "proposed"),
+        ),
+        (),
+    )
+    frontend = PackagePreview(
+        FRONTEND,
+        3,
+        0,
+        (
+            ImageDecision(frontend_tie, "immutable-tags"),
+            ImageDecision(frontend_next, "immutable-tags"),
+            ImageDecision(oldest, "immutable-tags"),
+        ),
+        (),
+    )
+    capped = cap_removal_candidates((backend, frontend), 2)
+    assert oldest_removal_candidates(capped) == [
+        oldest,
+        frontend_next,
+        backend_oldest,
+        backend_next,
+    ]
+    assert capped[0].rows[:2] == backend.rows[:2]
+    assert capped[0].rows[2] == ImageDecision(backend_tie, "deferred")
+    assert capped[1].rows[0] == ImageDecision(frontend_tie, "deferred")
+    assert not oldest_removal_candidates(cap_removal_candidates((backend, frontend), 0))
+
+
+def test_operator_max_removals_uses_override_then_environment_then_file(tmp_path: Path) -> None:
+    """Resolve the configured preference and keep a missing or empty file at the default."""
+
+    path = tmp_path / ".operator.env"
+    diagnostics = OperatorDiagnostics("retention-limit-test")
+    load = operator_environment.load_retention_max_removals
+    assert load(None, {}, diagnostics, environment_file=path) == 5
+    path.write_text('# Cleanup preference\nMAX_REMOVALS="4"\n', encoding="utf-8")
+    assert load(None, {}, diagnostics, environment_file=path) == 4
+    assert load(None, {"MAX_REMOVALS": "3"}, diagnostics, environment_file=path) == 3
+    assert load("0", {"MAX_REMOVALS": "3"}, diagnostics, environment_file=path) == 0
+
+
+@pytest.mark.parametrize(
+    "content", ["MAX_REMOVALS=-1", "MAX_REMOVALS=1.5", "MAX_REMOVALS=2\nMAX_REMOVALS=3"]
+)
+def test_operator_max_removals_refuses_invalid_file_values(tmp_path: Path, content: str) -> None:
+    """Refuse settings that could otherwise silently select an unintended batch."""
+
+    path = tmp_path / ".operator.env"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(operator_environment.RetentionLimitError, match="MAX_REMOVALS"):
+        operator_environment.load_retention_max_removals(
+            None, {}, OperatorDiagnostics("retention-limit-test"), environment_file=path
+        )
+
+
+@pytest.mark.parametrize(
+    "interactive, answer, acknowledge",
+    [(True, "\n", False), (True, "y\n", True), (False, "y\n", False)],
+)
 def test_cli_only_persists_an_acknowledged_private_preview(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, acknowledge: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    interactive: bool,
+    answer: str,
+    acknowledge: bool,
 ) -> None:
-    """Exercise the CLI with an injected GET reader and prove skip and private persistence."""
+    """Save a private preview only when the operator explicitly opts in at the terminal."""
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind="candidate")
     monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
     monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: FakeReader())
-    monkeypatch.setattr(operator, "_acknowledge", lambda: acknowledge)
+    terminal = io.StringIO(answer)
+    monkeypatch.setattr(terminal, "isatty", lambda: interactive)
+    monkeypatch.setattr(sys, "stdin", terminal)
     assert operator.main(["--deployment-id", context.intent.deployment_id]) == 0
+    captured = capsys.readouterr()
+    assert f"Reference deployment: {context.intent.deployment_id}\n" in captured.out
+    assert "  Reference image\n" in captured.out
+    assert "Save the read-only retention preview?" not in captured.out
+    assert ("Save the read-only retention preview? [y/N]" in captured.err) is interactive
     reports = list((context.directory / "records").glob("image-retention-preview.*.v1.json"))
     assert len(reports) == int(acknowledge)
     if acknowledge:
@@ -581,59 +746,169 @@ def test_cli_only_persists_an_acknowledged_private_preview(
         assert json.loads(text)["operator_decision"] == "acknowledged"
 
 
-@pytest.mark.parametrize("complete_coverage", [False, True])
-def test_standalone_report_lists_live_proposals_without_saving(
+@pytest.mark.parametrize("complete_coverage, limit", [(False, None), (True, None), (True, 1)])
+def test_standalone_review_lists_live_proposals_without_saving(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     complete_coverage: bool,
+    limit: int | None,
 ) -> None:
-    """Print exact removals or coverage blockers using the same GET-only preview."""
+    """Display the serving images first and show each package's independently limited proposals."""
 
-    def refuse_prompt() -> bool:
-        """Fail if the standalone report reaches the in-cycle acknowledgement."""
+    class ReaderWithIndex(FakeReader):
+        """Add one child manifest for an older tagged image in each package."""
 
-        pytest.fail("standalone report prompted for acknowledgement")
+        def get(self, provider: Provider, path: str, query: Mapping[str, str]) -> dict[str, Any]:
+            """Keep the fake registry stable across review readbacks and expose each child."""
+
+            document = super().get(provider, path, query)
+            if path != f"{REGISTRY}/dockerImages":
+                return document
+            package = FRONTEND if "pageToken" in query else BACKEND
+            parent_digest = _digest(13 if package == FRONTEND else 3)
+            child_digest = _digest(23 if package == FRONTEND else 22)
+            images = document["dockerImages"]
+            parent = next(image for image in images if image["uri"].endswith(parent_digest))
+            parent["mediaType"] = "application/vnd.oci.image.index.v1+json"
+            parent["imageManifests"] = [{"digest": child_digest}]
+            images.append(
+                {
+                    "uri": f"{SCOPE.root}/{package}@{child_digest}",
+                    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                    "uploadTime": parent["uploadTime"],
+                }
+            )
+            return document
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind="release")
+    newer = _transaction(store, kind="candidate", revision=8, approved_at=NOW)
+    reader = ReaderWithIndex()
     if complete_coverage:
-        _review(store, _transaction(store, kind="candidate", revision=1))
+        draft = _review(store, _transaction(store, kind="candidate", revision=1))
+        _write(draft.with_name("cleanup.v1.json"), _cleanup_policy().model_dump(mode="json"))
+        protection = _shared_review(draft, StagingReadback(SCOPE, reader))
+        monkeypatch.setattr(StagingCleanupProvider, "read_protection", lambda *_args: protection)
     monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
-    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: FakeReader())
-    monkeypatch.setattr(operator, "_utc_now", lambda: NOW)
-    monkeypatch.setattr(operator, "_acknowledge", refuse_prompt)
-
-    assert operator.main(["--deployment-id", context.intent.deployment_id, "--report-only"]) == 0
-    report = capsys.readouterr()
-    assert not report.err
-    assert context.intent.deployment_id in report.out
-    assert "Immutable tags: enabled" in report.out
-    assert f"{BACKEND}: 7 deployable versions" in report.out
-    assert f"{FRONTEND}: 7 deployable versions" in report.out
-    assert report.out.count(SCOPE.root) == 1
-    assert (
-        f"    {BACKEND}@{_digest(7)}\n      Uploaded: {NOW.isoformat()}  Tags: {SOURCE}\n"
-        in report.out
+    monkeypatch.setattr(
+        operator,
+        "read_configured_deployment_status",
+        lambda *_args: DeploymentStatus(
+            context.intent.deployment_id, SOURCE, "release", "accepted", "qualified", 1
+        ),
     )
-    assert "selected publication" not in report.out
-    assert "finance-operator@example.test" not in report.out
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
+    monkeypatch.setattr(operator, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(operator, "_acknowledge", lambda: False)
+    if limit is not None:
+        (tmp_path / ".operator.env").write_text(f"MAX_REMOVALS={limit}\n", encoding="utf-8")
+
+    assert operator.main([]) == 0
+    captured = capsys.readouterr()
+    assert "Private image retention evidence skipped." in captured.err
+    output = captured.out
+    assert f"Reference deployment: {context.intent.deployment_id} (serving staging)" in output
+    assert newer.intent.deployment_id not in output
+    assert "Immutable tags: enabled" in output
+    expected_limit = 5 if limit is None else limit
+    assert f"Removal limit: {expected_limit} per package (oldest eligible first)" in output
+    assert f"{BACKEND}: 7 deployable versions" in output
+    assert f"{FRONTEND}: 7 deployable versions" in output
+    assert output.count(SCOPE.root) == 1
+    assert "|" not in output
+    backend, frontend = output.split(f"{FRONTEND}: 7 deployable versions", 1)
+    for package, offset, text in ((BACKEND, 0, backend), (FRONTEND, 10, frontend)):
+        label = f"{package}@{_digest(offset + 7)}"
+        reference = text.split("  Reference image\n", 1)[1].split("\n\n", 1)[0]
+        assert [line.split() for line in reference.splitlines()] == [
+            ["Tags", "Image", "Uploaded"],
+            [SOURCE, label, NOW.isoformat()],
+        ]
+        assert text.count(label) == 1
+        if complete_coverage:
+            order = [
+                "  Reference image",
+                "  Protected (",
+                "  Dependencies (",
+                "  Proposed removals (",
+            ]
+            positions = [text.index(heading) for heading in order]
+            assert positions == sorted(positions)
+            proposed = text.split("  Proposed removals (1)\n", 1)[1].split("\n\n", 1)[0]
+            assert proposed.splitlines()[1].split()[:2] == [
+                "untagged",
+                f"{package}@{_digest(offset + 2)}",
+            ]
+            tagged_heading = "  Eligible for removal (Blocked by immutable tags) (1)\n"
+            if limit is not None:
+                assert tagged_heading not in text
+                tagged_heading = "  Deferred by removal limit (1)\n"
+            tagged = text.split(tagged_heading, 1)[1].split("\n\n", 1)[0]
+            assert tagged.splitlines()[1].split()[:2] == [
+                "legacy-tag",
+                f"{package}@{_digest(offset + 3)}",
+            ]
+            assert tagged.splitlines()[2].strip() == "other-legacy-tag"
+        else:
+            withheld = text.split("  Withheld (2)\n", 1)[1].split("\n\n", 1)[0]
+            assert f"{package}@{_digest(offset + 2)}" in withheld
+    assert "finance-operator@example.test" not in output
     assert not list((context.directory / "records").glob("image-retention-preview.*.v1.json"))
     if complete_coverage:
-        assert report.out.count("1 proposed removals, 1 blocked by immutable tags") == 2
-        assert f"  Proposed removals (1)\n    {BACKEND}@{_digest(2)}\n" in report.out
-        assert f"  Proposed removals (1)\n    {FRONTEND}@{_digest(12)}\n" in report.out
-        assert f"  Blocked by immutable tags (1)\n    {BACKEND}@{_digest(3)}\n" in report.out
-        assert "Tags: legacy-tag, other-legacy-tag" in report.out
-        assert "Tags: untagged" in report.out
+        expected_blocked = int(limit is None)
+        assert (
+            output.count(f"1 proposed removals, {expected_blocked} blocked by immutable tags") == 2
+        )
     else:
-        assert report.out.count("0 proposed removals") == 2
-        assert "Proposals withheld:" in report.out
-        assert "  Withheld (" in report.out
-        assert "  Proposed removals (" not in report.out
+        assert output.count("0 proposed removals") == 2
+        assert "Proposals withheld:" in output
+        assert "  Proposed removals (" not in output
 
 
-def test_standalone_report_requires_provider_authentication(
+def test_review_refuses_an_unresolved_serving_deployment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Require an explicit reference when traffic cannot be tied to one local deployment."""
+
+    def unresolved(*_args: object) -> DeploymentStatus:
+        """Return the expected deployment status refusal without authenticating to GCP."""
+
+        raise DeploymentStatusError("serving targets do not match exactly one local deployment")
+
+    def forbidden(*_args: object) -> GcloudJsonReader:
+        """Fail on an attempt to use the newest publication after a traffic mismatch."""
+
+        pytest.fail("retention preview reached authentication without a serving match")
+
+    store = OperatorRecordStore(tmp_path)
+    _transaction(store, kind="candidate")
+    monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(operator, "read_configured_deployment_status", unresolved)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", forbidden)
+    assert operator.main([]) == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Supply DEPLOYMENT_ID to review a published deployment." in captured.err
+
+
+def test_review_table_orders_images_by_newest_upload() -> None:
+    """Sort the displayed images within a group without changing the underlying plan."""
+
+    older = RegistryImage(BACKEND, _digest(1), NOW - timedelta(days=1), ("older",))
+    newer = RegistryImage(BACKEND, _digest(2), NOW, ("newer",))
+    output = io.StringIO()
+
+    operator._display_image_table(BACKEND, (older, newer), output, bordered=False)
+
+    assert [line.split() for line in output.getvalue().splitlines()] == [
+        ["Tags", "Image", "Uploaded"],
+        ["newer", f"{BACKEND}@{newer.digest}", newer.uploaded_at.isoformat()],
+        ["older", f"{BACKEND}@{older.digest}", older.uploaded_at.isoformat()],
+    ]
+
+
+def test_review_withholds_when_provider_authentication_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Refuse before rendering if the exact deployment identity cannot authenticate."""
@@ -647,11 +922,15 @@ def test_standalone_report_requires_provider_authentication(
     context = _transaction(store, kind="candidate")
     monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
     monkeypatch.setattr(GcloudJsonReader, "from_gcloud", unavailable)
-    assert operator.main(["--deployment-id", context.intent.deployment_id, "--report-only"]) == 2
-    report = capsys.readouterr()
-    assert not report.out
-    assert "gcloud readback authentication is unavailable" in report.err
-    assert "diagnostic_id=" not in report.err
+    assert operator.main(["--deployment-id", context.intent.deployment_id]) == 0
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert (
+        "Image retention proposals withheld: gcloud readback authentication is unavailable"
+        in captured.err
+    )
+    assert "Save the read-only retention preview?" not in captured.err
+    assert "diagnostic_id=" not in captured.err
 
 
 def test_http_adapter_logs_unexpected_failure_once_without_secrets(
@@ -724,22 +1003,102 @@ def test_make_deployment_respects_retention_result(
     assert ("app-platform-images-publish" in result.stdout) is (stopped_by != "guard")
 
 
-def test_standalone_make_target_only_invokes_the_report() -> None:
-    """Expand the report recipe without invoking any other Make target or a provider."""
+@pytest.mark.parametrize("task", ["review", "cleanup"])
+def test_retention_make_tasks_pass_the_operator_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: str
+) -> None:
+    """Confirm Make forwards MAX_REMOVALS to the operator without interpolating shell code."""
 
-    rendered = subprocess.check_output(
-        [
-            "make",
-            "--no-print-directory",
-            "-n",
-            "app-platform-image-retention-report",
-            "DEPLOYMENT_ID=synthetic",
-        ],
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\nprintf "%s\\n" "$MAX_REMOVALS"\n', encoding="utf-8")
+    uv.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    output = subprocess.check_output(
+        ["make", "--no-print-directory", f"app-platform-image-retention-{task}", "MAX_REMOVALS=3"],
         cwd=ROOT,
         text=True,
     )
-    assert len(rendered.splitlines()) == 2
-    assert 'image_retention_operator --deployment-id "synthetic" --report-only' in rendered
+    assert output.strip() == "3"
+
+
+@pytest.mark.parametrize(
+    "task, operation",
+    [
+        ("review", None),
+        ("cleanup", "cleanup"),
+        ("guard", "guard"),
+        ("recover", "recover"),
+        ("protection-publish", "protect"),
+        ("protection-invalidate", "invalidate"),
+    ],
+)
+@pytest.mark.parametrize("deployment_id", [None, "synthetic"])
+def test_retention_make_tasks_forward_only_an_explicit_id(
+    task: str, operation: str | None, deployment_id: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Expand each recipe to one CLI invocation, without executing Git or cloud operations."""
+
+    monkeypatch.delenv("DEPLOYMENT_ID", raising=False)
+    args = ["make", "--no-print-directory", "-n", f"app-platform-image-retention-{task}"]
+    expected = ["finance_assistant_infrastructure.image_retention_operator"]
+    if operation is not None:
+        expected = ["finance_assistant_infrastructure.image_retention_cleanup", operation]
+    if deployment_id is not None:
+        args.append(f"DEPLOYMENT_ID={deployment_id}")
+        expected.extend(["--deployment-id", deployment_id])
+    rendered = subprocess.check_output(args, cwd=ROOT, text=True)
+    assert len(rendered.splitlines()) == 1
+    assert shlex.split(rendered.split("python -m ", 1)[1]) == expected
+
+
+def test_default_selection_uses_latest_approved_publication_and_keeps_explicit_override(
+    tmp_path: Path,
+) -> None:
+    """Select across both qualifying kinds with numeric tie-breaking and no Git inspection."""
+
+    store = OperatorRecordStore(tmp_path)
+    older = _transaction(store, kind="release", revision=10, approved_at=NOW - timedelta(hours=1))
+    _transaction(store, kind="release", revision=5)
+    selected = _transaction(store, kind="candidate")
+    _transaction(store, kind="dirty", revision=12, approved_at=NOW)
+    unpublished = _transaction(store, kind="candidate", revision=13, approved_at=NOW)
+    (unpublished.directory / IMAGE_PUBLICATION_RELATIVE_PATH).unlink()
+    diagnostics = OperatorDiagnostics("test-retention")
+    assert operator._select_deployment(store, None, diagnostics) == (
+        selected.directory,
+        selected.intent,
+    )
+    assert operator._select_deployment(store, older.intent.deployment_id, diagnostics) == (
+        older.directory,
+        older.intent,
+    )
+
+
+@pytest.mark.parametrize("invalid_latest", [False, True])
+def test_default_selection_refuses_before_cloud_when_publication_is_unavailable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    invalid_latest: bool,
+) -> None:
+    """Refuse a missing or invalid newest publication without silently choosing an older one."""
+
+    store = OperatorRecordStore(tmp_path)
+    if invalid_latest:
+        _transaction(store, kind="candidate", revision=1)
+        newest = _transaction(store, kind="release")
+        _write(newest.directory / IMAGE_PUBLICATION_RELATIVE_PATH, {"invalid": True})
+
+    def forbidden(*_args: object) -> None:
+        """Fail if an unverified local selection reaches cloud authentication."""
+
+        pytest.fail("invalid default selection reached GCP")
+
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", forbidden)
+    assert cleanup.main(["cleanup"]) == 2
+    expected = "publication record is invalid" if invalid_latest else "no published staging"
+    assert expected in capsys.readouterr().err
 
 
 @dataclass
@@ -784,6 +1143,7 @@ class CleanupMutations:
 
     reader: CleanupReader
     policy: CleanupPolicy
+    protection: VersionedProtection | None = None
     failure: str = ""
     active: HeldReservation | None = None
     calls: list[str] = field(default_factory=list)
@@ -796,6 +1156,9 @@ class CleanupMutations:
             raise CleanupError("another cleanup reservation is active")
         if self.failure == "drift":
             self.reader.policy_edits += 1
+        if self.failure == "protection-replaced":
+            assert self.protection is not None
+            self.protection = VersionedProtection("43", self.protection.document)
         self.active = HeldReservation("1", record)
         return self.active
 
@@ -803,6 +1166,22 @@ class CleanupMutations:
         """Return the fake live lock for recovery."""
 
         return self.active
+
+    def read_protection(self) -> VersionedProtection | None:
+        """Return the shared generation visible to all synthetic operators."""
+
+        return self.protection
+
+    def write_protection(
+        self, held: HeldReservation, document: dict[str, Any], *, expected_generation: str
+    ) -> VersionedProtection:
+        """Replace the current generation only when the protection reservation is held."""
+
+        assert held == self.active and held.record.operation == "protection"
+        assert expected_generation == (self.protection.generation if self.protection else "0")
+        self.protection = VersionedProtection(str(int(expected_generation) + 1), document)
+        self.calls.append("write-protection")
+        return self.protection
 
     def set_immutable(self, held: HeldReservation, enabled: bool) -> None:
         """Change the fake setting or simulate lost restoration permission."""
@@ -866,15 +1245,22 @@ def _cleanup_policy() -> CleanupPolicy:
             ("acquire", "disable", "delete", "delete", "delete", "delete", "restore", "release"),
         ),
         ("untagged", 4, ("acquire", "delete", "delete", "delete", "delete", "release")),
+        ("capped", 2, ("acquire", "delete", "delete", "release")),
         ("wrong-approval", 0, ()),
         ("busy", 0, ("acquire",)),
         ("drift", 0, ("acquire", "release")),
+        ("protection-replaced", 0, ("acquire", "release")),
         ("disable-unverified", 0, ("acquire", "disable", "restore")),
         ("unrelated-settings", 0, ("acquire", "disable", "restore")),
         ("delete-unverified", 0, ("acquire", "disable", "delete", "restore")),
         ("partial", 1, ("acquire", "disable", "delete", "delete", "restore")),
         ("interrupt", 1, ("acquire", "disable", "delete", "delete", "restore")),
         ("restore", 4, ("acquire", "disable", "delete", "delete", "delete", "delete", "restore")),
+        (
+            "restore-output-unavailable",
+            4,
+            ("acquire", "disable", "delete", "delete", "delete", "delete", "restore", "release"),
+        ),
     ],
 )
 def test_cleanup_requires_exact_approval_and_verifies_mutation_and_recovery(
@@ -884,21 +1270,42 @@ def test_cleanup_requires_exact_approval_and_verifies_mutation_and_recovery(
     expected_removed: int,
     expected_calls: tuple[str, ...],
 ) -> None:
-    """Exercise successful, skipped-approval, drift, partial, and interrupted cleanup."""
+    """Verify cleanup results and the progress shown for actual tag policy changes."""
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind="candidate")
-    _review(store, _transaction(store, kind="candidate", revision=1))
+    draft = _review(store, _transaction(store, kind="candidate", revision=1))
     reader = CleanupReader(untagged_batch=failure == "untagged")
     readback = StagingReadback(SCOPE, reader)
-    diagnostics = OperatorDiagnostics("cleanup-test")
+    progress = io.StringIO()
+    diagnostics = OperatorDiagnostics("cleanup-test", output=progress)
+    if failure == "restore-output-unavailable":
+        write_progress = progress.write
+
+        def fail_restoration_notice(message: str) -> int:
+            """Simulate losing the diagnostic output stream at the start of restoration."""
+
+            if "phase=restore-immutable-tags" in message:
+                raise BrokenPipeError("diagnostic output unavailable")
+            return write_progress(message)
+
+        monkeypatch.setattr(progress, "write", fail_restoration_notice)
     policy = _cleanup_policy()
-    mutation = CleanupMutations(reader, policy, failure=failure)
+    mutation = CleanupMutations(reader, policy, _shared_review(draft, readback), failure=failure)
     provider = cast(StagingCleanupProvider, mutation)
-    current = operator.preview(context, store, readback, diagnostics, clock=lambda: NOW)
+    current = operator.preview(
+        context,
+        store,
+        readback,
+        diagnostics,
+        clock=lambda: NOW,
+        read_protection=mutation.read_protection,
+        max_removals=1 if failure == "capped" else 5,
+    )
     plan = cleanup.plan_removal(context, current, document_digest(policy))
     supplied_digest = _digest(100) if failure == "wrong-approval" else plan.digest
-    if failure in {"", "untagged"}:
+    should_succeed = failure in {"", "untagged", "capped", "restore-output-unavailable"}
+    if should_succeed:
         assert (
             len(
                 cleanup.execute_removal(
@@ -929,6 +1336,18 @@ def test_cleanup_requires_exact_approval_and_verifies_mutation_and_recovery(
             )
     assert len(reader.deleted) == expected_removed
     assert tuple(call.split(":", 1)[0] for call in mutation.calls) == expected_calls
+    expected_progress = []
+    if "disable" in expected_calls:
+        expected_progress.append(
+            "[cleanup-test] phase=disable-immutable-tags Disabling immutable tags for cleanup."
+        )
+    if "restore" in expected_calls and failure != "restore-output-unavailable":
+        expected_progress.append(
+            "[cleanup-test] phase=restore-immutable-tags Restoring immutable tags."
+        )
+    assert progress.getvalue().splitlines() == expected_progress
+    if failure == "capped":
+        assert mutation.calls[1:3] == [f"delete:{_digest(2)}", f"delete:{_digest(12)}"]
     assert reader.immutable is (failure != "restore")
     if failure in {
         "partial",
@@ -946,6 +1365,57 @@ def test_cleanup_requires_exact_approval_and_verifies_mutation_and_recovery(
         assert len(reader.deleted) == expected_removed
     else:
         assert mutation.active is None
+    if should_succeed:
+        next_preview = operator.preview(
+            context,
+            store,
+            readback,
+            diagnostics,
+            clock=lambda: NOW,
+            read_protection=mutation.read_protection,
+        )
+        assert all(
+            "registry digest or tag bindings changed since protection review" in package.blockers
+            for package in next_preview.packages
+        )
+
+
+@pytest.mark.parametrize("operation", ["protect", "invalidate"])
+def test_shared_protection_updates_use_a_new_generation_under_the_cleanup_lock(
+    operation: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Publish or invalidate the shared snapshot without changing the registry."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    draft = _review(store, _transaction(store, kind="candidate", revision=1))
+    policy = _cleanup_policy()
+    _write(draft.with_name("cleanup.v1.json"), policy.model_dump(mode="json"))
+    reader = CleanupReader()
+    readback = StagingReadback(SCOPE, reader)
+    mutation = CleanupMutations(reader, policy, _shared_review(draft, readback))
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
+    monkeypatch.setattr(StagingCleanupProvider, "connect", lambda *_args: mutation)
+    monkeypatch.setattr(cleanup, "_confirm", lambda *_args: True)
+
+    assert cleanup.main([operation, "--deployment-id", context.intent.deployment_id]) == 0
+    assert mutation.calls == ["acquire", "write-protection", "release"]
+    assert mutation.protection is not None and mutation.protection.generation == "43"
+    assert (mutation.protection.document["snapshot"] is None) is (operation == "invalidate")
+    assert not reader.deleted and reader.immutable
+    preview = operator.preview(
+        context,
+        store,
+        readback,
+        OperatorDiagnostics("test-protection"),
+        clock=lambda: NOW + timedelta(days=10),
+        read_protection=mutation.read_protection,
+    )
+    for package in preview.packages:
+        assert package.blockers == (
+            ("shared registry protection was invalidated",) if operation == "invalidate" else ()
+        )
 
 
 @pytest.mark.parametrize("record_available", [True, False])
@@ -961,6 +1431,7 @@ def test_cleanup_decline_leaves_registry_and_coordination_untouched(
     context = _transaction(store, kind="release")
     review_file = _review(store, _transaction(store, kind="candidate", revision=1))
     _write(review_file.with_name("cleanup.v1.json"), _cleanup_policy().model_dump(mode="json"))
+    protection = _shared_review(review_file, StagingReadback(SCOPE, CleanupReader()))
     monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
     monkeypatch.setattr(cleanup, "_utc_now", lambda: NOW)
     monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: CleanupReader())
@@ -977,17 +1448,58 @@ def test_cleanup_decline_leaves_registry_and_coordination_untouched(
         raise OperatorRecordError("operator record could not be created")
 
     monkeypatch.setattr(StagingCleanupProvider, "connect", forbidden)
+    monkeypatch.setattr(StagingCleanupProvider, "read_protection", lambda *_args: protection)
     if not record_available:
         monkeypatch.setattr(OperatorRecordStore, "write_image_cleanup_result", record_unavailable)
-    assert cleanup.main(["cleanup", "--deployment-id", context.intent.deployment_id]) == 0
+    assert cleanup.main(["cleanup"]) == 0
     output = capsys.readouterr().err
+    assert f"Selected staging deployment {context.intent.deployment_id}" in output
     assert "Image cleanup skipped." in output
+    assert "phase=disable-immutable-tags" not in output
+    assert "phase=restore-immutable-tags" not in output
+    proposed = output.split("  Proposed removals (2)\n", 1)[1].split("\n\n", 1)[0]
+    header, divider, *rows = proposed.splitlines()
+    assert [column.strip() for column in header.split("|")] == ["Tags", "Image", "Uploaded"]
+    assert "+" in divider
+    assert [[column.strip() for column in row.split("|")] for row in rows] == [
+        ["legacy-tag", f"{BACKEND}@{_digest(3)}", (NOW - timedelta(days=4)).isoformat()],
+        ["other-legacy-tag", "", ""],
+        ["untagged", f"{BACKEND}@{_digest(2)}", (NOW - timedelta(days=5)).isoformat()],
+    ]
+    protected = output.split("  Protected (2)\n", 1)[1].split("\n\n", 1)[0]
+    assert f"{BACKEND}@{_digest(7)} | {NOW.isoformat()}" in protected
     results = list((context.directory / "records").glob("image-retention-cleanup.*.v1.json"))
     if record_available:
         (result,) = results
         assert json.loads(result.read_text())["outcome"] == "skipped"
     else:
         assert not results and "private cleanup skip record could not be saved" in output
+
+
+def test_cleanup_displays_withheld_groups_as_tables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Show withheld images as a table when the live inventory lacks protection coverage."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(cleanup, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: FakeReader())
+
+    def forbidden(*_args: object) -> None:
+        """Fail if withheld removals reach the approval prompt."""
+
+        pytest.fail("withheld cleanup asked for approval")
+
+    monkeypatch.setattr(cleanup, "_confirm", forbidden)
+    assert cleanup.main(["cleanup", "--deployment-id", context.intent.deployment_id]) == 0
+    output = capsys.readouterr().err
+    assert "  Withheld (" in output
+    withheld = output.split("  Withheld (", 1)[1].split("\n\n", 1)[0]
+    assert "Tags" in withheld and "Image" in withheld and "Uploaded" in withheld
+    assert f"{BACKEND}@{_digest(2)}" in withheld
+    assert "  Proposed removals (" not in output
 
 
 def test_cleanup_withholds_automatic_registry_cleanup(tmp_path: Path) -> None:
@@ -1018,6 +1530,7 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
     commands: list[tuple[str, ...]] = []
     storage_calls: list[tuple[str, dict[str, str]]] = []
     lock: dict[str, Any] | None = None
+    shared: VersionedProtection | None = None
     default_hold = False
     policy = _cleanup_policy()
 
@@ -1047,7 +1560,7 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
     ) -> tuple[int, dict[str, Any]]:
         """Emulate the documented Storage JSON API conditional object operations."""
 
-        nonlocal lock
+        nonlocal lock, shared
         storage_calls.append((method, dict(query)))
         if path == provider._bucket_path:
             assert method == "GET"
@@ -1063,6 +1576,13 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
                 "iamConfiguration": {"uniformBucketLevelAccess": {"enabled": True}},
                 "defaultEventBasedHold": default_hold,
             }
+        if method == "POST" and query["name"] == provider._protection_name:
+            assert body is not None and lock is not None
+            expected = shared.generation if shared is not None else "0"
+            if query["ifGenerationMatch"] != expected:
+                return 412, {}
+            shared = VersionedProtection(str(int(expected) + 1), json.loads(body))
+            return 200, {"generation": shared.generation}
         if method == "POST":
             assert query["ifGenerationMatch"] == "0"
             assert query["name"] == provider._object_name and body is not None
@@ -1070,6 +1590,18 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
                 return 412, {}
             lock = json.loads(body)
             return 200, {}
+        if path.endswith("%2Fprotection.v2.json"):
+            assert method == "GET"
+            if shared is None:
+                return 404, {}
+            if query.get("alt") == "media":
+                assert query["ifGenerationMatch"] == shared.generation
+                return 200, shared.document
+            return 200, {
+                "bucket": policy.coordination_bucket,
+                "name": provider._protection_name,
+                "generation": shared.generation,
+            }
         assert path == provider._object_path
         if method == "DELETE":
             assert query == {"ifGenerationMatch": "42"} and lock is not None
@@ -1123,6 +1655,19 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
     assert f"--project={SCOPE.project}" in commands[2]
     assert f"--impersonate-service-account={policy.cleanup_service_account}" in commands[2]
     assert "--immutable-tags" in commands[3]
+
+    assert adapter.read_protection() is None
+    held = adapter.acquire(record.model_copy(update={"operation": "protection", "removals": ()}))
+    invalidation = operator.SharedProtectionRecord(repository=SCOPE.repository, snapshot=None)
+    payload = invalidation.model_dump(mode="json")
+    assert adapter.write_protection(held, payload, expected_generation="0").generation == "1"
+    with pytest.raises(CleanupError, match="protection generation changed"):
+        adapter.write_protection(held, payload, expected_generation="0")
+    assert adapter.write_protection(held, payload, expected_generation="1").generation == "2"
+    with pytest.raises(CleanupError, match="does not authorize a tag policy change"):
+        adapter.set_immutable(held, True)
+    adapter.release(held)
+    assert len(commands) == 4
     default_hold = True
     with pytest.raises(CleanupError, match="outside approved scope"):
         adapter.verify_bucket()

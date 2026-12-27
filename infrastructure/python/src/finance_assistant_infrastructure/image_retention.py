@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -12,7 +12,10 @@ PACKAGE_NAMES = ("finance-assistant-backend", "finance-assistant-frontend")
 REPOSITORY = "finance-containers"
 KEEP_COUNT = 5
 
-Disposition = Literal["protected", "recent", "proposed", "immutable-tags", "withheld", "dependency"]
+Disposition = Literal[
+    "protected", "recent", "proposed", "immutable-tags", "deferred", "withheld", "dependency"
+]
+REMOVAL_ELIGIBLE_DISPOSITIONS: frozenset[Disposition] = frozenset({"proposed", "immutable-tags"})
 
 
 class RetentionReadbackError(RuntimeError):
@@ -80,6 +83,52 @@ class PackagePreview:
     overflow: int | None
     rows: tuple[ImageDecision, ...]
     blockers: tuple[str, ...]
+
+
+def oldest_removal_candidates(packages: Iterable[PackagePreview]) -> list[RegistryImage]:
+    """Return eligible images across packages, oldest first with stable package and digest ties."""
+
+    return sorted(
+        (
+            row.image
+            for package in packages
+            for row in package.rows
+            if row.disposition in REMOVAL_ELIGIBLE_DISPOSITIONS
+        ),
+        key=lambda image: (image.uploaded_at, image.package, image.digest),
+    )
+
+
+def cap_removal_candidates(
+    packages: tuple[PackagePreview, ...], max_removals: int
+) -> tuple[PackagePreview, ...]:
+    """Keep each package's oldest eligible digests up to its limit and defer its excess.
+
+    Preserve row order and all protection decisions. Zero defers every eligible digest, and a
+    negative limit raises ValueError. Return the original previews when nothing is deferred.
+    """
+
+    if max_removals < 0:
+        raise ValueError("MAX_REMOVALS must be a nonnegative integer")
+    deferred = {
+        (image.package, image.digest)
+        for package in packages
+        for image in oldest_removal_candidates((package,))[max_removals:]
+    }
+    if not deferred:
+        return packages
+    return tuple(
+        replace(
+            package,
+            rows=tuple(
+                replace(row, disposition="deferred")
+                if (row.image.package, row.image.digest) in deferred
+                else row
+                for row in package.rows
+            ),
+        )
+        for package in packages
+    )
 
 
 def _dependencies(images: dict[str, RegistryImage]) -> tuple[dict[str, set[str]], set[str]]:

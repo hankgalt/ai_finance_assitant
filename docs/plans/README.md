@@ -32,7 +32,9 @@ Status snapshot: 2026-12-25
   [Candidate r45 passed the Slice 2 preview gate](work-items/BL-004-artifact-registry-image-retention-review.md#slice-2-staging-candidate-preview-evidence).
   Accepted-main Release validation follows the preview merge. The staging cleanup flow is
   implemented, and [coordination setup passed](work-items/BL-004-artifact-registry-image-retention-review.md#staging-coordination-setup).
-  Live removal requires exact HO approval. Production has separate approval gates.
+  The [shared protection generation](work-items/BL-004-artifact-registry-image-retention-review.md#shared-protection-generation-verification)
+  passed live read-only verification. Live removal requires exact HO approval. Production has
+  separate approval gates.
 - **Current M13 work:** Review and select the production project, state, database, knowledge,
   secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
   Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been

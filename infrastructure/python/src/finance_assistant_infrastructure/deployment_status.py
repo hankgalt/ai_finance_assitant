@@ -258,6 +258,22 @@ def read_deployment_status(
     )
 
 
+def read_configured_deployment_status(
+    store: OperatorRecordStore, diagnostics: OperatorDiagnostics
+) -> DeploymentStatus:
+    """Resolve serving Finance targets in the configured staging project using read-only access."""
+
+    environment = load_project_environment(
+        os.environ, DEFAULT_PROJECT_ENVIRONMENT_FILE, diagnostics=diagnostics
+    )
+    return read_deployment_status(
+        store=store,
+        project_id=environment.get("FA_GCP_PROJECT_ID", "").strip(),
+        provider=GcloudCloudRunProvider(SubprocessCommandRunner(diagnostics=diagnostics)),
+        diagnostics=diagnostics,
+    )
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Print the bounded status as JSON, or return an expected or unexpected failure."""
 
@@ -268,15 +284,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         diagnostics = OperatorDiagnostics(
             "deployment-status", debug=debug_enabled(False, os.environ)
         )
-        environment = load_project_environment(
-            os.environ, DEFAULT_PROJECT_ENVIRONMENT_FILE, diagnostics=diagnostics
-        )
-        result = read_deployment_status(
-            store=OperatorRecordStore(),
-            project_id=environment.get("FA_GCP_PROJECT_ID", "").strip(),
-            provider=GcloudCloudRunProvider(SubprocessCommandRunner(diagnostics=diagnostics)),
-            diagnostics=diagnostics,
-        )
+        result = read_configured_deployment_status(OperatorRecordStore(), diagnostics)
     except (
         CloudRunReadbackError,
         DeploymentStatusError,

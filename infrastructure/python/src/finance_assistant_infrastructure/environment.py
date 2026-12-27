@@ -1,9 +1,11 @@
-"""Strict non-secret environment-profile loading for Finance deployments."""
+"""Load non-secret environment settings for Finance deployments and operators."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+
+from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS = frozenset(
     {
@@ -28,10 +30,66 @@ RUNTIME_OVERRIDE_ENVIRONMENT_KEYS = frozenset(
     }
 )
 FINANCE_ENVIRONMENT_KEYS = DEPLOYMENT_PROFILE_ENVIRONMENT_KEYS | RUNTIME_OVERRIDE_ENVIRONMENT_KEYS
+DEFAULT_MAX_REMOVALS = 5
+DEFAULT_OPERATOR_ENVIRONMENT_FILE = Path(__file__).resolve().parents[4] / ".env" / ".operator.env"
 
 
 class FinanceEnvironmentError(ValueError):
     """Raised when the non-secret Finance runtime profile is malformed."""
+
+
+class RetentionLimitError(ValueError):
+    """Raised when the operator supplies an invalid image removal limit."""
+
+
+def load_retention_max_removals(
+    override: str | None,
+    environment: Mapping[str, str],
+    diagnostics: OperatorDiagnostics,
+    *,
+    environment_file: Path | None = None,
+) -> int:
+    """Resolve the per-package limit from a command argument, process, or private operator file.
+
+    Read only MAX_REMOVALS from the optional UTF-8 file as data. Missing configuration defaults to
+    five; zero allows a no-removal review. Invalid or duplicate values refuse the operation without
+    exposing their text. Unexpected filesystem errors receive a bounded diagnostic.
+    """
+
+    value = override if override is not None else environment.get("MAX_REMOVALS")
+    if value is None:
+        try:
+            contents = (environment_file or DEFAULT_OPERATOR_ENVIRONMENT_FILE).read_text(
+                encoding="utf-8"
+            )
+        except FileNotFoundError:
+            return DEFAULT_MAX_REMOVALS
+        except UnicodeError as error:
+            raise RetentionLimitError(
+                "the operator environment file must be valid UTF-8"
+            ) from error
+        except Exception as error:
+            raise diagnostics.unexpected("read-operator-environment", error) from error
+
+        values = []
+        for line in contents.splitlines():
+            key, _, raw = line.partition("=")
+            if key.strip() == "MAX_REMOVALS":
+                values.append(raw.strip())
+        if not values:
+            return DEFAULT_MAX_REMOVALS
+        if len(values) != 1:
+            raise RetentionLimitError("the operator environment file repeats MAX_REMOVALS")
+        (value,) = values
+
+    if len(value) >= 2 and value[0] in {"'", '"'} and value[0] == value[-1]:
+        value = value[1:-1]
+    if not value.isascii() or not value.isdecimal():
+        raise RetentionLimitError("MAX_REMOVALS must be a nonnegative integer")
+    try:
+        return int(value)
+    except ValueError as error:
+        raise RetentionLimitError("MAX_REMOVALS must be a nonnegative integer") from error
 
 
 def load_finance_environment(
