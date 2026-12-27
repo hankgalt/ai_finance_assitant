@@ -1,9 +1,8 @@
 # BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Slice 1's read-only preview is implemented on the work branch. Slice 2 awaits staging
-Candidate evidence with verified registry-wide protection coverage. Accepted-main Release
-validation follows the preview merge. The standalone cleanup task and shared deletion flow are
-planned for Slices 3 and 4.
+**Status** — Slice 1's read-only preview is implemented, and staging Candidate r45 passed the
+[Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence). Accepted-main Release
+validation follows the preview merge. Cleanup remains paused pending Slices 3 and 4.
 
 **Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
@@ -180,10 +179,45 @@ publication and qualification records and append outcomes per attempt.
 | Slice | Delivery and exit gate |
 | --- | --- |
 | 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, grouped standalone report, and in-cycle review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
-| 2. Staging Candidate preview evidence | Before merge, collect separately authorized evidence from a staging Candidate at the exact clean, pushed `feat/image-retention-review` revision. Compare image versions, tag bindings, and repository settings around the preview. Record protection coverage, outcomes, skips, and blockers. Verified Candidate preview evidence closes the selected preview work. |
+| 2. Staging Candidate preview evidence | Passed on the exact clean, pushed staging Candidate r45 before merge. The acknowledged preview verified registry-wide protection coverage and consistent image, tag, settings, and runtime readback. See the [Slice 2 evidence](#slice-2-staging-candidate-preview-evidence). |
 | 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. Review the temporary policy change on the exact staging repository, the scoped policy-update and deletion permissions, the shared lock and all actors that must honor it, and the interruption and restoration procedure. Review any IAM or Terraform apply separately. Exit with those decisions approved before implementing removal. |
 | 4. Approval-gated staging cleanup | Add the standalone cleanup task and call its shared flow during deployment. Qualify decline behavior for both entry points and the exact approval, recheck, policy transition, digest deletion, post-delete verification, restoration, and interruption recovery paths. A live staging deletion requires separate approval of the exact plan. |
 | 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify production preview with production records and registry. Production deletion requires its own tag-policy, deletion-identity, exclusion, recovery, and exact removal approvals. |
+
+## Slice 2 staging Candidate preview evidence
+
+On December 26, 2026 Pacific time, the Human Operator approved image publication and reviewed the
+staging protection scope for Candidate `20261227T001225Z-dee4a9a20420-r45` at exact Finance source
+`dee4a9a2042001b8d555631a7b2a7376b8c3315c`. The Candidate used the credential-free preflight
+profile for publication and preview. The accepted App Platform bundle bound source
+`7cbe9e3353109d69d5ac8f4c3c8aff39b1679947` and generation 39. The source images built, passed
+scanning, and were attested and published in the
+[Candidate image workflow](https://github.com/hankgalt/ai_finance_assitant/actions/runs/52029626344).
+The Finance publication digest was
+`sha256:ca4558548b8c714a56631adcd1dcceef0ad66fede22061efba3bf33241e09654`.
+
+The operator ran `make app-platform-candidate-preflight QUALIFICATION_KIND=candidate`,
+`make app-platform-deployment-intent QUALIFICATION_KIND=candidate TARGET_ENVIRONMENT=staging`,
+and `make source-images-create` for the exact source. For r45, the operator ran
+`app-platform-bundle-import`, `app-platform-images-publish`, and
+`app-platform-image-retention-review` through Make with its exact deployment ID. The
+credential-free preflight was selected interactively after an initial invocation stopped at the
+profile prompt. The Candidate stopped after the acknowledged preview, before foundation and
+workload activation. It supplied retention preview evidence for EVAL-21-07/08.
+
+The review verified active Release r44, eligible Candidates r35 and r42, pending Candidate r45,
+and the five approved operator pins. The registry scope was
+`us-west1-docker.pkg.dev/comfforts-aifa-stg-a1b2c3/finance-containers`. The readbacks at
+`2026-12-27T00:15:49Z` and `2026-12-27T00:16:34Z` agreed on repository settings, the full
+manifest and tag inventory, and Cloud Run bindings. Each Finance package had 46 manifests,
+36 deployable versions, and seven protected versions, two above the target. Immutable tags
+blocked 29 otherwise eligible versions per package. The preview withheld zero versions for
+unverified protection and proposed zero removals.
+
+The Candidate's private `records/` directory retains the acknowledged preview,
+`image-retention-slice-2-baseline.v1.json`, and `image-retention-slice-2-verification.v1.json`.
+The evidence applies to its exact source, publication, and preview. The accepted-main Release
+check remains a separate post-merge gate.
 
 ## Post-merge staging Release check
 
