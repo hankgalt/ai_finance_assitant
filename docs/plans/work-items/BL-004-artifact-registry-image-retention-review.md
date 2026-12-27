@@ -3,8 +3,8 @@
 **Status** — Slice 1's read-only preview is implemented, and staging Candidate r45 passed the
 [Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence). Accepted-main Release
 validation follows the preview merge. The staging cleanup and recovery flow is implemented in
-Slices 3 and 4. Live use awaits separately provisioned coordination and IAM, qualification of
-that setup, and HO approval of an exact removal plan.
+Slices 3 and 4. The dedicated staging bucket and scoped IAM are provisioned and verified.
+Live removal awaits HO approval of an exact plan.
 
 **Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
@@ -190,8 +190,8 @@ publication and qualification records and append outcomes per attempt.
 | --- | --- |
 | 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, grouped standalone report, and in-cycle review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
 | 2. Staging Candidate preview evidence | Passed on the exact clean, pushed staging Candidate r45 before merge. The acknowledged preview verified registry-wide protection coverage and consistent image, tag, settings, and runtime readback. See the [Slice 2 evidence](#slice-2-staging-candidate-preview-evidence). |
-| 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. The HO selected a dedicated Finance staging Cloud Storage bucket and a maintenance window for operations that cannot honor its lock. The cleanup adapter uses a separately configured staging service account. Bucket and IAM provisioning require their own review and approval. |
-| 4. Approval-gated staging cleanup | The standalone task and shared deployment flow are implemented. Deterministic tests cover decline, exact approval, drift, deletion, and verified restoration and recovery. Live qualification awaits the approved staging setup and an exact HO removal approval. |
+| 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. The HO selected a dedicated Finance staging Cloud Storage bucket and a maintenance window for operations that cannot honor its lock. The separately approved bucket, IAM, and cleanup identity passed the [coordination setup check](#staging-coordination-setup). |
+| 4. Approval-gated staging cleanup | The standalone task and shared deployment flow are implemented. Deterministic tests cover decline, exact approval, drift, deletion, and verified restoration and recovery. Live qualification awaits an exact HO removal approval. |
 | 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify production preview with production records and registry. Production deletion requires its own tag-policy, deletion-identity, exclusion, recovery, and exact removal approvals. |
 
 ## Slice 2 staging Candidate preview evidence
@@ -272,5 +272,23 @@ local checks with the cleanup changes present.
 | `make app-platform-infrastructure-check` | Six Terraform configurations validated with their backends disabled. Three synthetic plans and 89 additional tests passed. |
 | `make backend-check` | Format, lint, and type checks passed. 593 tests passed, 10 skipped, and 4 were deselected. |
 
-This verifies implementation with deterministic adapters. The staging bucket and IAM setup,
-live removal, and accepted-main staging Release validation are pending.
+This verifies implementation with deterministic adapters. Live removal and accepted-main staging
+Release validation are pending.
+
+### Staging coordination setup
+
+On December 26, 2026 Pacific time, the HO authorized provisioning in Finance staging. The setup
+at implementation commit `ce9b1a8993381c955697e0ef08a57ca3abb3180b` used published Candidate
+`20261227T001225Z-dee4a9a20420-r45` to confirm the staging project and `us-west1` scope. The
+dedicated bucket has uniform bucket-level access and enforced public access prevention. IAM
+conditions restrict the new Storage grants to the bucket metadata and exact lock object. The
+cleanup service account's Artifact Registry role is bound on `finance-containers`, and the
+staging operator can mint an access token for that account. It has no user-managed keys.
+
+The live setup check verified the six repository permissions through `testIamPermissions`, then
+created an empty lock probe, read its generation as the operator, verified duplicate acquisition
+was refused, and released the exact generation. Both identities verified the lock was absent.
+`make app-platform-image-retention-guard DEPLOYMENT_ID=20261227T001225Z-dee4a9a20420-r45`
+passed with the installed mode-0600 policy and immutable tags enabled. The operator's private
+`coordination-setup.v1.json` records the scope and outcomes. The check made no registry settings
+changes or deletions.
