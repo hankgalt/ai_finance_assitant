@@ -2,7 +2,9 @@
 
 **Status** — Slice 1's read-only preview is implemented, and staging Candidate r45 passed the
 [Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence). Accepted-main Release
-validation follows the preview merge. Cleanup remains paused pending Slices 3 and 4.
+validation follows the preview merge. The staging cleanup and recovery flow is implemented in
+Slices 3 and 4. Live use awaits separately provisioned coordination and IAM, qualification of
+that setup, and HO approval of an exact removal plan.
 
 **Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
 
@@ -76,13 +78,14 @@ policy change and the same retention and protection checks.
 
 ## Make tasks and module responsibilities
 
-| Make task | Planned behavior |
+| Make task | Behavior |
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
-| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Runs the read-only review after successful publication or verified reuse and before foundation today. Slice 4 will invoke the shared cleanup flow at that step for eligible staging Candidate and Release deployments, using the images just published or revalidated. A declined approval skips cleanup and continues deployment. |
-| `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the in-cycle review or an exact replay. Validate the existing publication for that deployment and derive the target from the record. Accept no independent registry, package, tag, or digest selector. |
+| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Invoke the shared staging cleanup flow after successful publication or verified reuse and before foundation. A declined approval skips cleanup and continues deployment. |
+| `app-platform-image-retention-review DEPLOYMENT_ID=<id>` | Read-only Make task for the exact replay and optional evidence acknowledgement. Validate the existing publication for that deployment and derive the target from the record. |
 | `app-platform-image-retention-report DEPLOYMENT_ID=<id>` | Standalone read-only report from an existing published staging Candidate or Release. Use its validated publication to select the registry and protect its images. Collect fresh registry, runtime, pin, and lifecycle evidence and print the preview without prompting or writing a record. |
-| `app-platform-image-retention-cleanup DEPLOYMENT_ID=<id>` | Planned standalone task in Slice 4. Use a valid published staging Candidate or Release to derive scope, show the same grouped image view with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
+| `app-platform-image-retention-cleanup DEPLOYMENT_ID=<id>` | Standalone task. Use a valid published staging Candidate or Release to derive scope, show the grouped review with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
+| `app-platform-image-retention-recover DEPLOYMENT_ID=<id>` | Review the exact outstanding reservation and require HO confirmation before restoring tag immutability. Verify retained digests and tags before releasing the reservation. |
 | `app-platform-deployment-status` | Identify the Finance staging deployment serving on Cloud Run while reviewing protection. Derive its target pair from local Finance operator records and match both serving revisions and images to one transaction. Report its source, acceptance, and recorded qualification. The task supplies a deployment ID for review and creates no registry-wide protection declaration. |
 | `app-platform-image-retention-check` | Credential-free verification for the planner, provider adapters, operator flow, and Make integration. Run alongside existing `infrastructure-python-check` and `delivery-check`. |
 
@@ -97,8 +100,9 @@ generation requires current App Platform evidence from a separate operator surfa
 | --- | --- |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention.py` | Calculate one deterministic preview from normalized inventory and protection facts. Own ranking, manifest dependencies, overflow, and per-package blocked results. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_readback.py` | Adapt the read-only registry and Cloud Run interfaces. Consume complete pages, validate scope and references, and project only the metadata used by the planner. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the preview, and handle skip or review. In Slice 4, own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. |
-| Planned Artifact Registry mutation adapter | Use the approved staging cleanup identity to change tag immutability, delete exact digests, wait for provider operations, and return bounded outcomes. The preview continues to use read-only adapters. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the read-only preview, and handle acknowledgement. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup.py` | Own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup_provider.py` | Use the approved staging cleanup identity for conditional Cloud Storage lock operations and exact Artifact Registry writes. |
 | Existing `image_publication.py`, `cloud_run_readback.py`, and `operator_records.py` | Reuse publication verification, provider command and diagnostics conventions, and private record storage. Keep retention evidence separate from immutable publication and qualification records. |
 
 The read-only `preview` interface accepts the exact deployment context and injectable record store,
@@ -123,6 +127,7 @@ for a tagged batch. Publication approval and preview acknowledgement grant no re
 | Cloud Run Services, Revisions, Jobs, and Executions read APIs | Enumerate the approved consumer scope, inspect current traffic and revision tags, and bind each relevant runtime container to its exact image digest. Include configured Jobs and nonterminal Executions. Resolve provider fields to the actual deployed digest before comparing them with registry bindings. [Revisions](https://docs.cloud.google.com/run/docs/managing/revisions) · [Revision readback](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.services.revisions/get) · [Executions](https://docs.cloud.google.com/run/docs/reference/rest/v2/projects.locations.jobs.executions/list) |
 | Existing Finance records and accepted App Platform readbacks | Verify active and retained Registration Generation, workload targets, rollback selection, and pending or eligible Candidate references. Consume bounded readback results, with App Platform using its own operator identity for Platform-owned state. |
 | Artifact Registry image version deletion and operation readback | Slice 4 only. Pass the fully qualified `LOCATION-docker.pkg.dev/PROJECT/REPOSITORY/IMAGE@sha256:DIGEST` to `gcloud artifacts docker images delete`. Use `--delete-tags` for a tagged digest only when every affected tag is approved and the mutable policy is verified. Wait for completion and verify the exact digest and tags are absent. [Image deletion](https://docs.cloud.google.com/sdk/gcloud/reference/artifacts/docker/images/delete) |
+| Cloud Storage object preconditions | Use the dedicated Finance staging coordination bucket. Create a single live lock per repository with a generation-zero precondition, read back the exact generation and approved plan, and release conditionally after verified restoration. The bucket contains recovery metadata and protects it against replacement by concurrent sessions. [Cloud Storage preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions) |
 
 Use the existing operator adapters where they expose complete, exact metadata. Use an approved
 scoped API adapter when those commands omit required fields or pagination. Keep authenticated
@@ -136,7 +141,9 @@ The current preview collects fresh evidence and can ask the HO whether to save i
 blocked preview leaves deployment to its ordinary gates. The standalone report uses an existing
 publication and prints the read-only view without prompting or recording qualification evidence.
 
-Once enabled in Slice 4, both cleanup entry points follow the same sequence.
+Both cleanup entry points use the same sequence when the reviewed staging cleanup policy
+is installed. See the [operator setup](../../../infrastructure/python/README.md#approval-gated-staging-image-cleanup)
+for the dedicated bucket and scoped identity. The setup is independent of Terraform state storage.
 
 1. **Resolve scope.** The standalone task uses the specified published staging transaction. The
    deployment path uses its own successful publication or revalidation before foundation. A failed
@@ -150,7 +157,10 @@ Once enabled in Slice 4, both cleanup entry points follow the same sequence.
 3. **Reserve the repository and revalidate.** After approval, acquire a shared staging repository
    lock before the final readback. The lock must cover image publication, repository configuration,
    deployment image selection, Candidate qualification references, and rollback operations across
-   sessions. If an actor can change a required binding outside that exclusion, withhold removal.
+   sessions. The deployment gate checks the shared lock before bootstrap. The HO must pause any
+   path outside the lock, including separately owned App Platform registration and rollback
+   operations, until cleanup or recovery finishes. Withhold removal if an actor cannot honor
+   exclusion or if an automatic registry cleanup policy is active.
    Recheck repository settings, tag bindings, protected references, and manifest dependencies
    against the approved plan. Any unplanned change invalidates the approval and requires a fresh
    preview and approval.
@@ -180,8 +190,8 @@ publication and qualification records and append outcomes per attempt.
 | --- | --- |
 | 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, grouped standalone report, and in-cycle review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
 | 2. Staging Candidate preview evidence | Passed on the exact clean, pushed staging Candidate r45 before merge. The acknowledged preview verified registry-wide protection coverage and consistent image, tag, settings, and runtime readback. See the [Slice 2 evidence](#slice-2-staging-candidate-preview-evidence). |
-| 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. Review the temporary policy change on the exact staging repository, the scoped policy-update and deletion permissions, the shared lock and all actors that must honor it, and the interruption and restoration procedure. Review any IAM or Terraform apply separately. Exit with those decisions approved before implementing removal. |
-| 4. Approval-gated staging cleanup | Add the standalone cleanup task and call its shared flow during deployment. Qualify decline behavior for both entry points and the exact approval, recheck, policy transition, digest deletion, post-delete verification, restoration, and interruption recovery paths. A live staging deletion requires separate approval of the exact plan. |
+| 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. The HO selected a dedicated Finance staging Cloud Storage bucket and a maintenance window for operations that cannot honor its lock. The cleanup adapter uses a separately configured staging service account. Bucket and IAM provisioning require their own review and approval. |
+| 4. Approval-gated staging cleanup | The standalone task and shared deployment flow are implemented. Deterministic tests cover decline, exact approval, drift, deletion, and verified restoration and recovery. Live qualification awaits the approved staging setup and an exact HO removal approval. |
 | 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify production preview with production records and registry. Production deletion requires its own tag-policy, deletion-identity, exclusion, recovery, and exact removal approvals. |
 
 ## Slice 2 staging Candidate preview evidence
@@ -247,3 +257,20 @@ the pre-merge Candidate result.
   read-only replay for the same Candidate. Retain the acknowledged preview and record commands,
   warnings, skips, and limitations. A blocked or skipped preview remains useful evidence of refusal.
   The Slice 2 exit requires verified protection coverage and consistent registry readback.
+
+### Slice 4 deterministic verification
+
+The implementation worktree on `feat/image-retention-review` at base `98dacad` passed these
+local checks with the cleanup changes present.
+
+| Command | Result |
+| --- | --- |
+| `make app-platform-image-retention-check` | 45 passed, including both Make flows, approval binding, exact lock and deletion requests, settings drift, restoration, and recovery. |
+| `make infrastructure-python-check` | Format, lint, and type checks passed. 522 tests passed. |
+| `make delivery-check` | 52 passed. |
+| `make app-platform-contracts-check` | 24 handoff and 5 detachment tests passed. |
+| `make app-platform-infrastructure-check` | Six Terraform configurations validated with their backends disabled. Three synthetic plans and 89 additional tests passed. |
+| `make backend-check` | Format, lint, and type checks passed. 593 tests passed, 10 skipped, and 4 were deselected. |
+
+This verifies implementation with deterministic adapters. The staging bucket and IAM setup,
+live removal, and accepted-main staging Release validation are pending.

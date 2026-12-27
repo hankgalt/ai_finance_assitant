@@ -288,7 +288,8 @@ Before scheduling implementation:
 
 ## BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Selected as the next delivery Work-Item for a staging preview.
+**Status** — Selected delivery work. Staging Candidate preview passed. Approval-gated staging
+cleanup is implemented on the work branch and awaits live qualification.
 
 Candidate and Release deployments accumulate image versions in Finance Artifact Registry. Review
 retention within the operator cycle after publishing or revalidating images, with a target of

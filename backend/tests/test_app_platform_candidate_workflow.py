@@ -217,10 +217,11 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
     makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("deploy-prepare-finance:\n", maxsplit=1)[1].split("\n\n", maxsplit=1)[0]
     ordered = [
+        "app-platform-image-retention-guard",
         'TERRAFORM_LAYER="bootstrap"',
         'TERRAFORM_LAYER="delivery"',
         "app-platform-images-publish",
-        "app-platform-image-retention-review",
+        "app-platform-image-retention-cleanup",
         'TERRAFORM_LAYER="foundation"',
         "finance-knowledge-release",
         "app-platform-database-privileges",

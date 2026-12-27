@@ -1038,7 +1038,11 @@ access. Attachments require completed foundation, migration and knowledge resolu
 complete two-target input contract; live attachment projection additionally consumes the
 capability-record digest.
 `deploy-prepare-finance`, which is also the Candidate wizard's sole Finance-preparation delegate,
-calls this same interface once for each layer. The individual input, plan, apply, and output
+calls this same interface once for each layer. It checks for an outstanding staging cleanup
+reservation before bootstrap and uses the standalone task's shared retention execution after
+verified publication, before foundation. See the
+[BL-004 work-item](plans/work-items/BL-004-artifact-registry-image-retention-review.md#operator-execution-flow)
+for approval, repository exclusion, and recovery. The individual input, plan, apply, and output
 tasks—and the specialized attachment input tasks—use the same idempotent stage
 implementation: create only when absent, return unchanged after exact validation, and fail closed
 on partial or mismatched evidence. Normal failures retain a bounded redacted provider diagnostic;

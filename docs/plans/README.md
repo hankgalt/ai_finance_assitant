@@ -30,8 +30,9 @@ Status snapshot: 2026-12-25
 - **Next Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md).
   The read-only staging preview is implemented, and
   [Candidate r45 passed the Slice 2 preview gate](work-items/BL-004-artifact-registry-image-retention-review.md#slice-2-staging-candidate-preview-evidence).
-  Accepted-main Release validation follows the preview merge. Cleanup remains paused, with
-  separate staging and production approval gates.
+  Accepted-main Release validation follows the preview merge. The staging cleanup flow is
+  implemented and awaits coordination setup and live qualification. Production has separate
+  approval gates.
 - **Current M13 work:** Review and select the production project, state, database, knowledge,
   secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
   Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been

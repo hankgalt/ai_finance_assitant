@@ -144,14 +144,16 @@ class RetentionPreview:
     pins_digest: str | None
     immutable_tags: bool | None
     packages: tuple[PackagePreview, ...]
+    repository_marker: str | None = None
+    repository_configuration_digest: str | None = None
+    runtime_digest: str | None = None
 
 
-def _context(
+def _transaction_scope(
     store: OperatorRecordStore, directory: Path, intent: DeploymentIntent
-) -> ReviewContext:
-    """Bind the existing image publication to its exact Finance Platform projection and policy."""
+) -> RegistryScope:
+    """Resolve the staging registry from the transaction projection and image policy."""
 
-    publication = store.load_image_publication(directory)
     integration = store.load_platform_integration(directory)
     projection = consume_infrastructure_integration_input(
         read_private_json(directory / INTEGRATION_INPUT_RELATIVE_PATH, "Finance integration input"),
@@ -165,7 +167,6 @@ def _context(
         or projection.environment != intent.target_environment
         or projection.application_project.project_id != intent.project_id
         or projection.application_project.project_number != intent.project_number
-        or projection.network.region != publication.region
         or projection.integration_bundle_digest != integration.integration_bundle_digest
         or projection.platform_source_revision != integration.platform_source_revision
         or projection.platform_source_authority != integration.platform_source_authority
@@ -175,12 +176,21 @@ def _context(
         raise PublicationBindingError(
             "publication scope disagrees with Finance deployment authority"
         )
-    return ReviewContext(
-        directory,
-        intent,
-        publication,
-        RegistryScope(intent.project_id, intent.project_number, publication.region),
-    )
+    return RegistryScope(intent.project_id, intent.project_number, projection.network.region)
+
+
+def _context(
+    store: OperatorRecordStore, directory: Path, intent: DeploymentIntent
+) -> ReviewContext:
+    """Bind the existing publication to the staging transaction's exact registry."""
+
+    scope = _transaction_scope(store, directory, intent)
+    publication = store.load_image_publication(directory)
+    if publication.region != scope.region:
+        raise PublicationBindingError(
+            "publication scope disagrees with Finance deployment authority"
+        )
+    return ReviewContext(directory, intent, publication, scope)
 
 
 def _application_images(publication: ImagePublicationRecord) -> tuple[tuple[str, str], ...]:
@@ -258,7 +268,7 @@ def _verify_registration(
 def _registry_input(
     store: OperatorRecordStore,
     scope: RegistryScope,
-    filename: Literal["pins.v1.json", "protection.v1.json"],
+    filename: Literal["pins.v1.json", "protection.v1.json", "cleanup.v1.json"],
 ) -> dict[str, Any] | None:
     """Read an optional bounded owner-private document within the exact registry scope."""
 
@@ -411,6 +421,7 @@ def preview(
     diagnostics: OperatorDiagnostics,
     *,
     clock: Callable[[], datetime],
+    require_manual_cleanup: bool = False,
 ) -> RetentionPreview:
     """Inventory the verified registry and withhold proposals on missing coverage or drift.
 
@@ -424,10 +435,13 @@ def preview(
     known: set[Protection] = set()
     blockers: list[str] = []
     immutable: bool | None = None
+    repository = None
+    runtime_digest: str | None = None
     review_digest: str | None = None
     pins_digest: str | None = None
     try:
-        immutable, marker = provider.repository()
+        repository = provider.repository(require_manual_cleanup=require_manual_cleanup)
+        immutable = repository.immutable_tags
         inventory = provider.inventory()
         known.update(
             _publication_protection(
@@ -438,6 +452,7 @@ def preview(
         pins_digest, pinned = pins
         known.update(pinned)
         runtime = provider.runtime()
+        runtime_digest = document_digest(asdict(runtime))
         known.update(runtime.bindings)
         coverage = _read_protection_review(
             store, context, provider, inventory, clock(), diagnostics, pins_digest
@@ -456,7 +471,7 @@ def preview(
         )
         if (
             inventory != final_inventory
-            or provider.repository() != (immutable, marker)
+            or provider.repository(require_manual_cleanup=require_manual_cleanup) != repository
             or provider.runtime() != runtime
             or read_retention_pins(store, context.scope, final_inventory, diagnostics) != pins
             or _read_protection_review(
@@ -475,6 +490,11 @@ def preview(
         protection_review_digest=review_digest,
         pins_digest=pins_digest,
         immutable_tags=immutable,
+        repository_marker=repository.updated if repository is not None else None,
+        repository_configuration_digest=(
+            repository.configuration_digest if repository is not None else None
+        ),
+        runtime_digest=runtime_digest,
         packages=tuple(
             plan_package(
                 package,

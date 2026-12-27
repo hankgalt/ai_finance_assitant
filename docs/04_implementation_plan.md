@@ -100,15 +100,16 @@ separately select, activate, and qualify production; it inherits no staging qual
 ### Selected delivery maintenance
 
 [BL-004](plans/work-items/BL-004-artifact-registry-image-retention-review.md) is the owner-selected
-next delivery Work-Item. It uses the completed M12 staging deployment path for a read-only
-Artifact Registry preview after image publication or verified reuse. The preview covers Finance's
-frontend and backend images for staging Candidate and accepted-main Release deployments. PR-018,
-QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence rules govern this scope.
+next delivery Work-Item. It covers Finance's frontend and backend images for staging Candidate and
+accepted-main Release deployments. The standalone review reads the exact registry. After image
+publication or verified reuse, deployment uses the same approval-gated cleanup as the standalone
+cleanup task. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence rules govern
+this scope.
 
-The selected delivery ends with pre-merge staging Candidate preview evidence on the work branch.
-The accepted-main staging Release preview is a post-merge check. The plan records later slices
-for an independent registry tag-policy decision, approval-gated staging removal, and production
-adoption through the M13 entry gates. M13 remains the current milestone, and the milestone
+The work branch has pre-merge staging Candidate preview evidence. The accepted-main staging
+Release preview is a post-merge check. Live cleanup qualification requires the reviewed staging
+coordination bucket and identity and separate HO approval of an exact removal plan. Production
+adoption follows the M13 entry gates. M13 remains the current milestone, and the milestone
 dependencies below continue to govern production, lifecycle qualification, and former-project
 cleanup.
 

@@ -18,6 +18,8 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
 	app-platform-image-retention-review app-platform-image-retention-report \
+	app-platform-image-retention-guard app-platform-image-retention-cleanup \
+	app-platform-image-retention-recover \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
@@ -43,6 +45,8 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-source-check \
 	source-images-create app-platform-images-publish \
 	app-platform-image-retention-review app-platform-image-retention-report \
+	app-platform-image-retention-guard app-platform-image-retention-cleanup \
+	app-platform-image-retention-recover \
 	app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
@@ -506,6 +510,21 @@ app-platform-image-retention-report:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator --deployment-id "$(DEPLOYMENT_ID)" --report-only
 
+## Check for an outstanding staging cleanup reservation before deployment.
+app-platform-image-retention-guard:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup guard --deployment-id "$(DEPLOYMENT_ID)"
+
+## Review and explicitly approve eligible staging digest removals.
+app-platform-image-retention-cleanup:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup cleanup --deployment-id "$(DEPLOYMENT_ID)"
+
+## Verify and restore immutable tags after an interrupted staging cleanup.
+app-platform-image-retention-recover:
+	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup recover --deployment-id "$(DEPLOYMENT_ID)"
+
 ## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
 app-platform-image-retention-check:
 	cd infrastructure/python && uv run pytest -q tests/test_image_retention.py
@@ -537,10 +556,11 @@ app-platform-attachment-input-create:
 ## Reconcile all Finance-owned assets and exact readbacks required before Platform handoff.
 deploy-prepare-finance:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-image-retention-guard DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
 	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
-	$(MAKE) app-platform-image-retention-review DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-image-retention-cleanup DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

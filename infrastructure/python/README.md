@@ -373,13 +373,11 @@ returns `unchanged` without a copy, Docker-configuration change, or record write
 state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or
 replaces them.
 
-[BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) adds a
-read-only staging retention preview after image publication or revalidation. Replay the same
-review with `make app-platform-image-retention-review DEPLOYMENT_ID=<id>`. The target derives the
-registry and packages from that exact published transaction. Candidate and accepted-main Release
-use the same preview. Dirty diagnostics skip it. The operator can acknowledge and save an
-owner-private preview under the deployment's `records/` directory. Skipping or blocking a retention
-proposal allows the existing deployment gates to decide whether to continue.
+[BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) provides a
+read-only staging retention review at `make app-platform-image-retention-review DEPLOYMENT_ID=<id>`.
+The target derives the registry and packages from that exact published transaction. Candidate and
+accepted-main Release use the same preview. Dirty diagnostics skip it. The operator can
+acknowledge and save an owner-private preview under the deployment's `records/` directory.
 
 For a standalone staging report, supply the exact ID of an existing published Candidate or
 Release whose images should be protected in the review.
@@ -443,6 +441,72 @@ revision-tag manifests, including images published for diagnostic runs. When pin
 `RetentionPins` record. A missing or changed pin record blocks proposals when the review binds it.
 The preview displays verified pins even when the lifecycle review is incomplete.
 
+### Approval-gated staging image cleanup
+
+Use a published staging Candidate or Release to select the registry and protect its publication.
+The cleanup task shows the grouped digests, tags, and upload times before asking the HO to approve
+the exact removal plan. An empty plan, a declined prompt, or a non-interactive run skips cleanup.
+
+```bash
+make app-platform-image-retention-cleanup DEPLOYMENT_ID=<published-staging-deployment-id>
+```
+
+Install the reviewed cleanup policy at
+`.operator-records/staging/image-retention/<project-id>/<region>/cleanup.v1.json` with mode
+`0600`. Use the same policy across participating operator sessions.
+
+```json
+{
+  "contract_version": 1,
+  "environment": "staging",
+  "project_id": "<exact staging project ID>",
+  "project_number": "<exact staging project number>",
+  "region": "<exact staging region>",
+  "repository": "finance-containers",
+  "coordination_bucket": "<approved staging coordination bucket>",
+  "cleanup_service_account": "<approved staging cleanup service account>"
+}
+```
+
+Provision the dedicated Cloud Storage bucket and scoped IAM through the separately approved
+staging setup. The bucket must be in the selected project and region, have uniform bucket-level
+access, and use the labels `application=finance-assistant`, `capability=image-retention`, and
+`environment=staging`. Leave object lifecycle, bucket retention, and default event-based holds
+disabled so the tool can retain and release reservations explicitly. The ordinary
+deployment operator needs read access to the bucket metadata and the exact lock object. The
+cleanup service account needs read access to the bucket metadata, read/create/delete access to
+that object, and permission to read and update the exact registry and delete its approved
+versions and attached tags. Grant impersonation access to the cleanup and recovery operators.
+
+Refresh the registry-wide protection review, then confirm the maintenance window before
+approving removals. During the window, pause any other operator session, direct publication,
+repository writes, deployment, Candidate qualification, and rollback that could change registry
+or protection state. This includes Finance preparations that already passed their startup check
+and operations in the App Platform repository. The shared reservation excludes another cleanup
+and blocks new configured Finance preparations. If the window cannot be maintained, decline.
+
+After approval, the task acquires the lock and checks the same plan again. For tagged removals
+it temporarily disables tag immutability and verifies that setting before deleting by digest.
+It verifies each removal, restores immutable tags, and verifies the final inventory and protected
+references before releasing the lock. Cleanup is withheld if the staging policy is absent or
+protection coverage is incomplete. A failed or uncertain mutation stops deployment and leaves the
+reservation available for recovery, even when tag immutability was already restored.
+
+If cleanup stops after a mutation or leaves a reservation behind, confirm that the original
+process has stopped and its provider operations have settled. Keep the maintenance window in
+force while recovering, and enter the exact displayed plan digest when prompted.
+
+```bash
+make app-platform-image-retention-recover DEPLOYMENT_ID=<interrupted-deployment-id>
+```
+
+Recovery verifies tag immutability and all recorded retained digests and tags before releasing
+the reservation. To try any remaining removals, start a new review and approval. Cleanup and
+recovery outcomes are appended as `records/image-retention-cleanup.<attempt-id>.v1.json` in the
+private deployment directory.
+
+### Finance deployment preparation
+
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:
 
@@ -450,10 +514,11 @@ operator may prepare every Finance-owned asset required for handoff through one 
 make deploy-prepare-finance DEPLOYMENT_ID=<id>
 ```
 
-The target invokes the existing interactive, resumable operations in their required order:
-bootstrap, delivery, Artifact Registry authentication and digest-preserving image publication,
-staging retention preview, foundation, knowledge release, database privileges, schema migration,
-attachment resolution, the complete `api`/`web` attachment layer, and all-or-none target readback.
+The target checks for an outstanding cleanup reservation before bootstrap. It runs the shared
+staging cleanup flow after delivery and verified image publication, before applying foundation.
+Declining cleanup continues deployment. The remaining stages cover knowledge release, database
+privileges, schema migration, attachment resolution, the complete `api`/`web` attachment layer,
+and all-or-none target readback.
 It stops before Application
 Handoff Request creation and never calls App Platform registration or Candidate qualification.
 Knowledge release accepts the intent-selected credential-free or live runtime profile without

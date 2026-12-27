@@ -1,0 +1,517 @@
+"""Review and execute one approved Finance staging image cleanup plan."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from typing import cast
+from uuid import uuid4
+
+from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
+from finance_assistant_infrastructure.image_publication import SubprocessCommandRunner
+from finance_assistant_infrastructure.image_retention import (
+    PACKAGE_NAMES,
+    PackagePreview,
+    RegistryImage,
+    RetentionReadbackError,
+)
+from finance_assistant_infrastructure.image_retention_cleanup_provider import (
+    CleanupError,
+    CleanupPolicy,
+    CleanupReservation,
+    ImageVersion,
+    Package,
+    StagingCleanupProvider,
+)
+from finance_assistant_infrastructure.image_retention_operator import (
+    RetentionPreview,
+    ReviewContext,
+    _context,
+    _display,
+    _json_default,
+    _read_protection_review,
+    _registry_input,
+    _transaction_scope,
+    _utc_now,
+    preview,
+    read_retention_pins,
+)
+from finance_assistant_infrastructure.image_retention_readback import (
+    GcloudJsonReader,
+    StagingReadback,
+)
+from finance_assistant_infrastructure.integration_input import document_digest
+from finance_assistant_infrastructure.operator_diagnostics import (
+    OperatorDiagnostics,
+    OperatorDiagnosticsError,
+    debug_enabled,
+)
+from finance_assistant_infrastructure.operator_records import (
+    OperatorRecordError,
+    OperatorRecordStore,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RemovalPlan:
+    """Exact deployment-bound inventory, readbacks, and proposed deletions."""
+
+    deployment_id: str
+    repository: str
+    source_revision: str
+    publication_digest: str
+    policy_digest: str
+    review: RetentionPreview
+    removals: tuple[ImageVersion, ...]
+    retained: tuple[ImageVersion, ...]
+
+    @property
+    def digest(self) -> str:
+        """Bind approval to the entire plan without binding the observation clock."""
+
+        payload = asdict(self)
+        del payload["review"]["observed_at"]
+        payload["removals"] = [image.model_dump(mode="json") for image in self.removals]
+        payload["retained"] = [image.model_dump(mode="json") for image in self.retained]
+        return document_digest(json.loads(json.dumps(payload, default=_json_default)))
+
+    @property
+    def needs_mutable_tags(self) -> bool:
+        """Require a temporary setting change only when a proposed digest has tags."""
+
+        return any(image.tags for image in self.removals)
+
+
+def plan_removal(
+    context: ReviewContext, review: RetentionPreview, policy_digest: str
+) -> RemovalPlan:
+    """Convert a fully bound immutable-registry preview into an exact removal plan."""
+
+    if (
+        review.immutable_tags is not True
+        or review.protection_review_digest is None
+        or review.repository_marker is None
+        or review.repository_configuration_digest is None
+        or review.runtime_digest is None
+        or tuple(package.package for package in review.packages) != PACKAGE_NAMES
+        or any(package.blockers for package in review.packages)
+    ):
+        raise CleanupError(
+            "cleanup requires a verified, immutable staging registry and protection review"
+        )
+    removals: list[ImageVersion] = []
+    retained: list[ImageVersion] = []
+    packages: list[PackagePreview] = []
+    for package in review.packages:
+        rows = []
+        for row in package.rows:
+            image = ImageVersion(
+                package=cast(Package, package.package),
+                digest=row.image.digest,
+                tags=row.image.tags,
+            )
+            if row.disposition in {"proposed", "immutable-tags"}:
+                removals.append(image)
+                row = replace(row, disposition="proposed")
+            else:
+                retained.append(image)
+            rows.append(row)
+        packages.append(replace(package, rows=tuple(rows)))
+    return RemovalPlan(
+        deployment_id=context.intent.deployment_id,
+        repository=context.scope.repository,
+        source_revision=context.intent.application_source_revision,
+        publication_digest=document_digest(context.publication),
+        policy_digest=policy_digest,
+        review=replace(review, packages=tuple(packages)),
+        removals=tuple(removals),
+        retained=tuple(retained),
+    )
+
+
+def _read_batch(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    diagnostics: OperatorDiagnostics,
+    plan: RemovalPlan,
+    removed: Sequence[ImageVersion],
+    *,
+    immutable: bool,
+    repository_marker: str | None,
+    clock: Callable[[], datetime],
+) -> str:
+    """Verify only completed approved changes, current protections, and the expected tag policy."""
+
+    policy = readback.repository(require_manual_cleanup=True)
+    if (
+        policy.immutable_tags != immutable
+        or policy.configuration_digest != plan.review.repository_configuration_digest
+        or (repository_marker is not None and policy.updated != repository_marker)
+    ):
+        raise CleanupError("repository settings changed during cleanup")
+    inventory = readback.inventory()
+    deleted = {(image.package, image.digest) for image in removed}
+    expected: dict[str, set[RegistryImage]] = {
+        package.package: {
+            row.image for row in package.rows if (package.package, row.image.digest) not in deleted
+        }
+        for package in plan.review.packages
+    }
+    if {package: set(images) for package, images in inventory.items()} != expected:
+        raise CleanupError("registry digest or tag changes disagree with the approved batch")
+    pins_digest, _ = read_retention_pins(store, context.scope, inventory, diagnostics)
+    review_digest, _, _ = _read_protection_review(
+        store, context, readback, inventory, clock(), diagnostics, pins_digest
+    )
+    if (
+        pins_digest != plan.review.pins_digest
+        or review_digest != plan.review.protection_review_digest
+        or document_digest(asdict(readback.runtime())) != plan.review.runtime_digest
+    ):
+        raise CleanupError("protected references changed during cleanup")
+    return policy.updated
+
+
+def execute_removal(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    provider: StagingCleanupProvider,
+    diagnostics: OperatorDiagnostics,
+    plan: RemovalPlan,
+    *,
+    approved_plan_digest: str,
+    clock: Callable[[], datetime] = _utc_now,
+) -> tuple[ImageVersion, ...]:
+    """Consume one exact approval under a durable lock, verify each deletion, and restore policy.
+
+    Before entering the mutation window, rederive the whole plan. After any attempted registry
+    mutation, retain the shared reservation on failure even if immutability is restored. That
+    requires an operator to reconcile an interrupted or uncertain result before reuse.
+    """
+
+    if not plan.removals or approved_plan_digest != plan.digest:
+        raise CleanupError("cleanup requires approval of the exact nonempty removal plan")
+    attempt_id = uuid4().hex
+    held = provider.acquire(
+        CleanupReservation(
+            repository=plan.repository,
+            deployment_id=plan.deployment_id,
+            attempt_id=attempt_id,
+            plan_digest=plan.digest,
+            removals=plan.removals,
+            retained=plan.retained,
+        )
+    )
+    removed: list[ImageVersion] = []
+    mutation_attempted = False
+    toggle_attempted = False
+    batch_complete = False
+    verified = False
+    immutable_verified = False
+    try:
+        current = preview(
+            context, store, readback, diagnostics, clock=clock, require_manual_cleanup=True
+        )
+        if (
+            plan_removal(context, current, document_digest(provider.policy)).digest
+            != approved_plan_digest
+        ):
+            raise CleanupError("staging cleanup plan changed since approval")
+        marker = plan.review.repository_marker
+        if plan.needs_mutable_tags:
+            mutation_attempted = True
+            toggle_attempted = True
+            provider.set_immutable(held, False)
+            _read_batch(
+                context,
+                store,
+                readback,
+                diagnostics,
+                plan,
+                removed,
+                immutable=False,
+                repository_marker=None,
+                clock=clock,
+            )
+        for image in plan.removals:
+            mutation_attempted = True
+            provider.delete(held, image)
+            marker = _read_batch(
+                context,
+                store,
+                readback,
+                diagnostics,
+                plan,
+                [*removed, image],
+                immutable=not toggle_attempted,
+                repository_marker=None,
+                clock=clock,
+            )
+            removed.append(image)
+        batch_complete = True
+    finally:
+        try:
+            if toggle_attempted:
+                provider.set_immutable(held, True)
+            immutable_verified = readback.repository().immutable_tags
+            if not immutable_verified:
+                raise CleanupError("immutable tags could not be verified; recovery is required")
+            if batch_complete:
+                _read_batch(
+                    context,
+                    store,
+                    readback,
+                    diagnostics,
+                    plan,
+                    removed,
+                    immutable=True,
+                    repository_marker=None if toggle_attempted else marker,
+                    clock=clock,
+                )
+                verified = True
+        finally:
+            store.write_image_cleanup_result(
+                context.directory,
+                attempt_id,
+                {
+                    "contract_version": 1,
+                    "deployment_id": plan.deployment_id,
+                    "source_revision": plan.source_revision,
+                    "repository": plan.repository,
+                    "image_publication_digest": plan.publication_digest,
+                    "plan_digest": approved_plan_digest,
+                    "protection_review_digest": plan.review.protection_review_digest,
+                    "pins_digest": plan.review.pins_digest,
+                    "operator_decision": "approved",
+                    "approved": [item.model_dump(mode="json") for item in plan.removals],
+                    "verified_removed": [item.model_dump(mode="json") for item in removed],
+                    "retained": [item.model_dump(mode="json") for item in plan.retained],
+                    "immutable_tags_verified": immutable_verified,
+                    "outcome": "verified" if verified else "stopped",
+                    "recorded_at": clock().isoformat(),
+                },
+            )
+            if immutable_verified and (verified or not mutation_attempted):
+                provider.release(held)
+            else:
+                print(
+                    "The staging cleanup reservation remains active. Check provider operations "
+                    "before running app-platform-image-retention-recover.",
+                    file=sys.stderr,
+                )
+    return tuple(removed)
+
+
+def _confirm(message: str, expected: str) -> bool:
+    """Read an explicit terminal confirmation with refusal as the default."""
+
+    if not sys.stdin.isatty():
+        return False
+    try:
+        answer = input(message).strip()
+    except EOFError:
+        return False
+    return answer.lower() in {"y", "yes"} if expected == "y" else answer == expected
+
+
+def _recover(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    provider: StagingCleanupProvider,
+) -> None:
+    """Restore immutable tags for one stopped attempt and verify its retained images."""
+
+    held = provider.current()
+    if held is None or held.record.deployment_id != context.intent.deployment_id:
+        raise CleanupError("no matching staging cleanup reservation is available for recovery")
+    print(f"Recover staging cleanup plan {held.record.plan_digest}", file=sys.stderr)
+    print(
+        "Confirm the interrupted operator has stopped, provider operations have settled, "
+        "and the shared maintenance window remains in force.",
+        file=sys.stderr,
+    )
+    if not _confirm(
+        "Type the plan digest to restore the registry (Enter skips): ", held.record.plan_digest
+    ):
+        print("Cleanup recovery skipped.", file=sys.stderr)
+        return
+    if not readback.repository().immutable_tags:
+        provider.set_immutable(held, True)
+    images = {
+        (image.package, image.digest): image.tags
+        for rows in readback.inventory().values()
+        for image in rows
+    }
+    if not readback.repository().immutable_tags or any(
+        images.get((item.package, item.digest)) != item.tags for item in held.record.retained
+    ):
+        raise CleanupError("recovery could not verify immutable tags and retained versions")
+    store.write_image_cleanup_result(
+        context.directory,
+        uuid4().hex,
+        {
+            "contract_version": 1,
+            "deployment_id": context.intent.deployment_id,
+            "source_revision": context.intent.application_source_revision,
+            "repository": context.scope.repository,
+            "plan_digest": held.record.plan_digest,
+            "reservation_attempt_id": held.record.attempt_id,
+            "immutable_tags_verified": True,
+            "outcome": "recovered",
+            "recorded_at": datetime.now(UTC).isoformat(),
+        },
+    )
+    provider.release(held)
+    print("Restored immutable tags and verified retained versions.", file=sys.stderr)
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    """Run the staging cleanup, recovery, or deployment reservation guard."""
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("cleanup", "recover", "guard"))
+    parser.add_argument("--deployment-id", required=True)
+    selected = parser.parse_args(arguments)
+    diagnostics = OperatorDiagnostics("image-retention-cleanup")
+    try:
+        diagnostics = OperatorDiagnostics(
+            "image-retention-cleanup", debug=debug_enabled(False, os.environ)
+        )
+        store = OperatorRecordStore()
+        directory = store.find_deployment(selected.deployment_id)
+        intent = store.load_intent(directory)
+        scope = _transaction_scope(store, directory, intent)
+        config = _registry_input(store, scope, "cleanup.v1.json")
+        if selected.operation == "guard" and config is None:
+            return 0
+        runner = SubprocessCommandRunner()
+        reader = GcloudJsonReader.from_gcloud(
+            runner, intent.authenticated_gcloud_account, diagnostics
+        )
+        readback = StagingReadback(scope, reader)
+        policy = None
+        if config is not None:
+            try:
+                policy = CleanupPolicy.model_validate(config)
+            except ValueError as error:
+                raise CleanupError("staging cleanup policy is invalid") from error
+            if not policy.matches(scope):
+                raise CleanupError("cleanup policy disagrees with the staging registry")
+        if selected.operation == "guard":
+            assert policy is not None
+            provider = StagingCleanupProvider(
+                scope,
+                policy,
+                runner,
+                diagnostics,
+                reader.token,
+                intent.authenticated_gcloud_account,
+            )
+            provider.verify_bucket()
+            if provider.current() is not None:
+                raise CleanupError(
+                    "a staging cleanup reservation is active; verify completion or recover it"
+                )
+            if not readback.repository().immutable_tags:
+                raise CleanupError("staging repository immutability requires recovery")
+            return 0
+        if intent.qualification_kind == "dirty":
+            print("Image cleanup skipped for dirty diagnostics.", file=sys.stderr)
+            return 0
+        context = _context(store, directory, intent)
+        if selected.operation == "recover":
+            if policy is None:
+                raise CleanupError("recovery requires the approved staging cleanup policy")
+            provider = StagingCleanupProvider.connect(
+                scope, policy, intent.authenticated_gcloud_account, runner, diagnostics
+            )
+            _recover(context, store, readback, provider)
+            return 0
+        result = preview(
+            context, store, readback, diagnostics, clock=_utc_now, require_manual_cleanup=True
+        )
+        if result.immutable_tags is False:
+            raise CleanupError("staging repository immutability requires recovery")
+        if (
+            policy is None
+            or result.immutable_tags is None
+            or any(p.blockers for p in result.packages)
+        ):
+            _display(result, context, sys.stderr, compact=True)
+            print(
+                "Image cleanup withheld pending staging policy and verified protection coverage.",
+                file=sys.stderr,
+            )
+            return 0
+        plan = plan_removal(context, result, document_digest(policy))
+        _display(plan.review, context, sys.stderr, compact=True)
+        if not plan.removals:
+            print("No eligible image digests to remove.", file=sys.stderr)
+            return 0
+        if plan.needs_mutable_tags:
+            print(
+                "This plan temporarily disables and then restores immutable tags.", file=sys.stderr
+            )
+        print(f"Staging cleanup plan: {plan.digest}", file=sys.stderr)
+        print(
+            "Confirm the staging maintenance window is in effect. Publication, repository "
+            "changes, deployment, qualification and rollback outside this lock must be paused.",
+            file=sys.stderr,
+        )
+        if not _confirm("Approve the exact staging removal plan? [y/N] ", "y"):
+            try:
+                store.write_image_cleanup_result(
+                    context.directory,
+                    uuid4().hex,
+                    {
+                        "contract_version": 1,
+                        "deployment_id": plan.deployment_id,
+                        "source_revision": plan.source_revision,
+                        "repository": plan.repository,
+                        "plan_digest": plan.digest,
+                        "operator_decision": "declined",
+                        "outcome": "skipped",
+                        "recorded_at": _utc_now().isoformat(),
+                    },
+                )
+            except (OperatorRecordError, OSError):
+                print("The private cleanup skip record could not be saved.", file=sys.stderr)
+            print("Image cleanup skipped.", file=sys.stderr)
+            return 0
+        provider = StagingCleanupProvider.connect(
+            scope, policy, intent.authenticated_gcloud_account, runner, diagnostics
+        )
+        removed = execute_removal(
+            context, store, readback, provider, diagnostics, plan, approved_plan_digest=plan.digest
+        )
+        print(f"Verified removal of {len(removed)} image digests and restored immutable tags.")
+    except (
+        CleanupError,
+        OperatorDiagnosticsError,
+        OperatorRecordError,
+        RetentionReadbackError,
+    ) as error:
+        print(f"Finance image cleanup refused or stopped: {error}", file=sys.stderr)
+        return 2
+    except UnexpectedInfrastructureError as error:
+        print(f"Finance image cleanup failed: {error}", file=sys.stderr)
+        return 1
+    except Exception as error:
+        print(
+            f"Finance image cleanup failed: {diagnostics.unexpected('entry-point', error)}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

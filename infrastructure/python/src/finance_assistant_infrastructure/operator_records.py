@@ -2037,6 +2037,24 @@ class OperatorRecordStore:
         _write_private_json(path, report)
         return path
 
+    def write_image_cleanup_result(
+        self, deployment_directory: Path, attempt_id: str, result: Mapping[str, Any]
+    ) -> Path:
+        """Append a private cleanup result while preserving the transaction's other evidence."""
+
+        directory = self._require_directory(deployment_directory)
+        intent = self.load_intent(directory)
+        records = directory / "records"
+        if (
+            re.fullmatch(r"[0-9a-f]{32}", attempt_id) is None
+            or result.get("deployment_id") != intent.deployment_id
+            or records.is_symlink()
+        ):
+            raise OperatorRecordError("image cleanup result disagrees with transaction")
+        path = records / f"image-retention-cleanup.{attempt_id}.v1.json"
+        _write_private_json(path, result)
+        return path
+
     def _qualification_bindings(
         self,
         directory: Path,

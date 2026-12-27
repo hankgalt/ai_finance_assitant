@@ -1,23 +1,28 @@
-"""Exercise staging retention with private local records and read-only provider fakes."""
+"""Exercise staging retention with private local records and provider fakes."""
 
 from __future__ import annotations
 
 import io
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 
+from finance_assistant_infrastructure import image_retention_cleanup as cleanup
 from finance_assistant_infrastructure import image_retention_operator as operator
 from finance_assistant_infrastructure.application_activation import (
     APPLICATION_ACTIVATION_RELATIVE_PATH,
 )
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
+from finance_assistant_infrastructure.image_publication import (
+    CommandResult,
+    SubprocessCommandRunner,
+)
 from finance_assistant_infrastructure.image_retention import (
     PACKAGE_NAMES,
     Protection,
@@ -25,6 +30,14 @@ from finance_assistant_infrastructure.image_retention import (
     RegistryScope,
     RetentionReadbackError,
     plan_package,
+)
+from finance_assistant_infrastructure.image_retention_cleanup_provider import (
+    CleanupError,
+    CleanupPolicy,
+    CleanupReservation,
+    HeldReservation,
+    ImageVersion,
+    StagingCleanupProvider,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
     GcloudJsonReader,
@@ -38,6 +51,7 @@ from finance_assistant_infrastructure.operator_records import (
     INTEGRATION_INPUT_RELATIVE_PATH,
     PLATFORM_BUNDLE_RELATIVE_PATH,
     ImagePublicationRecord,
+    OperatorRecordError,
     OperatorRecordStore,
     PlatformIntegrationRecord,
     RepositoryState,
@@ -672,12 +686,42 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
         cwd=ROOT,
         text=True,
     )
-    assert rendered.index("app-platform-images-publish") < rendered.index(
-        "app-platform-image-retention-review"
+    assert rendered.index("app-platform-image-retention-guard") < rendered.index(
+        'TERRAFORM_LAYER="bootstrap"'
     )
-    assert rendered.index("app-platform-image-retention-review") < rendered.index(
+    assert rendered.index("app-platform-images-publish") < rendered.index(
+        "app-platform-image-retention-cleanup"
+    )
+    assert rendered.index("app-platform-image-retention-cleanup") < rendered.index(
         'TERRAFORM_LAYER="foundation"'
     )
+
+
+@pytest.mark.parametrize("stopped_by", [None, "guard", "cleanup"])
+def test_make_deployment_respects_retention_result(
+    stopped_by: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run the deployment recipe with a fake delegate that returns skip or refusal."""
+
+    delegate = tmp_path / "make-delegate"
+    delegate.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*"\n'
+        'if [ "$1" = "$RETENTION_REFUSAL_TARGET" ]; then exit 2; fi\n'
+    )
+    delegate.chmod(0o700)
+    monkeypatch.setenv(
+        "RETENTION_REFUSAL_TARGET", f"app-platform-image-retention-{stopped_by or 'none'}"
+    )
+    result = subprocess.run(
+        ["make", "deploy-prepare-finance", f"MAKE={delegate}", "DEPLOYMENT_ID=synthetic"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is (stopped_by is None)
+    assert ('TERRAFORM_LAYER="foundation"' in result.stdout) is (stopped_by is None)
+    assert ("app-platform-images-publish" in result.stdout) is (stopped_by != "guard")
 
 
 def test_standalone_make_target_only_invokes_the_report() -> None:
@@ -696,3 +740,422 @@ def test_standalone_make_target_only_invokes_the_report() -> None:
     )
     assert len(rendered.splitlines()) == 2
     assert 'image_retention_operator --deployment-id "synthetic" --report-only' in rendered
+
+
+@dataclass
+class CleanupReader(FakeReader):
+    """Reflect verified deletes without changing unrelated images or tags."""
+
+    deleted: set[str] = field(default_factory=set)
+    policy_edits: int = 0
+    untagged_batch: bool = False
+    automatic_cleanup: bool = False
+    unrelated_setting_changed: bool = False
+
+    def get(self, provider: Provider, path: str, query: Mapping[str, str]) -> dict[str, Any]:
+        """Return live fake state across policy updates and partial batches."""
+
+        result = super().get(provider, path, query)
+        if provider == "artifactregistry" and path == REGISTRY:
+            result["updateTime"] = (NOW + timedelta(seconds=self.policy_edits)).isoformat()
+            if self.automatic_cleanup:
+                result["cleanupPolicies"] = {"auto": {"action": "DELETE"}}
+            if self.unrelated_setting_changed:
+                result["description"] = "synthetic out-of-band change"
+        if "dockerImages" in result:
+            result["dockerImages"] = [
+                image
+                for image in result["dockerImages"]
+                if image["uri"].rsplit("@", 1)[-1] not in self.deleted
+            ]
+        if "tags" in result:
+            result["tags"] = [
+                tag
+                for tag in result["tags"]
+                if tag["version"].rsplit("/", 1)[-1] not in self.deleted
+                and (not self.untagged_batch or "legacy-tag" not in tag["name"])
+            ]
+        return result
+
+
+@dataclass
+class CleanupMutations:
+    """Simulate the sole held lock, successful writes, and uncertain provider failures."""
+
+    reader: CleanupReader
+    policy: CleanupPolicy
+    failure: str = ""
+    active: HeldReservation | None = None
+    calls: list[str] = field(default_factory=list)
+
+    def acquire(self, record: CleanupReservation) -> HeldReservation:
+        """Reserve before any mutation and optionally simulate stale approval."""
+
+        self.calls.append("acquire")
+        if self.failure == "busy":
+            raise CleanupError("another cleanup reservation is active")
+        if self.failure == "drift":
+            self.reader.policy_edits += 1
+        self.active = HeldReservation("1", record)
+        return self.active
+
+    def current(self) -> HeldReservation | None:
+        """Return the fake live lock for recovery."""
+
+        return self.active
+
+    def set_immutable(self, held: HeldReservation, enabled: bool) -> None:
+        """Change the fake setting or simulate lost restoration permission."""
+
+        assert held == self.active
+        self.calls.append("restore" if enabled else "disable")
+        if enabled and self.failure == "restore":
+            raise CleanupError("policy restoration failed")
+        if not enabled and self.failure == "disable-unverified":
+            return
+        if not enabled and self.failure == "unrelated-settings":
+            self.reader.unrelated_setting_changed = True
+        self.reader.policy_edits += 1
+        self.reader.immutable = enabled
+
+    def delete(self, held: HeldReservation, image: ImageVersion) -> None:
+        """Delete only plan members, with failure injection after the first success."""
+
+        assert self.active == held and image in held.record.removals
+        if image.tags:
+            assert not self.reader.immutable
+        self.calls.append(f"delete:{image.digest}")
+        if self.reader.deleted and self.failure == "partial":
+            raise CleanupError("second deletion failed")
+        if self.reader.deleted and self.failure == "interrupt":
+            raise KeyboardInterrupt
+        if self.failure == "delete-unverified":
+            return
+        self.reader.deleted.add(image.digest)
+        self.reader.policy_edits += 1
+
+    def release(self, held: HeldReservation) -> None:
+        """Clear only this reservation after tag immutability is verified."""
+
+        assert self.active == held and self.reader.immutable
+        self.calls.append("release")
+        self.active = None
+
+
+def _cleanup_policy() -> CleanupPolicy:
+    """Return a synthetic staging bucket and impersonation identity."""
+
+    return CleanupPolicy(
+        contract_version=1,
+        environment="staging",
+        project_id=SCOPE.project,
+        project_number=SCOPE.project_number,
+        region=SCOPE.region,
+        repository="finance-containers",
+        coordination_bucket="finance-app-staging-retention",
+        cleanup_service_account=f"finance-image-cleanup@{SCOPE.project}.iam.gserviceaccount.com",
+    )
+
+
+@pytest.mark.parametrize(
+    "failure, expected_removed, expected_calls",
+    [
+        (
+            "",
+            4,
+            ("acquire", "disable", "delete", "delete", "delete", "delete", "restore", "release"),
+        ),
+        ("untagged", 4, ("acquire", "delete", "delete", "delete", "delete", "release")),
+        ("wrong-approval", 0, ()),
+        ("busy", 0, ("acquire",)),
+        ("drift", 0, ("acquire", "release")),
+        ("disable-unverified", 0, ("acquire", "disable", "restore")),
+        ("unrelated-settings", 0, ("acquire", "disable", "restore")),
+        ("delete-unverified", 0, ("acquire", "disable", "delete", "restore")),
+        ("partial", 1, ("acquire", "disable", "delete", "delete", "restore")),
+        ("interrupt", 1, ("acquire", "disable", "delete", "delete", "restore")),
+        ("restore", 4, ("acquire", "disable", "delete", "delete", "delete", "delete", "restore")),
+    ],
+)
+def test_cleanup_requires_exact_approval_and_verifies_mutation_and_recovery(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected_removed: int,
+    expected_calls: tuple[str, ...],
+) -> None:
+    """Exercise successful, skipped-approval, drift, partial, and interrupted cleanup."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    _review(store, _transaction(store, kind="candidate", revision=1))
+    reader = CleanupReader(untagged_batch=failure == "untagged")
+    readback = StagingReadback(SCOPE, reader)
+    diagnostics = OperatorDiagnostics("cleanup-test")
+    policy = _cleanup_policy()
+    mutation = CleanupMutations(reader, policy, failure=failure)
+    provider = cast(StagingCleanupProvider, mutation)
+    current = operator.preview(context, store, readback, diagnostics, clock=lambda: NOW)
+    plan = cleanup.plan_removal(context, current, document_digest(policy))
+    supplied_digest = _digest(100) if failure == "wrong-approval" else plan.digest
+    if failure in {"", "untagged"}:
+        assert (
+            len(
+                cleanup.execute_removal(
+                    context,
+                    store,
+                    readback,
+                    provider,
+                    diagnostics,
+                    plan,
+                    approved_plan_digest=supplied_digest,
+                    clock=lambda: NOW,
+                )
+            )
+            == expected_removed
+        )
+    else:
+        error = KeyboardInterrupt if failure == "interrupt" else CleanupError
+        with pytest.raises(error):
+            cleanup.execute_removal(
+                context,
+                store,
+                readback,
+                provider,
+                diagnostics,
+                plan,
+                approved_plan_digest=supplied_digest,
+                clock=lambda: NOW,
+            )
+    assert len(reader.deleted) == expected_removed
+    assert tuple(call.split(":", 1)[0] for call in mutation.calls) == expected_calls
+    assert reader.immutable is (failure != "restore")
+    if failure in {
+        "partial",
+        "interrupt",
+        "restore",
+        "disable-unverified",
+        "unrelated-settings",
+        "delete-unverified",
+    }:
+        assert mutation.active is not None
+        mutation.failure = ""
+        monkeypatch.setattr(cleanup, "_confirm", lambda *_args: True)
+        cleanup._recover(context, store, readback, provider)
+        assert reader.immutable and mutation.active is None
+        assert len(reader.deleted) == expected_removed
+    else:
+        assert mutation.active is None
+
+
+@pytest.mark.parametrize("record_available", [True, False])
+def test_cleanup_decline_leaves_registry_and_coordination_untouched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    record_available: bool,
+) -> None:
+    """A declined approval exits successfully even if private skip evidence cannot be saved."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="release")
+    review_file = _review(store, _transaction(store, kind="candidate", revision=1))
+    _write(review_file.with_name("cleanup.v1.json"), _cleanup_policy().model_dump(mode="json"))
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(cleanup, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: CleanupReader())
+    monkeypatch.setattr(cleanup, "_confirm", lambda *_args: False)
+
+    def forbidden(*_args: object) -> None:
+        """Trap coordination and mutation on a declined plan."""
+
+        pytest.fail("decline opened a staging write session")
+
+    def record_unavailable(*_args: object) -> Path:
+        """Simulate an expected refusal to write local skip evidence."""
+
+        raise OperatorRecordError("operator record could not be created")
+
+    monkeypatch.setattr(StagingCleanupProvider, "connect", forbidden)
+    if not record_available:
+        monkeypatch.setattr(OperatorRecordStore, "write_image_cleanup_result", record_unavailable)
+    assert cleanup.main(["cleanup", "--deployment-id", context.intent.deployment_id]) == 0
+    output = capsys.readouterr().err
+    assert "Image cleanup skipped." in output
+    results = list((context.directory / "records").glob("image-retention-cleanup.*.v1.json"))
+    if record_available:
+        (result,) = results
+        assert json.loads(result.read_text())["outcome"] == "skipped"
+    else:
+        assert not results and "private cleanup skip record could not be saved" in output
+
+
+def test_cleanup_withholds_automatic_registry_cleanup(tmp_path: Path) -> None:
+    """An active provider cleanup policy leaves no safe temporary mutable window."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    _review(store, _transaction(store, kind="candidate", revision=1))
+    result = operator.preview(
+        context,
+        store,
+        StagingReadback(SCOPE, CleanupReader(automatic_cleanup=True)),
+        OperatorDiagnostics("cleanup-test"),
+        clock=lambda: NOW,
+        require_manual_cleanup=True,
+    )
+    assert all(
+        package.blockers == ("an automatic registry cleanup policy is active",)
+        for package in result.packages
+    )
+
+
+def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify create-only reservation, generation-bound release, and the exact gcloud argv."""
+
+    commands: list[tuple[str, ...]] = []
+    storage_calls: list[tuple[str, dict[str, str]]] = []
+    lock: dict[str, Any] | None = None
+    default_hold = False
+    policy = _cleanup_policy()
+
+    class Commands:
+        """Capture provider commands without contacting Google Cloud."""
+
+        def run(
+            self,
+            arguments: Sequence[str],
+            *,
+            timeout_seconds: int,
+            input_text: str | None = None,
+        ) -> CommandResult:
+            """Capture exact non-shell arguments and supply a synthetic token on authentication."""
+
+            commands.append(tuple(arguments))
+            assert timeout_seconds > 0 and input_text is None
+            return CommandResult(0, "token-for-test", "")
+
+    def storage(
+        provider: StagingCleanupProvider,
+        method: str,
+        path: str,
+        query: Mapping[str, str],
+        *,
+        body: str | None = None,
+    ) -> tuple[int, dict[str, Any]]:
+        """Emulate the documented Storage JSON API conditional object operations."""
+
+        nonlocal lock
+        storage_calls.append((method, dict(query)))
+        if path == provider._bucket_path:
+            assert method == "GET"
+            return 200, {
+                "name": policy.coordination_bucket,
+                "projectNumber": SCOPE.project_number,
+                "location": "US-WEST1",
+                "labels": {
+                    "application": "finance-assistant",
+                    "capability": "image-retention",
+                    "environment": "staging",
+                },
+                "iamConfiguration": {"uniformBucketLevelAccess": {"enabled": True}},
+                "defaultEventBasedHold": default_hold,
+            }
+        if method == "POST":
+            assert query["ifGenerationMatch"] == "0"
+            assert query["name"] == provider._object_name and body is not None
+            if lock is not None:
+                return 412, {}
+            lock = json.loads(body)
+            return 200, {}
+        assert path == provider._object_path
+        if method == "DELETE":
+            assert query == {"ifGenerationMatch": "42"} and lock is not None
+            lock = None
+            return 204, {}
+        if lock is None:
+            return 404, {}
+        if query.get("alt") == "media":
+            assert query["ifGenerationMatch"] == "42"
+            return 200, lock
+        return 200, {
+            "bucket": policy.coordination_bucket,
+            "name": provider._object_name,
+            "generation": "42",
+        }
+
+    monkeypatch.setattr(StagingCleanupProvider, "_storage", storage)
+    adapter = StagingCleanupProvider.connect(
+        SCOPE, policy, "owner@example.test", Commands(), OperatorDiagnostics("cleanup-test")
+    )
+    image = ImageVersion(package=BACKEND, digest=_digest(3), tags=("legacy-tag",))
+    record = CleanupReservation(
+        repository=SCOPE.repository,
+        deployment_id="20261225T195900Z-999999999999-r7",
+        attempt_id="0" * 32,
+        plan_digest=_digest(5),
+        removals=(image,),
+        retained=(),
+    )
+    held = adapter.acquire(record)
+    with pytest.raises(CleanupError, match="another staging cleanup reservation"):
+        adapter.acquire(record)
+    with pytest.raises(CleanupError, match="outside the reserved removal plan"):
+        adapter.delete(held, image.model_copy(update={"digest": _digest(4)}))
+    adapter.set_immutable(held, False)
+    adapter.delete(held, image)
+    adapter.set_immutable(held, True)
+    adapter.release(held)
+    assert adapter.current() is None
+    assert storage_calls[-2] == ("DELETE", {"ifGenerationMatch": "42"})
+    assert "--no-immutable-tags" in commands[1]
+    assert commands[2][:6] == (
+        "gcloud",
+        "artifacts",
+        "docker",
+        "images",
+        "delete",
+        f"{SCOPE.root}/{BACKEND}@{_digest(3)}",
+    )
+    assert "--delete-tags" in commands[2]
+    assert f"--project={SCOPE.project}" in commands[2]
+    assert f"--impersonate-service-account={policy.cleanup_service_account}" in commands[2]
+    assert "--immutable-tags" in commands[3]
+    default_hold = True
+    with pytest.raises(CleanupError, match="outside approved scope"):
+        adapter.verify_bucket()
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_cleanup_storage_records_unexpected_response_failure_once(
+    debug: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify the storage boundary chains unexpected failures and keeps normal output bounded."""
+
+    class InvalidConnection:
+        """Simulate an unexpected transport error before accessing any provider."""
+
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("synthetic private response")
+
+    monkeypatch.setattr("http.client.HTTPSConnection", InvalidConnection)
+    output = io.StringIO()
+    operator_diagnostics = OperatorDiagnostics("test-cleanup", debug=debug, output=output)
+    adapter = StagingCleanupProvider(
+        SCOPE,
+        _cleanup_policy(),
+        SubprocessCommandRunner(),
+        operator_diagnostics,
+        "synthetic-token",
+        "owner@example.test",
+    )
+    with pytest.raises(UnexpectedInfrastructureError) as raised:
+        adapter.verify_bucket()
+    assert isinstance(raised.value.__cause__, RuntimeError)
+    logged = output.getvalue()
+    assert logged.count("diagnostic_id=") == 1
+    assert "operation=cleanup-coordination" in logged
+    assert ("Traceback" in logged) is debug
+    assert ("synthetic private response" in logged) is debug

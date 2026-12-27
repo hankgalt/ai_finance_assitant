@@ -21,6 +21,7 @@ from finance_assistant_infrastructure.image_retention import (
     RegistryScope,
     RetentionReadbackError,
 )
+from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 
 Provider = Literal["artifactregistry", "run"]
@@ -183,6 +184,15 @@ class RuntimeSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class RegistrySettings:
+    """Tag policy, provider change marker, and digest of the other repository settings."""
+
+    immutable_tags: bool
+    updated: str
+    configuration_digest: str
+
+
+@dataclass(frozen=True, slots=True)
 class StagingReadback:
     """Read exact Finance staging consumers and complete repository version/tag pages."""
 
@@ -206,8 +216,8 @@ class StagingReadback:
             tokens.add(token)
             query["pageToken"] = token
 
-    def repository(self) -> tuple[bool, str]:
-        """Verify repository ownership and report tag immutability and a provider change marker."""
+    def repository(self, *, require_manual_cleanup: bool = False) -> RegistrySettings:
+        """Verify ownership and bind settings without retaining the raw provider response."""
 
         document = self.reader.get("artifactregistry", f"/v1/{self.scope.repository}", {})
         labels = _object(document.get("labels"))
@@ -228,11 +238,26 @@ class StagingReadback:
             or labels.get("state-owner") != "application"
         ):
             raise RetentionReadbackError("Finance registry ownership could not be verified")
-        immutable = _object(document.get("dockerConfig", {})).get("immutableTags", False)
+        docker = _object(document.get("dockerConfig", {}))
+        immutable = docker.get("immutableTags", False)
         updated = document.get("updateTime")
         if not isinstance(immutable, bool) or not isinstance(updated, str):
             raise RetentionReadbackError("registry settings are incomplete")
-        return immutable, updated
+        if (
+            require_manual_cleanup
+            and document.get("cleanupPolicies")
+            and (document.get("cleanupPolicyDryRun") is not True)
+        ):
+            raise RetentionReadbackError("an automatic registry cleanup policy is active")
+        configuration = {
+            key: value
+            for key, value in document.items()
+            if key not in {"name", "dockerConfig", "updateTime", "sizeBytes"}
+        }
+        configuration["dockerConfig"] = {
+            key: value for key, value in docker.items() if key != "immutableTags"
+        }
+        return RegistrySettings(immutable, updated, document_digest(configuration))
 
     def _tag_bindings(self, package: str) -> dict[str, str]:
         """List all package tags and validate the version each one names."""
