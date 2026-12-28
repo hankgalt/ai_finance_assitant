@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from finance_assistant_infrastructure.errors import UnexpectedInfrastructureError
 from finance_assistant_infrastructure.image_publication import CommandRunner, ImagePublicationError
 from finance_assistant_infrastructure.image_retention import REPOSITORY, RegistryScope
+from finance_assistant_infrastructure.integration_input import document_digest
 from finance_assistant_infrastructure.operator_diagnostics import OperatorDiagnostics
 from finance_assistant_infrastructure.operator_records import DeploymentId, Digest
 
@@ -63,6 +64,15 @@ class ImageVersion(BaseModel):
     tags: tuple[str, ...]
 
 
+class CleanupProtectionRefresh(BaseModel):
+    """Exact predecessor and replacement document approved with a cleanup batch."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    previous_generation: str = Field(pattern=r"^[1-9][0-9]*$")
+    replacement_digest: Digest
+
+
 class CleanupReservation(BaseModel):
     """Durable recovery evidence for one cleanup or shared protection update."""
 
@@ -76,6 +86,7 @@ class CleanupReservation(BaseModel):
     removals: tuple[ImageVersion, ...]
     retained: tuple[ImageVersion, ...]
     operation: Literal["cleanup", "protection"] = "cleanup"
+    protection_refresh: CleanupProtectionRefresh | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +99,7 @@ class HeldReservation:
 
 @dataclass(frozen=True, slots=True)
 class VersionedProtection:
-    """The verified live Cloud Storage generation and decoded protection document."""
+    """One Cloud Storage generation and its live or proposed replacement document."""
 
     generation: str
     document: dict[str, Any]
@@ -262,9 +273,15 @@ class StagingCleanupProvider:
     ) -> VersionedProtection:
         """Replace the exact reviewed generation under the shared lock and verify the result."""
 
-        if (
-            held.record.operation != "protection"
-            or document.get("repository") != self.scope.repository
+        refresh = held.record.protection_refresh
+        approved_refresh = (
+            refresh is not None
+            and bool(held.record.removals)
+            and refresh.previous_generation == expected_generation
+            and refresh.replacement_digest == document_digest(document)
+        )
+        if document.get("repository") != self.scope.repository or (
+            held.record.operation != "protection" and not approved_refresh
         ):
             raise CleanupError("the reservation does not authorize a shared protection update")
         if re.fullmatch(r"0|[1-9][0-9]*", expected_generation) is None:

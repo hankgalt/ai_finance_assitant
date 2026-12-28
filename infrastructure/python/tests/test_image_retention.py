@@ -46,6 +46,7 @@ from finance_assistant_infrastructure.image_retention import (
 from finance_assistant_infrastructure.image_retention_cleanup_provider import (
     CleanupError,
     CleanupPolicy,
+    CleanupProtectionRefresh,
     CleanupReservation,
     HeldReservation,
     ImageVersion,
@@ -972,10 +973,8 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
     assert rendered.index("app-platform-image-retention-guard") < rendered.index(
         'TERRAFORM_LAYER="bootstrap"'
     )
+    assert "app-platform-image-retention-protection-refresh" not in rendered
     assert rendered.index("app-platform-images-publish") < rendered.index(
-        "app-platform-image-retention-protection-refresh"
-    )
-    assert rendered.index("app-platform-image-retention-protection-refresh") < rendered.index(
         "app-platform-image-retention-cleanup"
     )
     assert rendered.index("app-platform-image-retention-cleanup") < rendered.index(
@@ -983,7 +982,7 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
     )
 
 
-@pytest.mark.parametrize("stopped_by", [None, "guard", "protection-refresh", "cleanup"])
+@pytest.mark.parametrize("stopped_by", [None, "guard", "cleanup"])
 def test_make_deployment_respects_retention_result(
     stopped_by: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1183,9 +1182,15 @@ class CleanupMutations:
     def write_protection(
         self, held: HeldReservation, document: dict[str, Any], *, expected_generation: str
     ) -> VersionedProtection:
-        """Replace the current generation only when the protection reservation is held."""
+        """Replace the current generation under a protection or exact cleanup reservation."""
 
-        assert held == self.active and held.record.operation == "protection"
+        assert held == self.active
+        if held.record.operation == "cleanup":
+            assert held.record.protection_refresh == CleanupProtectionRefresh(
+                previous_generation=expected_generation,
+                replacement_digest=document_digest(document),
+            )
+            assert held.record.removals
         assert expected_generation == (self.protection.generation if self.protection else "0")
         self.protection = VersionedProtection(str(int(expected_generation) + 1), document)
         self.calls.append("write-protection")
@@ -1596,6 +1601,90 @@ def test_cleanup_decline_leaves_registry_and_coordination_untouched(
         assert not results and "private cleanup skip record could not be saved" in output
 
 
+@pytest.mark.parametrize(
+    "decision", ["declined", "empty", "approved", "generation-changed", "registry-changed"]
+)
+def test_cleanup_refreshes_a_verified_publication_only_after_approval(
+    decision: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exercise the same cleanup command used directly and during deployment preparation."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    draft = _review(store, _transaction(store, kind="candidate", revision=1))
+    policy = _cleanup_policy()
+    _write(draft.with_name("cleanup.v1.json"), policy.model_dump(mode="json"))
+    reader = CleanupReader(deleted={_digest(7), _digest(17)})
+    prior = _shared_review(draft, StagingReadback(SCOPE, reader), record_versions=True)
+    reader.deleted.clear()
+    mutation = CleanupMutations(
+        reader,
+        policy,
+        prior,
+        failure="protection-replaced" if decision == "generation-changed" else "",
+    )
+    prompts: list[str] = []
+
+    def confirm(message: str, expected: str) -> bool:
+        """Observe the approval boundary before any shared write or registry change."""
+
+        assert expected == "y" and not mutation.calls and mutation.protection == prior
+        prompts.append(message)
+        if decision == "registry-changed":
+            reader.retagged = True
+        return decision != "declined"
+
+    def connect(*_args: object) -> CleanupMutations:
+        """Open the fake write session only after a confirmation on a nonempty plan."""
+
+        assert prompts and decision in {"approved", "generation-changed", "registry-changed"}
+        return mutation
+
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
+    monkeypatch.setattr(
+        StagingCleanupProvider, "read_protection", lambda *_args: mutation.protection
+    )
+    monkeypatch.setattr(StagingCleanupProvider, "connect", connect)
+    monkeypatch.setattr(cleanup, "_confirm", confirm)
+    if decision == "empty":
+        monkeypatch.setenv("MAX_REMOVALS", "0")
+
+    status = cleanup.main(["cleanup", "--deployment-id", context.intent.deployment_id])
+
+    output = capsys.readouterr().err
+    if decision == "generation-changed":
+        assert status == 2 and mutation.calls == ["acquire", "release"], output
+        assert mutation.protection == VersionedProtection("43", prior.document)
+    elif decision == "registry-changed":
+        assert status == 2 and mutation.calls == ["acquire", "release"], output
+        assert mutation.protection == prior
+        assert "registry tags changed outside the verified publication" in output
+    elif decision == "approved":
+        assert status == 0, output
+        assert mutation.calls[:3] == ["acquire", "write-protection", "disable"]
+        assert mutation.calls[-2:] == ["restore", "release"]
+        assert mutation.calls.count("acquire") == 1
+        assert reader.deleted == {_digest(number) for number in (2, 3, 12, 13)}
+        (outcome,) = (context.directory / "records").glob("image-retention-cleanup.*.v1.json")
+        evidence = json.loads(outcome.read_text())
+        assert evidence["protection_review_generation"] == "43"
+        assert evidence["protection_refresh"]["previous_generation"] == "42"
+    else:
+        assert status == 0 and not mutation.calls and mutation.protection == prior, output
+        assert not reader.deleted
+        if decision == "declined":
+            assert "This plan refreshes shared protection before removing images." in output
+            assert "Image cleanup skipped." in output
+        else:
+            assert "No image digests selected for removal." in output
+    assert len(prompts) == (0 if decision == "empty" else 1)
+    assert mutation.active is None and reader.immutable
+
+
 def test_cleanup_displays_withheld_groups_as_tables(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1756,6 +1845,8 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
         adapter.acquire(record)
     with pytest.raises(CleanupError, match="outside the reserved removal plan"):
         adapter.delete(held, image.model_copy(update={"digest": _digest(4)}))
+    with pytest.raises(CleanupError, match="does not authorize a shared protection update"):
+        adapter.write_protection(held, {"repository": SCOPE.repository}, expected_generation="0")
     adapter.set_immutable(held, False)
     adapter.delete(held, image)
     adapter.set_immutable(held, True)
@@ -1786,6 +1877,21 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
     assert adapter.write_protection(held, payload, expected_generation="1").generation == "2"
     with pytest.raises(CleanupError, match="does not authorize a tag policy change"):
         adapter.set_immutable(held, True)
+    adapter.release(held)
+    held = adapter.acquire(
+        record.model_copy(
+            update={
+                "protection_refresh": CleanupProtectionRefresh(
+                    previous_generation="2", replacement_digest=document_digest(payload)
+                )
+            }
+        )
+    )
+    with pytest.raises(CleanupError, match="does not authorize a shared protection update"):
+        adapter.write_protection(held, payload, expected_generation="1")
+    with pytest.raises(CleanupError, match="does not authorize a shared protection update"):
+        adapter.write_protection(held, {**payload, "snapshot": {}}, expected_generation="2")
+    assert adapter.write_protection(held, payload, expected_generation="2").generation == "3"
     adapter.release(held)
     assert len(commands) == 4
     default_hold = True

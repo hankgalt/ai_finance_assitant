@@ -91,9 +91,9 @@ policy change and the same retention and protection checks.
 | Make task | Behavior |
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
-| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Refresh shared protection for verified publication changes, then invoke staging cleanup before foundation. A declined removal approval skips cleanup and continues deployment. |
+| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Invoke staging cleanup after publication and before foundation. A declined removal approval skips cleanup and continues deployment. |
 | `app-platform-image-retention-review` | Standalone read-only review with optional evidence saving. Default to the serving staging deployment, show its ID and each reference image first, and collect fresh registry, runtime, pin, and lifecycle evidence. |
-| `app-platform-image-retention-cleanup` | Standalone task. Use a valid published staging Candidate or Release to derive scope, show the grouped review with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
+| `app-platform-image-retention-cleanup` | Use a valid published staging Candidate or Release to derive scope. Show the exact proposed removals and any required protection refresh, then ask for HO approval. On approval, apply the verified refresh and removals under one reservation. An empty or declined batch exits successfully without changing shared protection. |
 | `app-platform-image-retention-guard` | Check the selected staging registry for an outstanding reservation and verify immutable tags when the cleanup policy is configured. Deployment supplies its own transaction before publication. |
 | `app-platform-image-retention-protection-publish` | Reconcile the local draft with current registry, runtime and lifecycle references. On explicit approval, conditionally publish the shared generation under the staging lock. |
 | `app-platform-image-retention-protection-refresh` | Carry forward the reviewed generation after one verified publication. Under the staging lock, prove the publication accounts for the entire registry change set and add its pending reference. Unexpected changes require a new reviewed snapshot. |
@@ -170,22 +170,21 @@ for the dedicated bucket and scoped identity. The setup is independent of Terraf
    or the exact transaction selected by `DEPLOYMENT_ID`. The deployment path uses its own successful
    publication or revalidation before foundation. A failed or disproven publication stops
    deployment before its next mutation.
-   After publication, the deployment path checks whether the shared record can be advanced. Use
+   If cleanup finds stale protection, it checks whether the shared record can be advanced. Use
    its saved digest and tag membership to reconstruct the prior registry fingerprint from live
    readback. Permit only the publication's exact revision tags and new manifests linked by digest
    to its verified application images. Carry forward the existing lifecycle and pin protections
-   and add the exact publication as pending if it is absent. Recheck the observations and previous
-   generation under the same staging lock before the conditional write. A legacy generation that
-   already differs from the registry needs a fresh operator-reviewed baseline. Any unrelated
-   drift leaves coverage withheld and requires the ordinary protection review. Refresh grants no
-   removal authority.
+   and add the exact publication as pending if it is absent. Use this proposed generation for
+   the preview without writing it. A legacy generation that already differs from the registry
+   needs a fresh operator-reviewed baseline. Unrelated drift leaves coverage withheld and requires
+   the ordinary protection review.
 2. **Show the grouped review and ask for approval.** Verify coverage and present the retained,
    proposed, and withheld versions. Each group has a table with complete tags, full image digests,
-   and upload times. Show any temporary policy change in the plan. With no verified proposals,
-   finish the review without asking for deletion approval. Approval defaults to No. A decline,
-   empty answer, end of input, or non-interactive invocation yields `skipped` with no policy
-   change or deletion. The standalone task exits successfully. The deployment path resumes at its
-   next normal gate.
+   and upload times. Show any required protection refresh and temporary policy change in the plan.
+   With no verified proposals, finish without asking for deletion approval. Approval defaults to
+   No. With an empty plan, a decline, end of input, or a non-interactive invocation, preserve the
+   shared protection generation, registry settings, and images. The standalone task exits
+   successfully. The deployment path resumes at its next normal gate.
 3. **Reserve the repository and revalidate.** After approval, acquire a shared staging repository
    lock before the final readback. The lock must cover image publication, repository configuration,
    deployment image selection, Candidate qualification references, and rollback operations across
@@ -196,6 +195,8 @@ for the dedicated bucket and scoped identity. The setup is independent of Terraf
    Recheck repository settings, tag bindings, protected references, manifest dependencies, and
    the exact shared protection generation against the approved plan. Any unplanned change
    invalidates the approval and requires a fresh preview and approval.
+   For a planned protection refresh, also rederive the replacement, publish the exact approved
+   record conditionally, and verify the new generation under the same lock before registry writes.
 4. **Open the tagged-deletion window.** Record enough recovery state to restore the repository
    policy before applying a tagged batch. With the shared lock held, display the disabling phase,
    temporarily disable immutable tags on the exact approved repository, and read back the setting.
@@ -284,7 +285,8 @@ the pre-merge Candidate result.
   active deployment discovery through their Make paths.
 - Before enabling deletion, exercise both entry points with deterministic adapters. Verify that
   decline exits successfully standalone and continues a deployment, without repository writes in
-  either case. Test exact approval binding, refusal on drift or unavailable exclusion, an
+  either case. Verify that empty and declined runs leave shared protection untouched. Test exact
+  approval binding for both refresh and removal, refusal on drift or unavailable exclusion, an
   untagged-only batch, independent removal limits per package, verified mutability before tagged
   deletion, deleted digest and tag absence, retained manifest and tag survival, and restoration
   after success, partial failure, or interruption. Test that unverified restoration blocks

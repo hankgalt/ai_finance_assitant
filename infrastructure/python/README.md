@@ -477,8 +477,10 @@ audit metadata. A missing, invalidated, or unreadable record withholds removal p
 generation change during review or after approval invalidates that plan. An approved deletion
 changes the registry inventory, so the next review needs an updated shared snapshot.
 
-The deployment runs a publication-aware refresh after `app-platform-images-publish` and before
-cleanup. You can also run it explicitly for a published transaction:
+`deploy-prepare-finance` calls the same cleanup task used for standalone runs after publication.
+When coverage is stale, cleanup tries a publication-aware refresh in memory before presenting its
+plan. It writes the refresh only when the operator approves a nonempty batch. For a protection-only
+update outside cleanup, run:
 
 ```bash
 make app-platform-image-retention-protection-refresh DEPLOYMENT_ID=<id>
@@ -489,8 +491,8 @@ and tag membership. It accepts the exact source revision tags and new manifests 
 to the verified publication. It carries forward the previously reviewed references and pins, checks
 that Cloud Run references still match, and adds the publication as pending if it is not already
 protected by a reviewed lifecycle role. It rechecks the evidence under the staging lock and
-conditionally advances the shared generation. Review stays read-only. Cleanup still requires
-approval of the exact removal plan.
+conditionally advances the shared generation. The standalone review reads only the shared
+generation. Cleanup approval covers the exact removal plan and any proposed protection refresh.
 
 A legacy shared record that already differs from the registry needs a fresh operator-approved
 publication of the protection review to seed the membership. Unexpected tags, removed digests,
@@ -519,7 +521,7 @@ publication.
 Before asking the HO to approve the exact removal plan, the cleanup task shows a table under each
 image group with tags, the full `package@sha256:...` label, and upload time. Additional tags appear
 on continuation lines under the same image. An empty plan, a declined prompt, or a non-interactive
-run skips cleanup.
+run skips cleanup and leaves shared protection as it was.
 
 ```bash
 make app-platform-image-retention-cleanup
@@ -581,8 +583,9 @@ and operations in the App Platform repository. The shared reservation excludes a
 and blocks new configured Finance preparations. If the window cannot be maintained, decline.
 
 After approval, the task acquires the lock and checks the same plan and shared protection
-generation again. For tagged removals, it displays progress when disabling and restoring immutable
-tags, including when it restores the setting after a cleanup failure. It verifies the temporary
+generation again. It publishes and verifies any planned refresh under that lock before changing
+registry settings or deleting images. For tagged removals, it displays progress when disabling
+and restoring immutable tags, including restoration after a cleanup failure. It verifies the temporary
 setting before deleting by digest, verifies each removal, and verifies the final inventory and
 protected references before releasing the lock. Cleanup is withheld if the staging policy is absent
 or protection coverage is incomplete. A failed or uncertain mutation stops deployment and leaves the

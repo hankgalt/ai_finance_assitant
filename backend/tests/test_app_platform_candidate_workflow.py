@@ -221,7 +221,6 @@ def test_deploy_prepare_finance_is_the_shared_handoff_readiness_flow() -> None:
         'TERRAFORM_LAYER="bootstrap"',
         'TERRAFORM_LAYER="delivery"',
         "app-platform-images-publish",
-        "app-platform-image-retention-protection-refresh",
         "app-platform-image-retention-cleanup",
         'TERRAFORM_LAYER="foundation"',
         "finance-knowledge-release",
