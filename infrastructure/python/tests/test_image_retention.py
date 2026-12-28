@@ -88,9 +88,10 @@ JOB = f"{RUN_PARENT}/jobs/finance-migrate"
 
 
 @pytest.fixture(autouse=True)
-def isolate_operator_removal_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def isolate_operator_preferences(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep deterministic retention tests independent of private operator preferences."""
 
+    monkeypatch.setenv("FA_DEBUG", "0")
     monkeypatch.delenv("MAX_REMOVALS", raising=False)
     monkeypatch.setattr(
         operator_environment, "DEFAULT_OPERATOR_ENVIRONMENT_FILE", tmp_path / ".operator.env"
