@@ -477,6 +477,26 @@ audit metadata. A missing, invalidated, or unreadable record withholds removal p
 generation change during review or after approval invalidates that plan. An approved deletion
 changes the registry inventory, so the next review needs an updated shared snapshot.
 
+The deployment runs a publication-aware refresh after `app-platform-images-publish` and before
+cleanup. You can also run it explicitly for a published transaction:
+
+```bash
+make app-platform-image-retention-protection-refresh DEPLOYMENT_ID=<id>
+```
+
+The refresh proves the entire change set using the approved inventory fingerprint and saved digest
+and tag membership. It accepts the exact source revision tags and new manifests linked by digest
+to the verified publication. It carries forward the previously reviewed references and pins, checks
+that Cloud Run references still match, and adds the publication as pending if it is not already
+protected by a reviewed lifecycle role. It rechecks the evidence under the staging lock and
+conditionally advances the shared generation. Review stays read-only. Cleanup still requires
+approval of the exact removal plan.
+
+A legacy shared record that already differs from the registry needs a fresh operator-approved
+publication of the protection review to seed the membership. Unexpected tags, removed digests,
+unrelated manifests, and changed lifecycle references or pins require a new reviewed generation.
+Retire superseded pending references during that review when their protection is no longer needed.
+
 Before a change to rollback selection, Candidate eligibility, pending references, or pins that
 other sessions cannot see in provider readback, invalidate the shared generation:
 

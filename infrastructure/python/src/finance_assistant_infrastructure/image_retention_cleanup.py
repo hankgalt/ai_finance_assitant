@@ -41,6 +41,7 @@ from finance_assistant_infrastructure.image_retention_operator import (
     ReviewContext,
     SharedProtectionRecord,
     _capture_protection_snapshot,
+    _capture_publication_refresh,
     _context,
     _display,
     _json_default,
@@ -48,6 +49,7 @@ from finance_assistant_infrastructure.image_retention_operator import (
     _read_protection_review,
     _runtime_bindings_digest,
     _select_deployment,
+    _shared_snapshot,
     _transaction_scope,
     _utc_now,
     preview,
@@ -438,6 +440,62 @@ def _update_protection(
     print(f"{outcome} shared staging protection generation {written.generation}.")
 
 
+def _refresh_protection_after_publication(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    provider: StagingCleanupProvider,
+    diagnostics: OperatorDiagnostics,
+) -> None:
+    """Advance existing verified staging protection for one published image set.
+
+    A refused delta leaves the prior generation intact and allows deployment to proceed with the
+    normal cleanup coverage checks. For a verified delta, acquire a protection-only reservation,
+    recheck live evidence and generation under it, and use a conditional write. Coordination
+    failures stop the operation. This path has no authority to change registry policy or images.
+    """
+
+    previous = provider.read_protection()
+    try:
+        baseline = _shared_snapshot(previous, context.scope)
+        snapshot = _capture_publication_refresh(store, context, readback, diagnostics, baseline)
+    except RetentionReadbackError as error:
+        print(f"Shared protection refresh skipped: {error}.", file=sys.stderr)
+        return
+    if snapshot == baseline:
+        print("Shared staging protection already covers this publication.", file=sys.stderr)
+        return
+
+    assert previous is not None
+    record = SharedProtectionRecord(repository=context.scope.repository, snapshot=snapshot)
+    document = record.model_dump(mode="json")
+    held = provider.acquire(
+        CleanupReservation(
+            repository=context.scope.repository,
+            deployment_id=context.intent.deployment_id,
+            attempt_id=uuid4().hex,
+            plan_digest=document_digest(
+                {"expected_generation": previous.generation, "record": document}
+            ),
+            removals=(),
+            retained=(),
+            operation="protection",
+        )
+    )
+    try:
+        if provider.read_protection() != previous:
+            raise CleanupError("shared protection generation changed before the refresh")
+        if (
+            _capture_publication_refresh(store, context, readback, diagnostics, baseline)
+            != snapshot
+        ):
+            raise CleanupError("publication or protected references changed before the refresh")
+        updated = provider.write_protection(held, document, expected_generation=previous.generation)
+    finally:
+        provider.release(held)
+    print(f"Refreshed shared staging protection generation {updated.generation} after publication.")
+
+
 def _recover(
     context: ReviewContext,
     store: OperatorRecordStore,
@@ -512,7 +570,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("cleanup", "recover", "guard", "protect", "invalidate")
+        "operation", choices=("cleanup", "recover", "guard", "protect", "invalidate", "refresh")
     )
     parser.add_argument("--deployment-id", help="override the latest local staging publication")
     parser.add_argument("--max-removals", help="limit oldest eligible digests per package")
@@ -533,7 +591,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print(f"Selected staging deployment {intent.deployment_id}", file=sys.stderr)
         scope = _transaction_scope(store, directory, intent)
         policy = _read_cleanup_policy(store, scope)
-        if selected.operation == "guard" and policy is None:
+        if selected.operation in {"guard", "refresh"} and policy is None:
             return 0
         runner = SubprocessCommandRunner()
         reader = GcloudJsonReader.from_gcloud(
@@ -562,7 +620,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             print("Image cleanup skipped for dirty diagnostics.", file=sys.stderr)
             return 0
         context = _context(store, directory, intent)
-        if selected.operation in {"recover", "protect", "invalidate"}:
+        if selected.operation in {"recover", "protect", "invalidate", "refresh"}:
             if policy is None:
                 raise CleanupError("staging coordination requires the approved cleanup policy")
             provider = StagingCleanupProvider.connect(
@@ -570,6 +628,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
             if selected.operation == "recover":
                 _recover(context, store, readback, provider)
+            elif selected.operation == "refresh":
+                _refresh_protection_after_publication(
+                    context, store, readback, provider, diagnostics
+                )
             else:
                 _update_protection(
                     context,

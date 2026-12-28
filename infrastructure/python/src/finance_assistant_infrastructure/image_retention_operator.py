@@ -9,10 +9,10 @@ import stat
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, TextIO
+from typing import Any, Literal, TextIO, cast
 from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
@@ -54,6 +54,8 @@ from finance_assistant_infrastructure.image_retention import (
 from finance_assistant_infrastructure.image_retention_cleanup_provider import (
     CleanupError,
     CleanupPolicy,
+    ImageVersion,
+    Package,
     StagingCleanupProvider,
     VersionedProtection,
 )
@@ -155,6 +157,7 @@ class ProtectionSnapshot(BaseModel):
     review: ProtectionReview
     registry_bindings_digest: Digest
     runtime_bindings_digest: Digest
+    registry_versions: tuple[ImageVersion, ...] | None = None
 
 
 class SharedProtectionRecord(BaseModel):
@@ -433,6 +436,18 @@ def _registry_bindings_digest(inventory: dict[str, tuple[RegistryImage, ...]]) -
     )
 
 
+def _registry_versions(inventory: dict[str, tuple[RegistryImage, ...]]) -> tuple[ImageVersion, ...]:
+    """Keep only exact digest and tag membership so a later publication can prove its delta."""
+
+    return tuple(
+        ImageVersion(
+            package=cast(Package, package), digest=image.digest, tags=tuple(sorted(image.tags))
+        )
+        for package in PACKAGE_NAMES
+        for image in sorted(inventory[package], key=lambda image: image.digest)
+    )
+
+
 def _runtime_bindings_digest(runtime: RuntimeSnapshot) -> str:
     """Bind shared protection to live image references, excluding unrelated metadata updates."""
 
@@ -538,6 +553,26 @@ def _verify_protection_references(
         raise diagnostics.unexpected("verify-protection-references", error) from error
 
 
+def _shared_snapshot(
+    version: VersionedProtection | None, scope: RegistryScope
+) -> ProtectionSnapshot:
+    """Decode the live shared record and refuse missing, invalidated, or out-of-scope coverage."""
+
+    if version is None:
+        raise RetentionReadbackError("shared registry protection review is missing")
+    try:
+        record = SharedProtectionRecord.model_validate(version.document)
+    except ValidationError as error:
+        raise RetentionReadbackError("shared registry protection record is invalid") from error
+    if record.repository != scope.repository or (
+        record.snapshot is not None and not record.snapshot.review.matches(scope)
+    ):
+        raise RetentionReadbackError("shared registry protection belongs to another scope")
+    if record.snapshot is None:
+        raise RetentionReadbackError("shared registry protection was invalidated")
+    return record.snapshot
+
+
 def _read_protection_review(
     store: OperatorRecordStore,
     context: ReviewContext,
@@ -553,17 +588,8 @@ def _read_protection_review(
     """Read and validate one shared generation against the verified registry and lifecycle facts."""
 
     version = read_protection() if read_protection is not None else None
-    if version is None:
-        raise RetentionReadbackError("shared registry protection review is missing")
-    try:
-        record = SharedProtectionRecord.model_validate(version.document)
-    except ValidationError as error:
-        raise RetentionReadbackError("shared registry protection record is invalid") from error
-    if record.repository != context.scope.repository:
-        raise RetentionReadbackError("shared registry protection belongs to another scope")
-    snapshot = record.snapshot
-    if snapshot is None:
-        raise RetentionReadbackError("shared registry protection was invalidated")
+    snapshot = _shared_snapshot(version, context.scope)
+    assert version is not None
     if snapshot.registry_bindings_digest != registry_digest:
         raise RetentionReadbackError(
             "registry digest or tag bindings changed since protection review"
@@ -612,6 +638,133 @@ def _capture_protection_snapshot(
         review=review,
         registry_bindings_digest=_registry_bindings_digest(inventory),
         runtime_bindings_digest=_runtime_bindings_digest(runtime),
+        registry_versions=_registry_versions(inventory),
+    )
+
+
+def _published_manifest_digests(images: dict[str, RegistryImage], root: str) -> set[str]:
+    """Find the publication digest and its children linked by manifest digest."""
+
+    pending = {root}
+    published: set[str] = set()
+    while pending:
+        digest = pending.pop()
+        image = images.get(digest)
+        if image is None:
+            raise RetentionReadbackError("published manifest relationships are incomplete")
+        published.add(digest)
+        pending.update(set(image.children) - published)
+    return published
+
+
+def _verify_publication_delta(
+    context: ReviewContext,
+    inventory: dict[str, tuple[RegistryImage, ...]],
+    snapshot: ProtectionSnapshot,
+    registry_digest: str,
+) -> None:
+    """Prove that only the selected publication's manifests and revision tags were added.
+
+    Reconstruct the approved inventory using its digest and tag membership. The old fingerprint
+    must still match, including the metadata of all existing manifests. The only mutable input to
+    that reconstruction is the exact source revision tag, which may be added on the verified
+    publication digest. A legacy record without membership can only cover an unchanged registry.
+    """
+
+    if registry_digest == snapshot.registry_bindings_digest:
+        if (
+            snapshot.registry_versions is not None
+            and snapshot.registry_versions != _registry_versions(inventory)
+        ):
+            raise RetentionReadbackError("shared protection registry membership disagrees")
+        return
+    if snapshot.registry_versions is None:
+        raise RetentionReadbackError("shared protection needs a reviewed registry baseline")
+
+    source_tag = context.intent.application_source_revision
+    previous: dict[str, tuple[RegistryImage, ...]] = {}
+    for package, reference in _application_images(context.publication):
+        root = reference.rsplit("@", 1)[1]
+        current = {row.digest: row for row in inventory[package]}
+        published = _published_manifest_digests(current, root)
+        baseline: list[RegistryImage] = []
+        for version in snapshot.registry_versions:
+            if version.package != package:
+                continue
+            row = current.pop(version.digest, None)
+            if row is None:
+                raise RetentionReadbackError("a reviewed registry digest was removed")
+            expected_tags = set(version.tags)
+            if row.digest == root and source_tag in row.tags:
+                expected_tags.add(source_tag)
+            if set(row.tags) != expected_tags:
+                raise RetentionReadbackError(
+                    "registry tags changed outside the verified publication"
+                )
+            baseline.append(replace(row, tags=version.tags))
+        if any(
+            row.digest not in published or row.tags != ((source_tag,) if row.digest == root else ())
+            for row in current.values()
+        ):
+            raise RetentionReadbackError(
+                "registry manifests changed outside the verified publication"
+            )
+        previous[package] = tuple(baseline)
+
+    if _registry_bindings_digest(previous) != snapshot.registry_bindings_digest:
+        raise RetentionReadbackError("reviewed registry manifest metadata changed")
+
+
+def _capture_publication_refresh(
+    store: OperatorRecordStore,
+    context: ReviewContext,
+    provider: StagingReadback,
+    diagnostics: OperatorDiagnostics,
+    previous: ProtectionSnapshot,
+) -> ProtectionSnapshot:
+    """Build a new protection snapshot from one verified publication and unchanged lifecycle facts.
+
+    Read the exact staging registry and runtime without writing. Recheck the existing lifecycle
+    declarations and pins, carry them forward, and add the selected publication as pending. Refuse
+    any other change, incomplete evidence, or an unsafe repository policy. Keep the review's
+    original approval time and roles. A caller must recheck and publish under the shared lock.
+    """
+
+    if not provider.repository(require_manual_cleanup=True).immutable_tags:
+        raise RetentionReadbackError(
+            "staging immutability requires recovery before protection refresh"
+        )
+    inventory = provider.inventory()
+    _publication_protection(context.intent, context.publication, inventory, "selected publication")
+    registry_digest = _registry_bindings_digest(inventory)
+    _verify_publication_delta(context, inventory, previous, registry_digest)
+    runtime = provider.runtime()
+    runtime_digest = _runtime_bindings_digest(runtime)
+    if runtime_digest != previous.runtime_bindings_digest:
+        raise RetentionReadbackError("live runtime references changed since protection review")
+    pins_digest, _ = read_retention_pins(store, context.scope, inventory, diagnostics)
+    review = previous.review
+    if not any(
+        binding.deployment_id == context.intent.deployment_id for binding in review.deployments
+    ):
+        binding = ReviewedDeployment(
+            deployment_id=context.intent.deployment_id,
+            image_publication_digest=document_digest(context.publication),
+            purpose="pending",
+        )
+        review = review.model_copy(update={"deployments": (*review.deployments, binding)})
+    _, active = _verify_protection_references(
+        store, context, provider, inventory, review, diagnostics, pins_digest
+    )
+    if not active and any(
+        item.reason == "observed Cloud Run revision" for item in runtime.bindings
+    ):
+        raise RetentionReadbackError("an active Registration Generation has not been accounted for")
+    return ProtectionSnapshot(
+        review=review,
+        registry_bindings_digest=registry_digest,
+        runtime_bindings_digest=runtime_digest,
+        registry_versions=_registry_versions(inventory),
     )
 
 

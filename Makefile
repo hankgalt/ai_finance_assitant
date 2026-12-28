@@ -26,7 +26,7 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-image-retention-review \
 	app-platform-image-retention-guard app-platform-image-retention-cleanup \
 	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
-	app-platform-image-retention-protection-invalidate \
+	app-platform-image-retention-protection-invalidate app-platform-image-retention-protection-refresh \
 	app-platform-attachments-readback deploy-prepare-finance \
 	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
@@ -54,7 +54,7 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-image-retention-review \
 	app-platform-image-retention-guard app-platform-image-retention-cleanup \
 	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
-	app-platform-image-retention-protection-invalidate \
+	app-platform-image-retention-protection-invalidate app-platform-image-retention-protection-refresh \
 	app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
@@ -531,6 +531,10 @@ app-platform-image-retention-protection-publish:
 app-platform-image-retention-protection-invalidate:
 	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup invalidate $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
+## Carry shared staging protection forward for a verified image publication.
+app-platform-image-retention-protection-refresh:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup refresh $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
 ## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
 app-platform-image-retention-check:
 	cd infrastructure/python && uv run pytest -q tests/test_image_retention.py
@@ -566,6 +570,7 @@ deploy-prepare-finance:
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
 	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-image-retention-protection-refresh DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-image-retention-cleanup DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"

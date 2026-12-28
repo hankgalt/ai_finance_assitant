@@ -91,11 +91,12 @@ policy change and the same retention and protection checks.
 | Make task | Behavior |
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
-| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Invoke the shared staging cleanup flow after successful publication or verified reuse and before foundation. A declined approval skips cleanup and continues deployment. |
+| `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Refresh shared protection for verified publication changes, then invoke staging cleanup before foundation. A declined removal approval skips cleanup and continues deployment. |
 | `app-platform-image-retention-review` | Standalone read-only review with optional evidence saving. Default to the serving staging deployment, show its ID and each reference image first, and collect fresh registry, runtime, pin, and lifecycle evidence. |
 | `app-platform-image-retention-cleanup` | Standalone task. Use a valid published staging Candidate or Release to derive scope, show the grouped review with the exact proposed removals, then ask for HO approval. On decline, exit successfully with cleanup skipped. On approval, invoke the same deletion and policy-restoration flow as deployment. |
 | `app-platform-image-retention-guard` | Check the selected staging registry for an outstanding reservation and verify immutable tags when the cleanup policy is configured. Deployment supplies its own transaction before publication. |
 | `app-platform-image-retention-protection-publish` | Reconcile the local draft with current registry, runtime and lifecycle references. On explicit approval, conditionally publish the shared generation under the staging lock. |
+| `app-platform-image-retention-protection-refresh` | Carry forward the reviewed generation after one verified publication. Under the staging lock, prove the publication accounts for the entire registry change set and add its pending reference. Unexpected changes require a new reviewed snapshot. |
 | `app-platform-image-retention-protection-invalidate` | Conditionally replace the shared review with an invalidation generation before a lifecycle change that other operators cannot observe in registry or runtime readback. |
 | `app-platform-image-retention-recover` | Review the exact outstanding reservation and require HO confirmation before restoring tag immutability. Verify retained digests and tags before releasing the reservation. |
 | `app-platform-deployment-status` | Identify the Finance staging deployment serving on Cloud Run while reviewing protection. Derive its target pair from local Finance operator records and match both serving revisions and images to one transaction. Report its source, acceptance, and recorded qualification. The task supplies a deployment ID for review and creates no registry-wide protection declaration. |
@@ -169,6 +170,15 @@ for the dedicated bucket and scoped identity. The setup is independent of Terraf
    or the exact transaction selected by `DEPLOYMENT_ID`. The deployment path uses its own successful
    publication or revalidation before foundation. A failed or disproven publication stops
    deployment before its next mutation.
+   After publication, the deployment path checks whether the shared record can be advanced. Use
+   its saved digest and tag membership to reconstruct the prior registry fingerprint from live
+   readback. Permit only the publication's exact revision tags and new manifests linked by digest
+   to its verified application images. Carry forward the existing lifecycle and pin protections
+   and add the exact publication as pending if it is absent. Recheck the observations and previous
+   generation under the same staging lock before the conditional write. A legacy generation that
+   already differs from the registry needs a fresh operator-reviewed baseline. Any unrelated
+   drift leaves coverage withheld and requires the ordinary protection review. Refresh grants no
+   removal authority.
 2. **Show the grouped review and ask for approval.** Verify coverage and present the retained,
    proposed, and withheld versions. Each group has a table with complete tags, full image digests,
    and upload times. Show any temporary policy change in the plan. With no verified proposals,
@@ -265,7 +275,9 @@ the pre-merge Candidate result.
 
 - Run the focused retention check and existing infrastructure and delivery gates. Verify that a
   stable shared generation stays usable over time and that registry binding changes, live reference
-  changes, and conditional generation replacement withhold removals or abort an approval. Test per-package
+  changes, and conditional generation replacement withhold removals or abort an approval. Verify
+  carry-forward for an exact publication and refusal on unrelated drift or a changed generation.
+  Test per-package
   counting and ordering, duplicate tags, wrapper and shared manifests, protected overflow,
   active traffic and tagged revisions, Job and Candidate references, and missing or stale
   retention evidence. Cover unchanged publication, standalone review with optional saving, and

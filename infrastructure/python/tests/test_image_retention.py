@@ -216,15 +216,19 @@ def _review(store: OperatorRecordStore, candidate: operator.ReviewContext) -> Pa
     return path
 
 
-def _shared_review(path: Path, readback: StagingReadback) -> VersionedProtection:
+def _shared_review(
+    path: Path, readback: StagingReadback, *, record_versions: bool = False
+) -> VersionedProtection:
     """Simulate a shared snapshot published against a stable set of protection facts."""
 
+    inventory = readback.inventory()
     record = operator.SharedProtectionRecord(
         repository=SCOPE.repository,
         snapshot=operator.ProtectionSnapshot(
             review=operator.ProtectionReview.model_validate_json(path.read_text(encoding="utf-8")),
-            registry_bindings_digest=operator._registry_bindings_digest(readback.inventory()),
+            registry_bindings_digest=operator._registry_bindings_digest(inventory),
             runtime_bindings_digest=operator._runtime_bindings_digest(readback.runtime()),
+            registry_versions=operator._registry_versions(inventory) if record_versions else None,
         ),
     )
     return VersionedProtection("42", record.model_dump(mode="json"))
@@ -969,6 +973,9 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
         'TERRAFORM_LAYER="bootstrap"'
     )
     assert rendered.index("app-platform-images-publish") < rendered.index(
+        "app-platform-image-retention-protection-refresh"
+    )
+    assert rendered.index("app-platform-image-retention-protection-refresh") < rendered.index(
         "app-platform-image-retention-cleanup"
     )
     assert rendered.index("app-platform-image-retention-cleanup") < rendered.index(
@@ -976,7 +983,7 @@ def test_deploy_prepare_finance_reviews_after_publication_before_foundation() ->
     )
 
 
-@pytest.mark.parametrize("stopped_by", [None, "guard", "cleanup"])
+@pytest.mark.parametrize("stopped_by", [None, "guard", "protection-refresh", "cleanup"])
 def test_make_deployment_respects_retention_result(
     stopped_by: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1030,6 +1037,7 @@ def test_retention_make_tasks_pass_the_operator_limit(
         ("recover", "recover"),
         ("protection-publish", "protect"),
         ("protection-invalidate", "invalidate"),
+        ("protection-refresh", "refresh"),
     ],
 )
 @pytest.mark.parametrize("deployment_id", [None, "synthetic"])
@@ -1416,6 +1424,118 @@ def test_shared_protection_updates_use_a_new_generation_under_the_cleanup_lock(
         assert package.blockers == (
             ("shared registry protection was invalidated",) if operation == "invalidate" else ()
         )
+
+
+@pytest.mark.parametrize(
+    "drift, expected",
+    [
+        (None, None),
+        ("tag-only", None),
+        ("tag", "registry tags changed outside the verified publication"),
+        ("manifest", "registry manifests changed outside the verified publication"),
+        ("removed", "a reviewed registry digest was removed"),
+        ("runtime", "live runtime references changed since protection review"),
+        ("legacy", "shared protection needs a reviewed registry baseline"),
+        ("protection-replaced", "shared protection generation changed before the refresh"),
+    ],
+)
+def test_publication_refresh_carries_protection_forward_only_for_verified_changes(
+    drift: str | None,
+    expected: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Run the deployment's refresh command on synthetic publication and coordination evidence."""
+
+    class ReaderWithPublicationChildren(CleanupReader):
+        """Expose exact child manifests of each publication once its root appears."""
+
+        hide_revision_tags = False
+
+        def get(self, provider: Provider, path: str, query: Mapping[str, str]) -> dict[str, Any]:
+            """Preserve the fake readback except for children linked by the publication root."""
+
+            document = super().get(provider, path, query)
+            if self.hide_revision_tags and path.endswith("/tags"):
+                document["tags"] = [
+                    tag for tag in document["tags"] if not tag["name"].endswith(f"/tags/{SOURCE}")
+                ]
+            if path != f"{REGISTRY}/dockerImages":
+                return document
+            package = FRONTEND if "pageToken" in query else BACKEND
+            parent = _digest(17 if package == FRONTEND else 7)
+            child = _digest(117 if package == FRONTEND else 107)
+            for row in document["dockerImages"]:
+                if row["uri"].endswith(parent):
+                    row["mediaType"] = "application/vnd.oci.image.index.v1+json"
+                    row["imageManifests"] = [{"digest": child}]
+                    document["dockerImages"].append(
+                        {
+                            "uri": f"{SCOPE.root}/{package}@{child}",
+                            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+                            "uploadTime": row["uploadTime"],
+                        }
+                    )
+                    break
+            return document
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    draft = _review(store, _transaction(store, kind="candidate", revision=1))
+    policy = _cleanup_policy()
+    _write(draft.with_name("cleanup.v1.json"), policy.model_dump(mode="json"))
+    reader = ReaderWithPublicationChildren(deleted={_digest(7), _digest(17)})
+    if drift == "tag-only":
+        reader.deleted.clear()
+        reader.hide_revision_tags = True
+    if drift == "manifest":
+        reader.deleted.add(_digest(6))
+    readback = StagingReadback(SCOPE, reader)
+    prior = _shared_review(draft, readback, record_versions=drift != "legacy")
+    mutation = CleanupMutations(reader, policy, prior, failure=drift or "")
+    reader.deleted.clear()
+    reader.hide_revision_tags = False
+    if drift == "removed":
+        reader.deleted.add(_digest(6))
+    reader.retagged = drift == "tag"
+    reader.live = drift == "runtime"
+    monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
+    monkeypatch.setattr(StagingCleanupProvider, "connect", lambda *_args: mutation)
+
+    arguments = ["refresh", "--deployment-id", context.intent.deployment_id]
+    result = cleanup.main(arguments)
+    if drift == "protection-replaced":
+        assert result == 2 and mutation.calls == ["acquire", "release"]
+    elif expected is not None:
+        assert result == 0 and not mutation.calls and mutation.protection == prior
+    else:
+        assert result == 0 and mutation.calls == ["acquire", "write-protection", "release"]
+        fresh = operator._shared_snapshot(mutation.protection, SCOPE)
+        baseline = operator._shared_snapshot(prior, SCOPE)
+        assert fresh.review.reviewed_at == baseline.review.reviewed_at
+        assert fresh.review.deployments[:-1] == baseline.review.deployments
+        assert fresh.review.deployments[-1] == operator.ReviewedDeployment(
+            purpose="pending",
+            deployment_id=context.intent.deployment_id,
+            image_publication_digest=document_digest(context.publication),
+        )
+        preview = operator.preview(
+            context,
+            store,
+            readback,
+            OperatorDiagnostics("publication-refresh"),
+            clock=lambda: NOW,
+            read_protection=mutation.read_protection,
+        )
+        assert preview.protection_review_generation == "43"
+        assert all(not package.blockers for package in preview.packages)
+        assert cleanup.main(arguments) == 0
+        assert mutation.calls == ["acquire", "write-protection", "release"]
+    if expected is not None:
+        assert expected in capsys.readouterr().err
+    assert reader.immutable and mutation.active is None
 
 
 @pytest.mark.parametrize("record_available", [True, False])
