@@ -943,7 +943,8 @@ digests. New handoffs default to `unlisted`. To list Finance in the public catal
 make app-platform-handoff-create DEPLOYMENT_ID=<id> CATALOGUE_VISIBILITY=listed
 ```
 
-The command shows the selected visibility and Platform posture before asking `y/N` to create
+Finance deployment approval prompts are separated from surrounding output by blank lines.
+The handoff command shows the selected visibility and Platform posture before asking `y/N` to create
 `handoff/application-handoff-request.v1.json`. A rerun without a selection uses the visibility in
 the existing request. Matching content reports `unchanged`, and a conflicting selection is refused.
 To change visibility after creation, use a new deployment and its reviewed registration generation.

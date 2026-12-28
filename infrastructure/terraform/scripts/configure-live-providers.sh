@@ -84,8 +84,9 @@ pause() {
 # confirm "question" is a y/N gate; returns success on yes.
 confirm() {
   local reply=""
-  printf '  %s? %s [y/N] ' "$YELLOW" "$1"
+  printf '\n  %s? %s [y/N] ' "$YELLOW" "$1"
   read -r reply || true
+  printf '\n'
   [[ "$reply" =~ ^[Yy] ]]
 }
 

@@ -44,6 +44,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -396,7 +397,7 @@ def _bootstrap_url(challenge: str) -> str:
 
 def _confirm(prompt: str, diagnostics: OperatorDiagnostics) -> bool:
     try:
-        return input(prompt).strip().lower() in {"y", "yes"}
+        return read_approval(prompt).strip().lower() in {"y", "yes"}
     except (EOFError, KeyboardInterrupt):
         return False
     except Exception as error:

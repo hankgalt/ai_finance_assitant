@@ -33,6 +33,20 @@ _DIAGNOSTIC_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 _ERROR_TYPE_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,127}$")
 
 
+def read_approval(message: str, *, read: Callable[[str], str] | None = None) -> str:
+    """Read one operator response with blank lines around the prompt on the terminal.
+
+    Keep the caller's prompt text, input adapter, and validation. Write spacing to stderr and
+    return the raw answer unchanged. EOF and interruption propagate to the caller's approval gate.
+    """
+
+    print(file=sys.stderr, flush=True)
+    try:
+        return (input if read is None else read)(message)
+    finally:
+        print(file=sys.stderr, flush=True)
+
+
 def _diagnostic_id() -> str:
     """Return one opaque correlation identifier without external access."""
 

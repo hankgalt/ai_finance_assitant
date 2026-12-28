@@ -22,6 +22,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
     record_entrypoint_failure,
 )
 from finance_assistant_infrastructure.operator_records import (
@@ -920,7 +921,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
             )
             try:
                 approved = (
-                    input("Install and verify these base grants with temporary elevation? [y/N] ")
+                    read_approval(
+                        "Install and verify these base grants with temporary elevation? [y/N] "
+                    )
                     .strip()
                     .lower()
                 )
@@ -934,7 +937,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
             for line in policy.splitlines():
                 print(f"  {line}", file=sys.stderr)
             try:
-                sql_approved = input("Execute exactly this role policy? [y/N] ").strip().lower()
+                sql_approved = (
+                    read_approval("Execute exactly this role policy? [y/N] ").strip().lower()
+                )
             except (EOFError, KeyboardInterrupt):
                 sql_approved = ""
             if sql_approved not in {"y", "yes"}:

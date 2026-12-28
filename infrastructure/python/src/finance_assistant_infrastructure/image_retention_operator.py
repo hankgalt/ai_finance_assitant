@@ -1033,11 +1033,13 @@ def _acknowledge() -> bool:
 
     if not sys.stdin.isatty():
         return False
-    print("Save the read-only retention preview? [y/N] ", end="", file=sys.stderr, flush=True)
+    print("\nSave the read-only retention preview? [y/N] ", end="", file=sys.stderr, flush=True)
     try:
         return input().strip().lower() in {"y", "yes"}
     except EOFError:
         return False
+    finally:
+        print(file=sys.stderr, flush=True)
 
 
 def _json_default(value: object) -> str:

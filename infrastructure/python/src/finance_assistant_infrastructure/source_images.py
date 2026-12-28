@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 from finance_assistant_infrastructure.image_publication import load_image_policy
-from finance_assistant_infrastructure.operator_diagnostics import record_entrypoint_failure
+from finance_assistant_infrastructure.operator_diagnostics import (
+    read_approval,
+    record_entrypoint_failure,
+)
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
     OperatorRecordError,
@@ -416,7 +419,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
         except SourceImageDispatchApprovalRequired:
             _print_dispatch_preview(context)
             try:
-                approved = input("Create these exact source images? [y/N] ").strip().lower()
+                approved = read_approval("Create these exact source images? [y/N] ").strip().lower()
             except (EOFError, KeyboardInterrupt):
                 approved = ""
             if approved not in {"y", "yes"}:

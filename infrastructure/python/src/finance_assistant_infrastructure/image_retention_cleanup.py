@@ -64,6 +64,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     OperatorRecordError,
@@ -369,7 +370,7 @@ def _confirm(message: str, expected: str) -> bool:
     if not sys.stdin.isatty():
         return False
     try:
-        answer = input(message).strip()
+        answer = read_approval(message).strip()
     except EOFError:
         return False
     return answer.lower() in {"y", "yes"} if expected == "y" else answer == expected

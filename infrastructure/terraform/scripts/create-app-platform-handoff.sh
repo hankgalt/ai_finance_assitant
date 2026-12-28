@@ -220,9 +220,10 @@ This creates one owner-private immutable local Application Handoff Request from 
 api/web readback. It does not register the application, activate a route, or mutate cloud or App
 Platform state.
 EOF
-printf 'Create this immutable Application Handoff Request? [y/N] ' >&2
+printf '\nCreate this immutable Application Handoff Request? [y/N] ' >&2
 reply=""
 read -r reply || true
+printf '\n' >&2
 if [[ ! "$reply" =~ ^[Yy]$ ]]; then
   echo "Finance handoff creation cancelled; no request was created" >&2
   exit 1

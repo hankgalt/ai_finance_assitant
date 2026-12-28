@@ -33,6 +33,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
     record_entrypoint_failure,
 )
 from finance_assistant_infrastructure.operator_records import (
@@ -286,7 +287,7 @@ def deploy_layer(
 
 def _accept(prompt: str) -> bool:
     try:
-        answer = input(prompt)
+        answer = read_approval(prompt)
     except (EOFError, KeyboardInterrupt):
         return False
     return answer.strip().lower() in {"y", "yes"}

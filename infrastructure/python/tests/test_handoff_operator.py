@@ -121,7 +121,7 @@ def test_handoff_creation_requires_approval_and_uses_transaction_inputs(tmp_path
     declined = _run(environment, "n\n")
 
     assert declined.returncode == 1
-    assert "Create this immutable Application Handoff Request?" in declined.stderr
+    assert "\n\nCreate this immutable Application Handoff Request? [y/N] \n" in declined.stderr
     assert "Platform source authority: candidate" in declined.stderr
     assert "Platform qualification status: unqualified" in declined.stderr
     assert "Catalogue visibility: unlisted" in declined.stderr

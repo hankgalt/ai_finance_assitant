@@ -58,6 +58,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -1253,7 +1254,7 @@ def _approve_preflight_record(path: Path, records_root: Path) -> bool:
     relative_path = path.relative_to(records_root)
     print(f"Historical preflight record: {relative_path}", file=sys.stderr)
     try:
-        answer = input("Create this preflight operator record? [y/N] ")
+        answer = read_approval("Create this preflight operator record? [y/N] ")
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}
@@ -1409,7 +1410,7 @@ def _profile_prompt(message: str) -> str:
     """Read one deployment-profile decision while preserving interrupts as native control flow."""
 
     try:
-        return input(message)
+        return read_approval(message) if message.rstrip().endswith("[y/N]") else input(message)
     except EOFError as error:
         raise DeploymentProfileError(
             "deployment profile is unresolved; provide an explicit mode or answer the prompt"

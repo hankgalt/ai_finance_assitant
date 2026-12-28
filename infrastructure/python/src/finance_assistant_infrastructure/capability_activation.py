@@ -44,6 +44,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -415,8 +416,9 @@ def resolve_enabled_secret_version(
             "it into this process or store it in the repository, Terraform, or GitHub.",
             file=sys.stderr,
         )
-        browser_approval = prompt(
-            f"Open the exact {provider} GCP Secret Manager versions page in your browser? [y/N] "
+        browser_approval = read_approval(
+            f"Open the exact {provider} GCP Secret Manager versions page in your browser? [y/N] ",
+            read=prompt,
         )
         if browser_approval.strip().lower() not in {"y", "yes"}:
             raise CapabilityActivationError(
@@ -431,8 +433,9 @@ def resolve_enabled_secret_version(
             f"Create one enabled {provider} provider-credential version in the opened page.",
             file=sys.stderr,
         )
-        answer = prompt(
-            f"Continue after creating an enabled {provider} Secret Manager version? [y/N] "
+        answer = read_approval(
+            f"Continue after creating an enabled {provider} Secret Manager version? [y/N] ",
+            read=prompt,
         )
         if answer.strip().lower() not in {"y", "yes"}:
             raise CapabilityActivationError("provider secret materialization was not approved")
@@ -649,9 +652,10 @@ def _confirm_current_requirements(
         f"monthly hard limit=${requirements.model.monthly_usd_hard_limit}",
         file=sys.stderr,
     )
-    if prompt(
+    if read_approval(
         "Confirm current OpenAI terms, permitted application data, storage/training posture, "
-        "and provider-side cost ceiling? [y/N] "
+        "and provider-side cost ceiling? [y/N] ",
+        read=prompt,
     ).strip().lower() not in {"y", "yes"}:
         raise CapabilityActivationError("current OpenAI requirements were not confirmed")
     print(
@@ -663,9 +667,10 @@ def _confirm_current_requirements(
         f"${requirements.market.monthly_usd_hard_limit}; no overage",
         file=sys.stderr,
     )
-    if prompt(
+    if read_approval(
         "Confirm current market-data owner-only rights, display/retention restrictions, request "
-        "limits, and no-overage posture? [y/N] "
+        "limits, and no-overage posture? [y/N] ",
+        read=prompt,
     ).strip().lower() not in {"y", "yes"}:
         raise CapabilityActivationError("current market-data requirements were not confirmed")
     print(
@@ -677,9 +682,10 @@ def _confirm_current_requirements(
         f"${requirements.news.monthly_usd_hard_limit}; no pay-as-you-go",
         file=sys.stderr,
     )
-    if prompt(
+    if read_approval(
         "Confirm current Tavily attribution/retention restrictions, prohibition on personal "
-        "context, credits, and no-pay-as-you-go posture? [y/N] "
+        "context, credits, and no-pay-as-you-go posture? [y/N] ",
+        read=prompt,
     ).strip().lower() not in {"y", "yes"}:
         raise CapabilityActivationError("current Tavily requirements were not confirmed")
 
@@ -917,8 +923,9 @@ def activate_live_provider_capability(
         file=sys.stderr,
     )
     print(json.dumps(_activation_review_document(record), indent=2), file=sys.stderr)
-    if prompt(
-        "Create this live-provider capability activation record? [y/N] "
+    if read_approval(
+        "Create this live-provider capability activation record? [y/N] ",
+        read=prompt,
     ).strip().lower() not in {
         "y",
         "yes",

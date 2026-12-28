@@ -22,6 +22,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -547,7 +548,7 @@ def _accept(prompt: str) -> bool:
     """Accept one operator action only after an explicit affirmative response."""
 
     try:
-        return input(prompt).strip().lower() in {"y", "yes"}
+        return read_approval(prompt).strip().lower() in {"y", "yes"}
     except (EOFError, KeyboardInterrupt):
         return False
 
