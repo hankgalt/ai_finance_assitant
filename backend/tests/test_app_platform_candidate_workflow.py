@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WIZARD = REPO_ROOT / "infrastructure/terraform/scripts/app-platform-candidate.sh"
@@ -43,16 +46,20 @@ def test_candidate_wizard_uses_the_unchanged_shared_library_and_six_stages() -> 
     assert syntax.returncode == 0, syntax.stderr
 
 
-def test_candidate_wizard_reads_intent_result_from_dedicated_machine_channel(
+@pytest.mark.parametrize("visibility", [None, "listed", "unlisted", "public"])
+def test_candidate_make_workflow_forwards_visibility_and_reads_private_intent_result(
     tmp_path: Path,
+    visibility: str | None,
 ) -> None:
-    """Presentation noise must never enter the JSON document parsed after intent creation."""
+    """Run the public Make entry point with fake delegates and an isolated operator record."""
 
+    make = shutil.which("make")
+    assert make is not None
     repository = tmp_path / "repository"
     script = repository / "infrastructure/terraform/scripts/app-platform-candidate.sh"
     script.parent.mkdir(parents=True)
-    script.write_text(WIZARD.read_text(encoding="utf-8"), encoding="utf-8")
-    script.chmod(0o700)
+    _write_executable(script, WIZARD.read_text(encoding="utf-8"))
+    shutil.copyfile(REPO_ROOT / "Makefile", repository / "Makefile")
     bundle = tmp_path / "integration-bundle.v3.json"
     bundle.write_text("{}\n", encoding="utf-8")
     tools = tmp_path / "bin"
@@ -61,6 +68,7 @@ def test_candidate_wizard_reads_intent_result_from_dedicated_machine_channel(
     record_directory = f"staging/candidate/{deployment_id}"
     make_adapter = """#!/usr/bin/env bash
 set -euo pipefail
+printf 'fake Finance delegate called\\n'
 case " $* " in
   *" app-platform-candidate-runs-preflight "*)
     for argument in "$@"; do
@@ -96,6 +104,11 @@ case " $* " in
     fi
     ;;
   *" app-platform-handoff-create "*)
+    for argument in "$@"; do
+      case "$argument" in
+        CATALOGUE_VISIBILITY=*) printf 'Handoff argument %s\\n' "$argument" ;;
+      esac
+    done
     handoff="$FAKE_REPO_ROOT/.operator-records/$FAKE_RECORD_DIRECTORY/handoff"
     printf '{}\\n' > "$handoff/application-handoff-request.v1.json"
     ;;
@@ -105,20 +118,27 @@ esac
     for tool in ("git", "gh", "gcloud", "terraform", "docker"):
         _write_executable(tools / tool, "#!/usr/bin/env bash\nexit 0\n")
     environment = dict(os.environ)
+    environment.pop("CATALOGUE_VISIBILITY", None)
+    environment.pop("MAKEFLAGS", None)
     environment["FAKE_DEPLOYMENT_ID"] = deployment_id
     environment["FAKE_RECORD_DIRECTORY"] = record_directory
     environment["FAKE_REPO_ROOT"] = str(repository)
     environment["PATH"] = f"{tools}{os.pathsep}{environment['PATH']}"
 
+    arguments = [
+        make,
+        "--no-print-directory",
+        "app-platform-candidate",
+        "QUALIFICATION_KIND=candidate",
+        "TARGET_ENVIRONMENT=staging",
+        f"INTEGRATION_BUNDLE={bundle}",
+        "INTEGRATION_BUNDLE_DIGEST=sha256:" + "a" * 64,
+    ]
+    if visibility is not None:
+        arguments.append(f"CATALOGUE_VISIBILITY={visibility}")
     completed = subprocess.run(
-        [
-            "bash",
-            str(script),
-            "candidate",
-            "staging",
-            str(bundle),
-            "sha256:" + "a" * 64,
-        ],
+        arguments,
+        cwd=repository,
         input="\n",
         env=environment,
         check=False,
@@ -127,8 +147,15 @@ esac
         timeout=10,
     )
 
+    if visibility == "public":
+        assert completed.returncode == 2, completed.stdout + completed.stderr
+        assert "CATALOGUE_VISIBILITY must be listed or unlisted" in completed.stderr
+        assert "fake Finance delegate called" not in completed.stdout
+        return
+
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "make: Entering directory presentation noise" in completed.stdout
+    assert f"Handoff argument CATALOGUE_VISIBILITY={visibility or ''}\n" in completed.stdout
     assert f"Deployment ID: {deployment_id}" in completed.stdout
     assert "Setup complete" in completed.stdout
 

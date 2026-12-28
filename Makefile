@@ -595,7 +595,8 @@ app-platform-candidate-preflight:
 	$(MAKE) app-platform-infrastructure-check
 	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
 
-## Prepare one Finance-owned deployment and stop at the App Platform handoff boundary.
+## Prepare one Finance-owned deployment with optional CATALOGUE_VISIBILITY and stop at handoff.
+app-platform-candidate: export CATALOGUE_VISIBILITY := $(CATALOGUE_VISIBILITY)
 app-platform-candidate:
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
 	@test -f "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE must identify a regular file" >&2; exit 2)

@@ -652,8 +652,14 @@ make app-platform-candidate \
   QUALIFICATION_KIND=candidate \
   TARGET_ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/absolute/path/to/platform-integration-bundle.v3.json \
-  INTEGRATION_BUNDLE_DIGEST=sha256:<64-lowercase-hex-characters>
+  INTEGRATION_BUNDLE_DIGEST=sha256:<64-lowercase-hex-characters> \
+  CATALOGUE_VISIBILITY=listed
 ```
+
+`CATALOGUE_VISIBILITY` is optional and accepts `listed` or `unlisted`. Omit it to use the `unlisted`
+default for a new handoff. Both values keep Finance admission restricted and Identity Delivery
+required. The wizard validates the selection before preflight and forwards it to the shared handoff
+approval step.
 
 The Platform-produced Integration Bundle and its independently returned digest are prerequisites.
 The wizard runs Finance preflight, creates the immutable Deployment Intent, imports the bundle,

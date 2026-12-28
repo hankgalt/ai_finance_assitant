@@ -357,27 +357,15 @@ reflects no provider values to the terminal. A missing or invalid target yields 
 
 ### Repeatable Candidate transaction
 
-After the M12-W4 implementation revision is committed and pushed, run the owner-driven workflow:
-
-```bash
-make app-platform-candidate
-```
-
-The ten-stage wizard preflights the exact non-`main` revision; receives and application-validates
-the Platform Integration Bundle against the independent digest returned by `platform-outputs`;
-creates one immutable Candidate transaction; uses the intent-bound Make task to reuse, resume, or
-explicitly dispatch and wait for the exact revision source-image workflow;
-creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
-`attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
-release without persisting key payloads; delegates to the separate approval-gated
-`app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
-before executing the exact migration job; compiles the complete
-handoff and stops at the App Platform boundary. Platform registration and read-only registration
-verification are separate operator steps. After the route is active, `make bootstrap-owner` runs
-the standalone one-time application lifecycle with temporary Data API/IAM database access and no
-deployment transaction or App Platform task. Each
-Terraform operation still presents its selected identity, project, source, layer, and effects and
-requires explicit approval before provider access and mutation.
+After committing and pushing the exact Candidate revision, run the
+[Candidate preparation wizard](../python/README.md#finance-deployment-preparation) with the
+Platform Integration Bundle, its independent digest, and optional `CATALOGUE_VISIBILITY`.
+The wizard delegates Finance asset preparation to `deploy-prepare-finance`, then compiles the
+complete handoff and stops at the App Platform boundary. Platform registration and read-only
+registration verification are separate operator steps. After the route is active,
+`make bootstrap-owner` runs the standalone one-time application lifecycle with temporary Data
+API/IAM database access. Each Terraform operation presents its selected identity, project, source,
+layer, and effects and requires explicit approval before provider access and mutation.
 
 The same layer flow is available without the end-to-end wizard:
 

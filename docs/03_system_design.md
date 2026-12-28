@@ -825,8 +825,9 @@ revision, catalogue visibility, Platform posture, generation, and input/output d
 request's visibility. An exact rerun returns `unchanged` without rewriting or prompting, while a
 conflicting durable request fails closed. Registration and qualification verify that the Platform
 Registration Intent matches the Finance handoff's catalogue metadata.
-The Candidate wizard calls that same interface after target readback. This local operation neither
-registers the application nor mutates provider or Platform state.
+`make app-platform-candidate` accepts the same optional `CATALOGUE_VISIBILITY` selection. The wizard
+validates it before preflight and passes it to the same handoff approval after target readback.
+The handoff remains a local operation, with registration handled separately by App Platform.
 
 Finance qualification kind and App Platform source posture are independent facts. A Candidate
 Deployment Intent may consume a staging bundle whose `platform_source_authority` is `candidate`
