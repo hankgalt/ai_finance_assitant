@@ -528,11 +528,12 @@ operator session. [Cloud Storage request preconditions](https://docs.cloud.googl
 ### Approval-gated staging image cleanup
 
 Cleanup uses the selected staging Candidate or Release to select the registry and protect its
-publication.
+publication. See the [BL-004 staging evidence](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
+for verified tagged and untagged batches.
 Before asking the HO to approve the exact removal plan, the cleanup task shows a table under each
 image group with tags, the full `package@sha256:...` label, and upload time. Additional tags appear
-on continuation lines under the same image. An empty plan, a declined prompt, or a non-interactive
-run skips cleanup and leaves shared protection as it was.
+on continuation lines under the same image. An empty plan, a declined removal prompt, or a
+non-interactive run skips deletion. Any separately approved protection renewal remains in effect.
 
 ```bash
 make app-platform-image-retention-cleanup
@@ -596,11 +597,11 @@ and blocks new configured Finance preparations. If the window cannot be maintain
 After removal approval, the task acquires the lock and checks the same plan and shared protection
 generation again before changing registry settings or deleting images. For tagged removals, it
 displays progress when disabling and restoring immutable tags, including restoration after a
-cleanup failure. It verifies the temporary
-setting before deleting by digest, verifies each removal, and verifies the final inventory and
-protected references before releasing the lock. Cleanup is withheld if the staging policy is absent
-or protection coverage is incomplete. A failed or uncertain mutation stops deployment and leaves the
-reservation available for recovery, even when tag immutability was already restored.
+cleanup failure. It verifies the temporary setting before deleting by digest, verifies each removal,
+and verifies the final inventory and protected references before releasing the lock. Cleanup is
+withheld if the staging policy is absent or protection coverage is incomplete. A failed or uncertain
+mutation stops deployment and leaves the reservation available for recovery, even when tag
+immutability was already restored.
 
 If cleanup stops after a mutation or leaves a reservation behind, confirm that the original
 process has stopped and its provider operations have settled. Keep the maintenance window in

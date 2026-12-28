@@ -1,13 +1,13 @@
 # BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Slice 1's read-only preview is implemented, and staging Candidate r45 passed the
-[Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence). Accepted-main Release
-validation follows the preview merge. The staging cleanup and recovery flow is implemented in
-Slices 3 and 4. The dedicated staging bucket and scoped IAM for the lock and protection objects
-are provisioned and verified. The first shared protection generation passed live read-only
-verification. Live removal awaits HO approval of an exact plan.
+**Status** — Staging preview, coordination, and approval-gated cleanup are implemented. Candidate
+r45 passed the [Slice 2 preview gate](#slice-2-staging-candidate-preview-evidence), and four
+approved batches passed [live staging cleanup verification](#slice-4-live-staging-cleanup-evidence).
+The accepted-main staging Release check follows merge. Production remains gated by M13.
 
-**Branch** — Keep BL-004 slice commits on `feat/image-retention-review`, targeting `main`.
+**Branch** — `feat/image-retention-review` targets `main` through
+[PR #156](https://github.com/hankgalt/ai_finance_assistant/pull/156). The PR was open at the
+reviewed head `527f39404e3ccd3c746aa17c801a8de34b9fff91`.
 
 [Backlog entry](../../06_backlog.md#bl-004--operator-reviewed-artifact-registry-image-retention) ·
 [Delivery scope and sequencing](../../04_implementation_plan.md#selected-delivery-maintenance) ·
@@ -17,10 +17,10 @@ verification. Live removal awaits HO approval of an exact plan.
 
 Provide a standalone cleanup task and run the same review and execution flow in each eligible
 Finance deployment cycle after publishing or revalidating the exact images and before applying the
-foundation layer. The first delivery is read-only. It uses a staging Candidate on the exact
-clean, pushed work branch, with a staging Release check after merge. A later staging slice enables
-removal only after the Human Operator (HO) approves the exact removal plan. Image publication,
-shared protection publication, saving the report, and removal have separate approval boundaries.
+foundation layer. The initial read-only preview passed its gate on an exact clean, pushed
+staging Candidate. The staging cleanup slice removes images only after the Human Operator (HO)
+approves the exact removal plan. Image publication, shared protection publication or renewal,
+saving the report, and removal have separate approval boundaries.
 [Finance deployment entry points](../../../Makefile) · [Image publication](../../../infrastructure/python/src/finance_assistant_infrastructure/image_publication.py)
 
 The design follows PR-018 and QR-015, Finance ownership under ADR-033, and exact Candidate, Release,
@@ -80,10 +80,10 @@ shared generation before changing the reference set. See the
 for the draft, publish, and invalidation steps.
 Missing evidence, ambiguous tags or manifests, or changed generation or traffic results block
 removal proposals for the affected package. A first deployment can report
-no live protection only when provider and lifecycle evidence agree. The review marks
-otherwise eligible tagged versions as blocked while tags are immutable. After staging cleanup is
-enabled, its review can propose those versions subject to the explicitly approved temporary
-policy change and the same retention and protection checks.
+no live protection only when provider and lifecycle evidence agree. The standalone review marks
+otherwise eligible tagged versions as blocked while tags are immutable. The staging cleanup task
+can propose those versions subject to the explicitly approved temporary policy change and the same
+retention and protection checks.
 [Artifact Registry tag rules](https://docs.cloud.google.com/artifact-registry/docs/docker/names#container_image_versions)
 
 ## Make tasks and module responsibilities
@@ -228,7 +228,7 @@ publication and qualification records and append outcomes per attempt.
 | 1. Staging preview implementation | Implemented on the work branch. The deterministic planner, read-only adapters, and standalone review use the same protection inputs. Credential-free tests exercise protected images, incomplete or changed coverage, and skip. |
 | 2. Staging Candidate preview evidence | Passed on the exact clean, pushed staging Candidate r45 before merge. The acknowledged preview verified registry-wide protection coverage and consistent image, tag, settings, and runtime readback. See the [Slice 2 evidence](#slice-2-staging-candidate-preview-evidence). |
 | 3. Staging mutation, exclusion, and recovery design | Keep immutable tags as the Terraform-managed steady state. The HO selected a dedicated Finance staging Cloud Storage bucket and a maintenance window for operations that cannot honor its lock. The separately approved bucket, IAM, and cleanup identity passed the [coordination setup check](#staging-coordination-setup). |
-| 4. Approval-gated staging cleanup | The standalone task and shared deployment flow are implemented. Deterministic tests cover decline, exact approval, drift, deletion, and verified restoration and recovery. Live qualification awaits an exact HO removal approval. |
+| 4. Approval-gated staging cleanup | Implemented and verified for approved tagged and untagged staging batches. Deterministic tests cover independent renewal and removal approvals, declines, drift, deletion, restoration, and interrupted-run recovery. See the [live cleanup evidence](#slice-4-live-staging-cleanup-evidence). |
 | 5. Production adoption | After the M13 operator path and environment are authorized, independently qualify production preview with production records and registry. Production deletion requires its own tag-policy, deletion-identity, exclusion, recovery, and exact removal approvals. |
 
 ## Slice 2 staging Candidate preview evidence
@@ -249,8 +249,8 @@ and `make source-images-create` for the exact source. For r45, the operator ran
 `app-platform-bundle-import`, `app-platform-images-publish`, and
 `app-platform-image-retention-review` through Make with its exact deployment ID. The
 credential-free preflight was selected interactively after an initial invocation stopped at the
-profile prompt. The Candidate stopped after the acknowledged preview, before foundation and
-workload activation. It supplied retention preview evidence for EVAL-21-07/08.
+profile prompt. This preview run stopped after the acknowledgement, before foundation and workload
+activation. It supplied retention preview evidence for EVAL-21-07/08.
 
 The review verified active Release r44, eligible Candidates r35 and r42, pending Candidate r45,
 and the five approved operator pins. The registry scope was
@@ -268,11 +268,15 @@ check remains a separate post-merge gate.
 
 ## Post-merge staging Release check
 
-Run the preview through the staging Release path on the exact accepted `main` revision that contains
-the change. Apply the existing Release source and operator approval gates and record independent
-registry and protection readbacks. Bind the evidence to the accepted source and Release deployment
-ID. Record that result on the BL-004 work branch as a post-merge check. The Slice 2 exit gate uses
-the pre-merge Candidate result.
+Pending merge of [PR #156](https://github.com/hankgalt/ai_finance_assistant/pull/156). The recorded
+cleanup batches are staging Candidate evidence.
+
+Apply the existing staging Release source and operator approval gates on the exact accepted `main`
+revision that contains the change. After verifying publication, run
+`make app-platform-image-retention-review DEPLOYMENT_ID=<release-id>` for that Release. Bind the
+registry and protection readbacks to the accepted source and Release deployment ID. Record the
+result on the BL-004 work branch as a post-merge check. The Slice 2 exit gate uses the pre-merge
+Candidate result.
 
 ## Verification and evidence
 
@@ -318,8 +322,38 @@ local checks with the cleanup changes present.
 | `make app-platform-infrastructure-check` | Six Terraform configurations validated with their backends disabled. Three synthetic plans and 89 additional tests passed. |
 | `make backend-check` | Format, lint, and type checks passed. 593 tests passed, 10 skipped, and 4 were deselected. |
 
-This verifies implementation with deterministic adapters. Live removal and accepted-main staging
-Release validation are pending.
+The later worktree at `527f39404e3ccd3c746aa17c801a8de34b9fff91` passed the following checks.
+The renewal tests verify that the stored generation is available before the report, that removal
+requires its own approval, and that a changed generation invalidates an approved removal plan.
+
+| Command | Result |
+| --- | --- |
+| `make app-platform-image-retention-check` | 104 passed. |
+| `make infrastructure-python-check` | Formatting, lint, and type checks passed. 597 tests passed. |
+| `make delivery-check` | 52 passed. |
+| `make app-platform-contracts-check` | 24 handoff and 5 detachment tests passed. |
+
+At that PR head, GitHub reported 11 successful checks and skipped `build-scan-publish`.
+
+### Slice 4 live staging cleanup evidence
+
+The private cleanup results under each staging Candidate's
+`records/image-retention-cleanup.<attempt-id>.v1.json` bind the deployment ID, Finance source,
+publication, approved plan, and verified result. Each of the four results recorded HO approval,
+verified the exact approved digest removals, and verified that immutable tags were enabled at
+completion. The batches removed 40 distinct digests across the two Finance packages.
+
+| Staging Candidate | Finance source | Recorded UTC | Backend removed | Frontend removed | Tagged digests in batch |
+| --- | --- | --- | ---: | ---: | ---: |
+| `20261227T001225Z-dee4a9a20420-r45` | `dee4a9a2042001b8d555631a7b2a7376b8c3315c` | 2026-12-27 21:35 | 5 | 5 | 10 |
+| `20261228T013244Z-0c0a248eadfe-r47` | `0c0a248eadfe7b4c118723bd3dee1efeab415c7d` | 2026-12-28 01:40 | 5 | 5 | 0 |
+| `20261228T024115Z-bf172f7e6188-r48` | `bf172f7e618867ec8058614c8bdd6dc7a3ee0504` | 2026-12-28 02:48 | 5 | 5 | 10 |
+| `20261228T031555Z-527f39404e3c-r49` | `527f39404e3ccd3c746aa17c801a8de34b9fff91` | 2026-12-28 03:23 | 5 | 5 | 0 |
+
+The tagged batches exercised temporary tag mutability and verified restoration. The untagged
+batches used the existing immutable posture. Candidate r49 reached the Finance handoff with
+`catalogue_visibility=listed`. Its cleanup result and handoff establish Finance preparation
+evidence. Platform registration and Candidate qualification have separate records and gates.
 
 ### Staging coordination setup
 

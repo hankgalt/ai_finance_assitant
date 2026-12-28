@@ -107,12 +107,12 @@ verify the current shared protection generation before displaying proposals, wit
 approval for any renewal. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence
 rules govern this scope.
 
-The work branch has pre-merge staging Candidate preview evidence. The accepted-main staging
-Release preview is a post-merge check. Live cleanup qualification requires the reviewed staging
-coordination bucket and identity and separate HO approval of an exact removal plan. Production
-adoption follows the M13 entry gates. M13 remains the current milestone, and the milestone
-dependencies below continue to govern production, lifecycle qualification, and former-project
-cleanup.
+The work branch has verified pre-merge staging Candidate preview and
+[live cleanup evidence](plans/work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
+from approved tagged and untagged batches. Each future removal batch requires its own exact HO
+approval. The accepted-main staging Release preview follows merge. Production adoption follows
+the M13 entry gates. M13 remains the current milestone, and the dependencies below continue to
+govern production, lifecycle qualification, and former-project cleanup.
 
 ## 3. Dependency sequence
 
