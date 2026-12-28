@@ -377,6 +377,7 @@ def test_adoption_manifests_pin_external_contracts_and_preserve_ownership() -> N
     assert compatibility["status"] == "m12_w6_successor_qualification_pending"
     assert compatibility["qualification_claim"] == ("m12_w5_live_candidate_exact_revision_only")
     assert adoption["status"] == "m12_w6_successor_qualification_pending"
+    assert adoption["default_catalogue_visibility"] == "unlisted"
     assert compatibility["platform"]["review_revision"] == (
         "b408bdfbc496de9d992c75b1e3f983748b7d573f"
     )

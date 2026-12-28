@@ -57,6 +57,8 @@ def _transaction(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _environment(tmp_path: Path, records_root: Path) -> tuple[dict[str, str], Path]:
+    """Create a fake backend CLI and an environment isolated from local handoff preferences."""
+
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     fake_uv = fake_bin / "uv"
@@ -68,16 +70,16 @@ if [[ "$*" == *" document-digest "* ]]; then
   printf 'sha256:%064d\n' 0
 elif [[ "$*" == *" compile-handoff "* ]]; then
   output=""
+  visibility=""
   while (( $# )); do
-    if [[ "$1" == "--output" ]]; then
-      shift
-      output=$1
-      break
-    fi
+    case "$1" in
+      --output) output=$2; shift ;;
+      --catalogue-visibility) visibility=$2; shift ;;
+    esac
     shift
   done
-  [[ -n "$output" ]]
-  (umask 077 && printf '{"application_id":"finance-assistant"}\n' > "$output")
+  [[ -n "$output" && ( "$visibility" == "listed" || "$visibility" == "unlisted" ) ]]
+  (umask 077 && printf '{"catalogue_visibility":"%s"}\n' "$visibility" > "$output")
   printf '{"status":"created"}\n'
 else
   exit 91
@@ -88,6 +90,7 @@ fi
     fake_uv.chmod(0o755)
     log_path = tmp_path / "calls.log"
     environment = os.environ.copy()
+    environment.pop("CATALOGUE_VISIBILITY", None)
     environment["PATH"] = f"{fake_bin}{os.pathsep}{environment['PATH']}"
     environment["FA_HANDOFF_TEST_LOG"] = str(log_path)
     environment["FA_OPERATOR_RECORDS_ROOT"] = str(records_root)
@@ -95,6 +98,8 @@ fi
 
 
 def _run(environment: dict[str, str], reply: str) -> subprocess.CompletedProcess[str]:
+    """Run the wrapper with the test environment and approval response, capturing both streams."""
+
     return subprocess.run(
         [str(HANDOFF_WRAPPER), DEPLOYMENT_ID],
         input=reply,
@@ -116,9 +121,10 @@ def test_handoff_creation_requires_approval_and_uses_transaction_inputs(tmp_path
     declined = _run(environment, "n\n")
 
     assert declined.returncode == 1
-    assert "Create this immutable Application Handoff Request?" in declined.stderr
+    assert "\n\nCreate this immutable Application Handoff Request? [y/N] \n" in declined.stderr
     assert "Platform source authority: candidate" in declined.stderr
     assert "Platform qualification status: unqualified" in declined.stderr
+    assert "Catalogue visibility: unlisted" in declined.stderr
     assert not output.exists()
 
     approved = _run(environment, "y\n")
@@ -127,6 +133,7 @@ def test_handoff_creation_requires_approval_and_uses_transaction_inputs(tmp_path
     result = json.loads(approved.stdout)
     assert result["status"] == "created"
     assert result["deployment_id"] == DEPLOYMENT_ID
+    assert json.loads(output.read_text(encoding="utf-8"))["catalogue_visibility"] == "unlisted"
     assert output.stat().st_mode & 0o777 == 0o600
     calls = log_path.read_text(encoding="utf-8")
     assert f"--deployment-intent {transaction}/records/deployment-intent.v1.json" in calls
@@ -160,3 +167,54 @@ def test_handoff_creation_is_content_idempotent_and_never_overwrites(tmp_path: P
     assert conflicting.returncode == 2
     assert "existing handoff request disagrees" in conflicting.stderr
     assert output.read_text(encoding="utf-8") == '{"conflicting":true}\n'
+
+
+def test_make_creates_and_reuses_listed_handoff(tmp_path: Path) -> None:
+    """Forward the Make selection, persist it after approval, and refuse a conflicting replay."""
+
+    records_root, transaction = _transaction(tmp_path)
+    environment, _ = _environment(tmp_path, records_root)
+    output = transaction / "handoff/application-handoff-request.v1.json"
+    created = subprocess.run(
+        [
+            "make",
+            "--silent",
+            "--no-print-directory",
+            "app-platform-handoff-create",
+            f"DEPLOYMENT_ID={DEPLOYMENT_ID}",
+            "CATALOGUE_VISIBILITY=listed",
+            "MAKE=true",
+        ],
+        input="y\n",
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+        env=environment,
+    )
+    assert created.returncode == 0, created.stderr
+    assert "Catalogue visibility: listed" in created.stderr
+    approved = output.read_bytes()
+    assert json.loads(approved)["catalogue_visibility"] == "listed"
+
+    rerun = _run(environment, "")
+    assert rerun.returncode == 0, rerun.stderr
+    assert json.loads(rerun.stdout)["status"] == "unchanged"
+
+    conflict = _run({**environment, "CATALOGUE_VISIBILITY": "unlisted"}, "y\n")
+    assert conflict.returncode == 2
+    assert "existing handoff request disagrees" in conflict.stderr
+    assert output.read_bytes() == approved
+
+
+def test_handoff_rejects_an_unsupported_visibility_before_compilation(tmp_path: Path) -> None:
+    """Reject unsupported input without asking for approval or invoking the backend compiler."""
+
+    records_root, transaction = _transaction(tmp_path)
+    environment, log_path = _environment(tmp_path, records_root)
+    result = _run({**environment, "CATALOGUE_VISIBILITY": "public"}, "y\n")
+
+    assert result.returncode == 2
+    assert "CATALOGUE_VISIBILITY must be listed or unlisted" in result.stderr
+    assert not log_path.exists()
+    assert not (transaction / "handoff/application-handoff-request.v1.json").exists()

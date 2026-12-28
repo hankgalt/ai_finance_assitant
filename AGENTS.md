@@ -81,6 +81,9 @@ no unapproved behavior or later slice is implied.
 
 ## Branch and review workflow
 
+- Obtain the repository owner's explicit approval before creating a branch or checking out a different
+  branch in any worktree. A direct request to create a branch or work on a named branch counts as
+  approval.
 - When creating a branch, confirm the documented base and a clean worktree first. Continue on the
   current branch when the owner explicitly requests it or active authority defines an integration
   branch.

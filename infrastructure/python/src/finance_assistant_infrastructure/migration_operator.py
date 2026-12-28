@@ -25,6 +25,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DATABASE_PRIVILEGE_RESULT_RELATIVE_PATH,
@@ -708,7 +709,7 @@ def _confirm(prompt: str) -> bool:
     """
 
     try:
-        return input(prompt).strip().lower() in {"y", "yes"}
+        return read_approval(prompt).strip().lower() in {"y", "yes"}
     except (EOFError, KeyboardInterrupt):
         return False
 

@@ -212,10 +212,9 @@ service retains its provider-derived HTTPS `run.app` URI because Shared Edge res
 at request time; internal ingress and exact Invoker IAM, rather than URI removal, enforce private
 access.
 
-Project creation and deployment share `.env/.gcp.env` for project/bootstrap selections and the
-global non-secret `FA_DEBUG` operator preference. The top-level Makefile injects only that debug
-preference into supported operator recipes—not verification or application test processes—with an
-explicit process value taking precedence. Copy
+Project creation and deployment share `.env/.gcp.env` for project and bootstrap selections. Store
+the shared `FA_DEBUG` preference in `.env/.operator.env`. The operator guide documents the
+[override and compatibility rules](../python/README.md#terraform-failure-diagnostics). Copy
 `.env/.finance.env.example` to `.env/.finance.env` for optional non-secret provider/model mode,
 model-provider/model overrides, existing numeric provider-secret version selectors, and runtime
 diagnostic/observability overrides. It cannot select a stage, source/attachment
@@ -358,27 +357,15 @@ reflects no provider values to the terminal. A missing or invalid target yields 
 
 ### Repeatable Candidate transaction
 
-After the M12-W4 implementation revision is committed and pushed, run the owner-driven workflow:
-
-```bash
-make app-platform-candidate
-```
-
-The ten-stage wizard preflights the exact non-`main` revision; receives and application-validates
-the Platform Integration Bundle against the independent digest returned by `platform-outputs`;
-creates one immutable Candidate transaction; uses the intent-bound Make task to reuse, resume, or
-explicitly dispatch and wait for the exact revision source-image workflow;
-creates, reviews, and applies only saved plans for `bootstrap`, `delivery`, `foundation`, and
-`attachments`; verifies image provenance and digest-preserving copies; guides a fresh Qdrant
-release without persisting key payloads; delegates to the separate approval-gated
-`app-platform-database-privileges` transaction; requires its verified grant and cleanup evidence
-before executing the exact migration job; compiles the complete
-handoff and stops at the App Platform boundary. Platform registration and read-only registration
-verification are separate operator steps. After the route is active, `make bootstrap-owner` runs
-the standalone one-time application lifecycle with temporary Data API/IAM database access and no
-deployment transaction or App Platform task. Each
-Terraform operation still presents its selected identity, project, source, layer, and effects and
-requires explicit approval before provider access and mutation.
+After committing and pushing the exact Candidate revision, run the
+[Candidate preparation wizard](../python/README.md#finance-deployment-preparation) with the
+Platform Integration Bundle, its independent digest, and optional `CATALOGUE_VISIBILITY`.
+The wizard delegates Finance asset preparation to `deploy-prepare-finance`, then compiles the
+complete handoff and stops at the App Platform boundary. Platform registration and read-only
+registration verification are separate operator steps. After the route is active,
+`make bootstrap-owner` runs the standalone one-time application lifecycle with temporary Data
+API/IAM database access. Each Terraform operation presents its selected identity, project, source,
+layer, and effects and requires explicit approval before provider access and mutation.
 
 The same layer flow is available without the end-to-end wizard:
 
@@ -470,7 +457,7 @@ successful provider readback. Approved reuse writes new transaction-local v2 evi
 declined, or explicitly bypassed reuse retains the idempotent migration prompt, while failed
 verification stops without automatic mutation. Failed migration attempts remain bounded, and an
 exact completed v2 result revalidates its provider execution without launching another job.
-Set global `FA_DEBUG=1` in `.env/.gcp.env` for bounded phase, provider-exit, allow-listed
+Set global `FA_DEBUG=1` in `.env/.operator.env` for bounded phase, provider-exit, allow-listed
 error-code, response-shape, and retry diagnostics across Terraform, database-privilege, and
 migration operator flows; raw provider output, SQL, identities, environment values, and secrets
 remain omitted.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import sys
 from datetime import UTC, datetime
 
 import pytest
@@ -12,10 +13,27 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 
 DIAGNOSTIC_ID = "a" * 32
 DIAGNOSTIC_TIME = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+
+
+def test_approval_prompt_has_blank_lines_and_preserves_the_reply(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the prompt and answer unchanged while spacing terminal output on both sides."""
+
+    def reply(message: str) -> str:
+        """Simulate a terminal displaying the prompt and echoing the answer."""
+
+        print(f"{message}y", file=sys.stderr)
+        return "y"
+
+    monkeypatch.setattr("builtins.input", reply)
+    assert read_approval("Publish this exact image set? [y/N] ") == "y"
+    assert capsys.readouterr().err == "\nPublish this exact image set? [y/N] y\n\n"
 
 
 def _deterministic_diagnostics(

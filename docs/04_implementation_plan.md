@@ -1,6 +1,6 @@
 # AI Finance Assistant — Incremental implementation plan
 
-Version 4.19 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-21
+Version 4.20 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-25
 
 ## 1. Delivery rules
 
@@ -96,6 +96,23 @@ Release `20261208T220513Z-1781e071ae32-r44`, exact accepted Finance `main` sourc
 `1a1aa06204e70b9493821d07d6d94bd64f553696`, and registration generation 32. All 20 Release
 outcomes and cleanup passed with no failures, warnings, or skips. M13 is now current and must
 separately select, activate, and qualify production; it inherits no staging qualification.
+
+### Selected delivery maintenance
+
+[BL-004](plans/work-items/BL-004-artifact-registry-image-retention-review.md) is the owner-selected
+next delivery Work-Item. It covers Finance's frontend and backend images for staging Candidate and
+accepted-main Release deployments. After image publication or verified reuse, deployment uses
+the same approval-gated cleanup as the standalone cleanup task. Review and both cleanup paths
+verify the current shared protection generation before displaying proposals, with separate HO
+approval for any renewal. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence
+rules govern this scope.
+
+The work branch has verified pre-merge staging Candidate preview and
+[live cleanup evidence](plans/work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
+from approved tagged and untagged batches. Each future removal batch requires its own exact HO
+approval. The accepted-main staging Release preview follows merge. Production adoption follows
+the M13 entry gates. M13 remains the current milestone, and the dependencies below continue to
+govern production, lifecycle qualification, and former-project cleanup.
 
 ## 3. Dependency sequence
 

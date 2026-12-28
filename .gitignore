@@ -15,6 +15,7 @@ Thumbs.db
 .env/*
 !.env/.gcp.env.example
 !.env/.finance.env.example
+!.env/.operator.env.example
 !/frontend/.env.test
 
 # Private append-only Finance deployment transactions and Terraform assets

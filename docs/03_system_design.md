@@ -698,7 +698,8 @@ Revision-template annotations do not satisfy platform target readback. Finance's
 
 ### 15.2 Identity and authorization flow
 
-The staging application is `restricted`, requires Identity Delivery, and is unlisted. App Platform
+The staging application is `restricted` and requires Identity Delivery. Catalogue visibility
+follows [ADR-031](adr/0031-app-platform-shared-edge-adoption.md). App Platform
 authenticates a Platform Member, owns the Platform Session, strips visitor-controlled identity
 input, and sends a short-lived ES256 Verified Identity Context in
 `X-Comfforts-Verified-Identity`. Both `web` and `api` independently verify the exact issuer,
@@ -818,11 +819,15 @@ Handoff construction has one operator interface for staged and end-to-end operat
 `make app-platform-handoff-create DEPLOYMENT_ID=<id>`. It resolves the transaction kind and exact
 intent, bundle, recorded bundle digest, and complete attachment readback; compiles the expected
 request in an owner-private temporary directory; and displays the Finance revision, attachment
-revision, Platform posture, generation, and input/output digests. First creation requires explicit
-`y/N` approval and uses no-overwrite publication. An exact rerun verifies content and returns
-`unchanged` without rewriting or prompting, while any conflicting durable request fails closed.
-The Candidate wizard calls that same interface after target readback. This local operation neither
-registers the application nor mutates provider or Platform state.
+revision, catalogue visibility, Platform posture, generation, and input/output digests. The optional
+`CATALOGUE_VISIBILITY` parameter selects the visibility for first creation, which requires explicit
+`y/N` approval and uses no-overwrite publication. A rerun with no selection uses the existing
+request's visibility. An exact rerun returns `unchanged` without rewriting or prompting, while a
+conflicting durable request fails closed. Registration and qualification verify that the Platform
+Registration Intent matches the Finance handoff's catalogue metadata.
+`make app-platform-candidate` accepts the same optional `CATALOGUE_VISIBILITY` selection. The wizard
+validates it before preflight and passes it to the same handoff approval after target readback.
+The handoff remains a local operation, with registration handled separately by App Platform.
 
 Finance qualification kind and App Platform source posture are independent facts. A Candidate
 Deployment Intent may consume a staging bundle whose `platform_source_authority` is `candidate`
@@ -835,6 +840,13 @@ infrastructure persistence seam. The Finance handoff-preparation wizard accepts 
 kind when it performs source/project preflight and creates the immutable Deployment Intent. Bundle
 import then derives its admissible Platform posture from that intent; an operator parameter cannot
 create or promote Release authority.
+
+The read-only Finance staging status task derives its Cloud Run service pair from the configured
+Finance project and local deployment intents, publications, and attachment readbacks. It matches
+both ordinary-traffic revisions and their resolved images to one Finance deployment. It shows that
+deployment's recorded qualification and the generation covered by its evidence. Current shared-edge
+routing and Platform registration generation require separate App Platform evidence. The
+[operator instructions](../infrastructure/python/README.md) describe the task and its refusal cases.
 
 Registration and Application Release qualification are not rollback evidence. Candidate
 qualification requires exact complete-generation activation and failure isolation, but neither
@@ -1031,7 +1043,11 @@ access. Attachments require completed foundation, migration and knowledge resolu
 complete two-target input contract; live attachment projection additionally consumes the
 capability-record digest.
 `deploy-prepare-finance`, which is also the Candidate wizard's sole Finance-preparation delegate,
-calls this same interface once for each layer. The individual input, plan, apply, and output
+calls this same interface once for each layer. It checks for an outstanding staging cleanup
+reservation before bootstrap and uses the standalone task's shared retention execution after
+verified publication, before foundation. See the
+[BL-004 work-item](plans/work-items/BL-004-artifact-registry-image-retention-review.md#operator-execution-flow)
+for approval, repository exclusion, and recovery. The individual input, plan, apply, and output
 tasks—and the specialized attachment input tasks—use the same idempotent stage
 implementation: create only when absent, return unchanged after exact validation, and fail closed
 on partial or mismatched evidence. Normal failures retain a bounded redacted provider diagnostic;
@@ -1039,13 +1055,14 @@ development debug mode additionally reports redacted command/root/timing context
 environments, Terraform stdout, credentials, or unbounded provider output.
 
 Finance infrastructure execution has one global debug control: `FA_DEBUG`. Its persistent
-non-secret selection may reside in ignored `.env/.gcp.env`; the top-level Makefile reads and
-injects only that key into supported infrastructure operator recipes without shell evaluation,
-while an explicitly exported value takes precedence. Verification and application test processes
-do not inherit the file selection: backend tests continue to select tracked `backend/.test.env`,
-and infrastructure tests use explicit fixtures. A command-local `--debug` flag may enable the same
-behavior for a direct invocation, but operator modules must not define separate debug environment
-variables. The shared diagnostics interface emits static phase
+non-secret selection belongs in ignored `.env/.operator.env`. The top-level Makefile gives an
+explicit Make parameter or exported value precedence, then reads `.env/.operator.env`, then falls
+back to `.env/.gcp.env` if the operator file has no `FA_DEBUG` key. It reads file values as data and
+injects only that key into supported infrastructure operator recipes. Verification and application
+test processes have their own inputs. Backend tests use tracked `backend/.test.env`, and
+infrastructure tests use explicit fixtures. A command-local `--debug` flag can enable the same
+behavior for a direct invocation. Operator modules share the `FA_DEBUG` environment variable.
+The shared diagnostics interface emits static phase
 messages and, only in debug mode, bounded exit codes, output sizes, response shapes, retry states,
 allow-listed provider error codes, and exception types. It never emits raw provider streams,
 document keys or values, commands containing SQL, identities, environment values, credentials, or

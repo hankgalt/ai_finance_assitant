@@ -34,6 +34,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -91,7 +92,9 @@ def _confirm(
         "or exercise generation rollback/restoration."
     )
     try:
-        answer = input("Run the owner-authenticated live Release qualification journey? [y/N] ")
+        answer = read_approval(
+            "Run the owner-authenticated live Release qualification journey? [y/N] "
+        )
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}

@@ -13,10 +13,17 @@ ADR-030 only as the active deployment direction; ADR-030 and its M11 evidence re
 historical truth.
 
 Register one `finance-assistant` application at `/finance_assistant` with `restricted` admission,
-required Identity Delivery, and unlisted catalogue visibility. Its complete desired attachment set
-contains root attachment `web`, mounted at `/` with `preserve`, and additional attachment `api`,
-mounted at `/api` with `strip_application_prefix`. App Platform must validate every target and
-activate or roll back the complete pair atomically; partial activation is prohibited.
+required Identity Delivery, and the owner-only access policy defined by ADR-032. Its complete
+desired attachment set contains root attachment `web`, mounted at `/` with `preserve`, and
+additional attachment `api`, mounted at `/api` with `strip_application_prefix`. App Platform must
+validate every target and activate or roll back the complete pair atomically; partial activation is
+prohibited.
+
+Finance supports both App Platform catalogue visibility values, `listed` and `unlisted`. New
+Application Handoff Requests default to `unlisted`. The operator can select `listed` when approving
+the immutable handoff. Listing publishes the application's catalogue title, summary, and route.
+Admission, Identity Delivery, Platform membership, and Finance authorization apply independently.
+Registration verification checks the exact visibility approved in the Finance handoff.
 
 Finance consumes one application-scoped Platform Integration Bundle v3 and emits only Application
 Handoff Request v1 after it has deployed and independently read back both targets. App Platform

@@ -1,6 +1,6 @@
 # AI Finance Assistant documentation
 
-Version 3.36 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-21
+Version 3.37 | Repository work status: [milestone dashboard](plans/README.md) | 2026-12-25
 
 This directory is the design authority for AI Finance Assistant. The product mission is to provide
 an intelligent, trustworthy, and accessible financial education and analysis platform for U.S.
@@ -55,8 +55,8 @@ boundary and must not imply implementation progress.
   release sequencing, and links to each detailed milestone plan.
 - [Evaluation strategy](05_evaluation_strategy.md) owns current product release gates and identifies
   completed coursework evaluation as historical evidence.
-- [Product backlog](06_backlog.md) records unscheduled candidate work. A backlog item is not
-  implementation authority and does not change the current milestone or next work item.
+- [Product backlog](06_backlog.md) records candidate work and links selected entries to their
+  governing plans. The milestone dashboard owns work selection.
 - [Engineering standards](engineering/README.md) own mandatory cross-cutting implementation rules
   and their incremental-adoption boundaries.
 - [Domain glossary](../GLOSSARY.md) owns canonical product terminology.
@@ -74,7 +74,9 @@ Directory conventions and complete local indexes are maintained by the
 Milestone specifications and their actual delivery records are consolidated in the sequenced files
 under [docs/plans/](plans/). A parent milestone may delegate one active Work-Item's detailed phase
 plan to a linked file under `docs/plans/work-items/`; the milestone retains scope,
-acceptance, and delivery-history ownership. Use the [milestone dashboard](plans/README.md) to
+acceptance, and delivery-history ownership. The implementation-plan index may also select
+delivery maintenance under its backlog ID and link its detailed plan in `docs/plans/work-items/`.
+Use the [milestone dashboard](plans/README.md) to
 identify current and next repository work, then use the
 [implementation plan index](04_implementation_plan.md) for dependency and release sequencing. Each
 completed or qualified milestone retains its detailed delivery record in its own plan.

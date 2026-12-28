@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ai_finance_assistant.platform_integration.handoff import (
+    CatalogueVisibility,
     HandoffIntent,
     QualificationKind,
     build_application_handoff_request,
@@ -96,8 +97,17 @@ def qualification_kind_from_deployment(document: Mapping[str, Any]) -> Qualifica
     return cast(QualificationKind, document["qualification_kind"])
 
 
-def handoff_intent_from_deployment(document: Mapping[str, Any]) -> HandoffIntent:
-    """Project immutable Finance deployment choices into the application-owned handoff intent."""
+def handoff_intent_from_deployment(
+    document: Mapping[str, Any],
+    *,
+    catalogue_visibility: CatalogueVisibility = CatalogueVisibility.UNLISTED,
+) -> HandoffIntent:
+    """Combine exact deployment bindings with the selected visibility for the local handoff.
+
+    Default visibility to unlisted. Validate the deployment kind, source and attachment revisions,
+    and visibility before returning a handoff intent. Malformed values raise PlatformOperatorError.
+    The projection does not modify the deployment intent or register the application.
+    """
 
     qualification_kind_from_deployment(document)
     try:
@@ -105,7 +115,7 @@ def handoff_intent_from_deployment(document: Mapping[str, Any]) -> HandoffIntent
             application_source_revision=document["application_source_revision"],
             attachment_revision=document["attachment_revision"],
             previous_attachment_revision=document["previous_attachment_revision"],
-            catalogue_visibility="unlisted",
+            catalogue_visibility=catalogue_visibility,
             catalogue_title="Finance Assistant",
             catalogue_summary=("Private multi-agent financial education and portfolio analysis."),
         )
@@ -151,6 +161,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
     handoff.add_argument("--readback-digest", required=True)
     handoff.add_argument("--deployment-intent", type=Path)
     handoff.add_argument("--qualification-kind", choices=("candidate", "release", "dirty"))
+    handoff.add_argument(
+        "--catalogue-visibility",
+        type=CatalogueVisibility,
+        choices=tuple(CatalogueVisibility),
+        help="catalogue visibility for a deployment-derived request (default: unlisted)",
+    )
     handoff.add_argument("--output", type=Path)
     selected = parser.parse_args(arguments)
     try:
@@ -187,10 +203,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     selected.deployment_intent, "Finance deployment intent"
                 )
                 qualification_kind = qualification_kind_from_deployment(deployment_document)
-                intent_document = handoff_intent_from_deployment(deployment_document).model_dump(
-                    mode="json"
-                )
+                visibility = selected.catalogue_visibility or CatalogueVisibility.UNLISTED
+                intent_document = handoff_intent_from_deployment(
+                    deployment_document, catalogue_visibility=visibility
+                ).model_dump(mode="json")
             else:
+                if selected.catalogue_visibility is not None:
+                    raise PlatformOperatorError(
+                        "catalogue visibility is already set in the handoff intent"
+                    )
                 qualification_kind = selected.qualification_kind or "release"
                 intent_document = _json_object(selected.intent, "Finance handoff intent")
             output = compile_handoff(

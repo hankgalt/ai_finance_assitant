@@ -75,6 +75,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     ATTACHMENT_READBACK_RELATIVE_PATH,
@@ -1385,7 +1386,9 @@ def _confirm(
         "It does not apply infrastructure, change providers, create an owner, or mutate Platform."
     )
     try:
-        answer = input("Run the owner-authenticated App Platform qualification journey? [y/N] ")
+        answer = read_approval(
+            "Run the owner-authenticated App Platform qualification journey? [y/N] "
+        )
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}

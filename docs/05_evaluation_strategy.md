@@ -161,7 +161,8 @@ The gate contains these required groups:
 1. **EVAL-21-01 — Authority and contracts:** PR-018, ADR-024, ADR-025, ADR-031–ADR-036,
    exact selected Finance and App Platform revisions, Version 3 schema digests, integration bundle,
    request, runtime-profile or live-activation record, and Version 2 generation projection are
-   mutually consistent and secret-free.
+   mutually consistent and secret-free. The Finance handoff's catalogue visibility must match the
+   Platform Registration Intent for both supported visibility values.
 2. **EVAL-21-02 — Attachment completeness and atomicity:** unique attachment identifiers match;
    canonical `web`/`api` ordering, mounts, forwarding modes, target readback, all-or-none activation,
    longest-mount routing, and invalid/stale/public target refusal pass.

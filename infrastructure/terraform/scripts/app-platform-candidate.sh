@@ -84,8 +84,9 @@ pause() {
 # confirm "question" is a y/N gate; returns success on yes.
 confirm() {
   local reply=""
-  printf '  %s? %s [y/N] ' "$YELLOW" "$1"
+  printf '\n  %s? %s [y/N] ' "$YELLOW" "$1"
   read -r reply || true
+  printf '\n'
   [[ "$reply" =~ ^[Yy] ]]
 }
 
@@ -212,13 +213,18 @@ candidate_cleanup() {
 trap candidate_cleanup EXIT
 
 if [[ $# -ne 4 ]]; then
-  warn "usage: app-platform-candidate.sh QUALIFICATION_KIND TARGET_ENVIRONMENT INTEGRATION_BUNDLE INTEGRATION_BUNDLE_DIGEST"
+  warn "usage: [CATALOGUE_VISIBILITY=listed|unlisted] app-platform-candidate.sh QUALIFICATION_KIND TARGET_ENVIRONMENT INTEGRATION_BUNDLE INTEGRATION_BUNDLE_DIGEST"
   exit 2
 fi
 QUALIFICATION_KIND=$1
 TARGET_ENVIRONMENT=$2
 INTEGRATION_BUNDLE=$3
 INTEGRATION_BUNDLE_DIGEST=$4
+CATALOGUE_VISIBILITY=${CATALOGUE_VISIBILITY:-}
+case "$CATALOGUE_VISIBILITY" in
+  ""|listed|unlisted) ;;
+  *) warn "CATALOGUE_VISIBILITY must be listed or unlisted" >&2; exit 2 ;;
+esac
 [[ "$QUALIFICATION_KIND" =~ ^(candidate|release|dirty)$ ]] || {
   warn "qualification kind must be candidate, release, or dirty"
   exit 2
@@ -282,7 +288,9 @@ say "Finance reconciled the exact images, foundation, knowledge, migration, comp
 
 stage "Compile the Finance handoff"
 HANDOFF_REQUEST="$TRANSACTION/handoff/application-handoff-request.v1.json"
-make -C "$REPO_ROOT" app-platform-handoff-create DEPLOYMENT_ID="$DEPLOYMENT_ID"
+make -C "$REPO_ROOT" app-platform-handoff-create \
+  DEPLOYMENT_ID="$DEPLOYMENT_ID" \
+  CATALOGUE_VISIBILITY="$CATALOGUE_VISIBILITY"
 [[ -f "$HANDOFF_REQUEST" ]] || { warn "Finance handoff request is unavailable"; exit 1; }
 say "Finance emitted one complete api/web handoff request from exact provider readback."
 say "Deployment ID: $DEPLOYMENT_ID"

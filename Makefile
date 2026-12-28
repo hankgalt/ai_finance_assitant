@@ -7,9 +7,15 @@ TARGET_ENVIRONMENT ?= staging
 DEPLOYMENT_ID ?=
 APPS_PLATFORM_REPOSITORY ?=
 
-# Persist the one non-secret operator debug preference in the ignored project environment file.
-# An explicitly exported FA_DEBUG value takes precedence. The value is never evaluated as shell.
-FA_DEBUG_FILE_VALUE := $(strip $(shell awk -F= '/^[[:space:]]*FA_DEBUG[[:space:]]*=/{value=$$0; sub(/^[^=]*=/, "", value); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", value); print value}' .env/.gcp.env 2>/dev/null))
+# Explicit FA_DEBUG values override the ignored files. Read the first file containing the key
+# in preference order, with the legacy project environment file last. Treat values as data.
+FA_DEBUG_FILE_VALUE := $(strip $(shell awk \
+	'/^[[:space:]]*FA_DEBUG[[:space:]]*=/ { \
+		if (source != "" && source != FILENAME) exit; \
+		source = FILENAME; \
+		sub(/^[^=]*=/, ""); \
+		print; \
+	}' $(wildcard .env/.operator.env .env/.gcp.env) </dev/null 2>/dev/null))
 FA_DEBUG ?= $(FA_DEBUG_FILE_VALUE)
 FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	gcp-project-check platform-connect-check enable-platform-connect \
@@ -17,8 +23,12 @@ FA_DEBUG_OPERATOR_TARGETS := gcp-project-bootstrap-check gcp-project-bootstrap \
 	app-platform-layer-output app-platform-layer-deploy app-platform-database-privileges \
 	app-platform-migrate app-platform-live-provider-capability-activate \
 	app-platform-attachment-resolution app-platform-images-publish \
+	app-platform-image-retention-review \
+	app-platform-image-retention-guard app-platform-image-retention-cleanup \
+	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
+	app-platform-image-retention-protection-invalidate app-platform-image-retention-protection-refresh \
 	app-platform-attachments-readback deploy-prepare-finance \
-	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify bootstrap-owner \
 	app-platform-candidate-preflight app-platform-deployment-intent app-platform-candidate
 $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
@@ -41,13 +51,18 @@ $(FA_DEBUG_OPERATOR_TARGETS): export FA_DEBUG := $(FA_DEBUG)
 	app-platform-contracts-check app-platform-foundation-check \
 	app-platform-source-check \
 	source-images-create app-platform-images-publish \
+	app-platform-image-retention-review \
+	app-platform-image-retention-guard app-platform-image-retention-cleanup \
+	app-platform-image-retention-recover app-platform-image-retention-protection-publish \
+	app-platform-image-retention-protection-invalidate app-platform-image-retention-protection-refresh \
+	app-platform-image-retention-check \
 	app-platform-layer-input app-platform-layer-plan app-platform-layer-apply \
 	app-platform-layer-output \
 	app-platform-attachments-check app-platform-attachment-input-check \
 	app-platform-attachment-input-create \
 	app-platform-live-provider-capability-activate \
 	app-platform-handoff-create \
-	app-platform-registration-verify app-platform-candidate-qualify \
+	app-platform-deployment-status app-platform-registration-verify app-platform-candidate-qualify \
 	app-platform-release-qualify \
 	deploy-prepare-finance \
 	app-platform-candidate-preflight app-platform-candidate \
@@ -406,6 +421,10 @@ app-platform-registration-verify:
 		--deployment-id "$(DEPLOYMENT_ID)" \
 		--apps-platform-repository "$(abspath $(APPS_PLATFORM_REPOSITORY))"
 
+## Find the Finance staging deployment serving both Cloud Run services.
+app-platform-deployment-status:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.deployment_status
+
 ## Qualify a Candidate or run a non-persisted dirty diagnostic for its immutable runtime profile.
 app-platform-candidate-qualify:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
@@ -488,6 +507,38 @@ app-platform-images-publish:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
+## Report staging image retention and offer to renew shared protection if needed.
+app-platform-image-retention-review:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Check for an outstanding staging cleanup reservation before deployment.
+app-platform-image-retention-guard:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup guard $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Verify staging protection before reporting and separately approving digest removals.
+app-platform-image-retention-cleanup:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup cleanup $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Recover an interrupted staging cleanup or shared protection update.
+app-platform-image-retention-recover:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup recover $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Review and publish a shared staging protection generation.
+app-platform-image-retention-protection-publish:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup protect $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Invalidate shared staging protection before making an external lifecycle change.
+app-platform-image-retention-protection-invalidate:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup invalidate $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Carry shared staging protection forward for a verified image publication.
+app-platform-image-retention-protection-refresh:
+	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup refresh $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
+
+## Check the retention planner, provider readbacks, approval evidence, and operator ordering.
+app-platform-image-retention-check:
+	cd infrastructure/python && uv run pytest -q tests/test_image_retention.py
+
 
 ## Qualify the complete two-service attachment plan, readback, handoff, and runtime policy.
 app-platform-attachments-check:
@@ -515,9 +566,11 @@ app-platform-attachment-input-create:
 ## Reconcile all Finance-owned assets and exact readbacks required before Platform handoff.
 deploy-prepare-finance:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
+	$(MAKE) app-platform-image-retention-guard DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="bootstrap"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="delivery"
 	$(MAKE) app-platform-images-publish DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
+	$(MAKE) app-platform-image-retention-cleanup DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-layer-deploy DEPLOYMENT_ID="$(DEPLOYMENT_ID)" TERRAFORM_LAYER="foundation"
 	$(MAKE) finance-knowledge-release DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	$(MAKE) app-platform-database-privileges DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
@@ -528,7 +581,7 @@ deploy-prepare-finance:
 	$(MAKE) app-platform-attachments-readback DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
 	@echo "Finance deployment $(DEPLOYMENT_ID) is ready for Application Handoff Request creation."
 
-## Create or verify one immutable complete-set Application Handoff Request after target readback.
+## Create or verify an immutable Application Handoff Request with optional CATALOGUE_VISIBILITY.
 app-platform-handoff-create:
 	@test -n "$(DEPLOYMENT_ID)" || (echo "DEPLOYMENT_ID is required" >&2; exit 2)
 	$(MAKE) app-platform-source-check DEPLOYMENT_ID="$(DEPLOYMENT_ID)"
@@ -542,7 +595,8 @@ app-platform-candidate-preflight:
 	$(MAKE) app-platform-infrastructure-check
 	@echo "Finance $(QUALIFICATION_KIND) handoff-preparation preflight passed."
 
-## Prepare one Finance-owned deployment and stop at the App Platform handoff boundary.
+## Prepare one Finance-owned deployment with optional CATALOGUE_VISIBILITY and stop at handoff.
+app-platform-candidate: export CATALOGUE_VISIBILITY := $(CATALOGUE_VISIBILITY)
 app-platform-candidate:
 	@test -n "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE is required" >&2; exit 2)
 	@test -f "$(INTEGRATION_BUNDLE)" || (echo "INTEGRATION_BUNDLE must identify a regular file" >&2; exit 2)

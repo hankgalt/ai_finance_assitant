@@ -34,10 +34,9 @@ and cannot be accessed directly. App Platform remains responsible for Shared VPC
 host/subnet grants; this package never performs those platform mutations.
 
 `.env/.gcp.env` remains the only local source for the operator-selected GCP project, bootstrap
-scope, billing account, bounded monthly-budget selection, and the global non-secret `FA_DEBUG`
-operator preference. The top-level Makefile safely injects only that diagnostic preference into
-infrastructure operator targets; it is not exported into verification or application test
-processes, and an explicit process value overrides the file. `.env/.finance.env` accepts the
+scope, billing account, and bounded monthly-budget selection. The ignored `.env/.operator.env`
+holds shared operator preferences, including [`FA_DEBUG`](#terraform-failure-diagnostics) and
+`MAX_REMOVALS`. `.env/.finance.env` accepts the
 non-secret `AIFA_PROVIDER_MODE`/`AIFA_MODEL_MODE` selector pair, optional
 `AIFA_MODEL_PROVIDER`/`AIFA_MODEL` overrides, an optional exact
 `AIFA_PREDECESSOR_DEPLOYMENT_ID`, optional positive numeric existing provider-secret version
@@ -317,13 +316,16 @@ managed state object, an unexpected state resource family, or changed state iden
 The local checkpoint makes the narrow apply-to-state-push interruption resumable without applying
 the saved plan twice.
 
+#### Terraform failure diagnostics
+
 Terraform failures always include the operation, exit code, and a bounded redacted provider
 diagnostic. `FA_DEBUG` is the single global debug control for Finance infrastructure operator
-flows. For persistent development troubleshooting, set `FA_DEBUG=1` in `.env/.gcp.env`; the
-top-level Makefile injects it only into supported infrastructure operator recipes without shell
-evaluation. It does not alter backend, frontend, or infrastructure test environments. An
-explicitly exported value overrides the file, and direct Python CLIs accept `--debug`. Debug mode
-adds redacted command, working-root, duration, output-size, and provider-error context:
+flows. For persistent development troubleshooting, set `FA_DEBUG=1` in `.env/.operator.env`.
+A `FA_DEBUG` Make parameter or exported value takes precedence. If the operator file has no
+`FA_DEBUG` key, Make falls back to `.env/.gcp.env` for existing setups. Make reads file values as
+data and passes the setting only to supported infrastructure operator recipes. Direct Python CLIs
+use the exported value or `--debug` where available. Terraform debug mode adds redacted command,
+working-root, duration, output-size, and provider-error context:
 
 ```bash
 make app-platform-layer-deploy \
@@ -373,6 +375,253 @@ returns `unchanged` without a copy, Docker-configuration change, or record write
 state exactly matches. Missing or conflicting recorded targets fail closed; replay never repairs or
 replaces them.
 
+[BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) provides a
+staging retention report with approval-gated renewal of shared protection.
+
+```bash
+make app-platform-image-retention-review
+```
+
+Use the active gcloud account bound to the selected deployment. Review defaults to the Finance
+staging deployment serving Cloud Run traffic, using the same live match as
+`app-platform-deployment-status`. Pass `DEPLOYMENT_ID=<id>` to review a specific publication, or
+when the current serving deployment cannot be established.
+
+If the shared record is missing or stale, interactive review and cleanup offer an update before
+displaying the report. They carry forward protection for one verified publication when it accounts
+for all observed changes. Otherwise they require a verified local draft for the same staging scope.
+The prompt says `Publish` when establishing a baseline and `Renew` when replacing one. This decision
+is separate from image publication and removal approval. After approval, the task writes and
+verifies the new generation under the staging lock and rereads live data before displaying the
+report. If approval is declined, evidence is unavailable, or the run is non-interactive, the
+report shows the current inventory and any remaining reasons proposals were withheld.
+
+The preview prints the reference deployment ID and registry on stdout. Under each package, it
+shows the reference image first, followed by protected images, dependencies, and the other groups.
+Each group uses a borderless table with tags, the full `package@sha256:...` label, and upload time,
+with the newest uploads first.
+
+- **Protected** contains images needed by the reviewed active, rollback, Candidate, or pending
+  deployments, operator pins, or runtime workloads. It also includes their required manifests.
+- **Dependencies** contains remaining child manifests and provenance artifacts classified as part
+  of another image's build.
+- **Eligible for removal (Blocked by immutable tags)** contains tagged digests that pass the
+  retention and protection checks and fit that package's removal limit. Cleanup requires separate
+  approval to remove the digests and their tags.
+- **Deferred by removal limit** contains additional eligible digests kept for a later run.
+- **Withheld** contains digests for which the review could not establish removal eligibility.
+  The reason appears above the groups.
+
+The review asks on stderr, `Save the image retention report? [y/N]`. Enter or a
+non-interactive run skips saving. Answer `y` to keep an owner-private snapshot of the observed
+inventory and decisions in the deployment's `records/` directory.
+
+The standalone cleanup, guard, recovery, and protection update tasks default to the latest
+published staging Candidate or Release in local Finance operator records. They order eligible
+deployments by intent approval time, then by numeric attachment revision. Pass
+`DEPLOYMENT_ID=<id>` to select an exact transaction. These tasks validate the selected operator
+records and publication independently of the current Git checkout. The deployment sequence
+supplies its own transaction ID to the guard before bootstrap and to cleanup after publication.
+
+### Shared staging protection review
+
+Prepare the operator's draft at
+`.operator-records/staging/image-retention/<project-id>/<region>/protection.v1.json`, with mode
+`0600`. The owner prepares it from the reviewed active and retained Registration Generations,
+Finance deployment records, and the complete set of pending and eligible deployments across
+operator sessions. Use the following fields for the intended registry scope.
+
+```json
+{
+  "contract_version": 1,
+  "environment": "staging",
+  "project_id": "<exact project ID>",
+  "project_number": "<exact project number>",
+  "region": "<exact region>",
+  "repository": "finance-containers",
+  "reviewed_at": "<RFC3339 time of the review>",
+  "complete_registry_scope_reviewed": true,
+  "deployments": [
+    {
+      "deployment_id": "<exact Finance deployment ID>",
+      "image_publication_digest": "<canonical SHA-256 of its image-publication record>",
+      "purpose": "rollback",
+      "registration_generation_digest": "<digest of the reviewed Registration Generation>"
+    }
+  ]
+}
+```
+
+Use `active` or `rollback` for reviewed registrations and include their exact generation digest
+from the Finance Application Activation Record. Use `candidate` for still-eligible Candidates or
+`pending` for in-flight Candidate or Release deployments with a verified publication. Calculate
+the canonical publication digest with the existing `integration_input.document_digest` helper on
+the validated `ImagePublicationRecord`. The corresponding Finance transaction records must be
+accessible to each operator using the shared coverage. A pending publication with no exact digest,
+inaccessible records, or an incomplete registry consumer list leaves protection unverified.
+
+Keep explicitly selected publications in the same private directory as `pins.v1.json`. Use the
+same `contract_version`, `environment`, `project_id`, `project_number`, `region`, and `repository`
+fields. In `deployments`, supply each exact `deployment_id` and `image_publication_digest` without
+a lifecycle role. These pins protect the verified backend and frontend digests and any required
+revision-tag manifests, including images published for diagnostic runs. When pins exist, set
+`pins_digest` in `protection.v1.json` to the canonical `document_digest` of the validated
+`RetentionPins` record. A missing or changed pin record blocks proposals when the review binds it.
+The preview displays verified pins even when the lifecycle review is incomplete.
+
+Once the scoped IAM below is ready, run the publish task. Approve only after reconciling the draft
+and pins across operator sessions and pausing changes that could affect the reviewed references.
+
+```bash
+make app-platform-image-retention-protection-publish
+```
+
+The task checks live registry bindings and Cloud Run image references and binds them to the
+reviewed set of protected deployments. It writes a new generation of
+`staging/<project-id>/<region>/finance-containers/protection.v2.json` in the dedicated coordination
+bucket. The local draft alone supplies no cleanup approval. The shared generation is valid while
+registry digests, tags, and manifest bindings, in-scope Cloud Run image references, reviewed
+publication and registration bindings, and the bound pin record still match. `reviewed_at` is
+audit metadata. A missing, invalidated, or unreadable record withholds removal proposals. A
+generation change during review or after approval invalidates that plan. An approved deletion
+changes the registry inventory, so the next review needs an updated shared snapshot.
+
+`deploy-prepare-finance` calls the same cleanup task used for standalone runs after publication.
+Both paths resolve protection approval and verify any renewed generation before displaying
+the report. Removal approval follows the report. A separately approved renewal stays in effect
+if no digests are eligible or the HO declines removal. For a protection-only update outside
+review or cleanup, run:
+
+```bash
+make app-platform-image-retention-protection-refresh DEPLOYMENT_ID=<id>
+```
+
+The refresh proves the entire change set using the approved inventory fingerprint and saved digest
+and tag membership. It accepts the exact source revision tags and new manifests linked by digest
+to the verified publication. It carries forward the previously reviewed references and pins, checks
+that Cloud Run references still match, and adds the publication as pending if it is not already
+protected by a reviewed lifecycle role. It rechecks the evidence under the staging lock and
+conditionally advances the shared generation. The protection approval in review and cleanup
+covers only the replacement shared record and verified evidence. Cleanup approval covers the
+exact removal plan bound to the generation verified for the report.
+
+A legacy shared record that already differs from the registry needs a fresh operator-approved
+publication of the protection review to seed the membership. Unexpected tags, removed digests,
+unrelated manifests, and changed lifecycle references or pins require a new reviewed generation.
+Retire superseded pending references during that review when their protection is no longer needed.
+
+Before a change to rollback selection, Candidate eligibility, pending references, or pins that
+other sessions cannot see in provider readback, invalidate the shared generation:
+
+```bash
+make app-platform-image-retention-protection-invalidate
+```
+
+Wait for successful invalidation before making that lifecycle change, including in the separately
+owned App Platform workflow. Reconcile the resulting references and publish a new snapshot after
+the change settles. Registry and Cloud Run changes visible in readback cause automatic refusal on
+mismatch. The invalidation task covers decisions that leave those provider bindings unchanged.
+Both protection tasks use the same repository lock and write with a Cloud Storage generation
+precondition. Use these tasks and the version-aware review and cleanup code in every participating
+operator session. [Cloud Storage request preconditions](https://docs.cloud.google.com/storage/docs/request-preconditions)
+
+### Approval-gated staging image cleanup
+
+Cleanup uses the selected staging Candidate or Release to select the registry and protect its
+publication. See the [BL-004 staging evidence](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
+for verified tagged and untagged batches.
+Before asking the HO to approve the exact removal plan, the cleanup task shows a table under each
+image group with tags, the full `package@sha256:...` label, and upload time. Additional tags appear
+on continuation lines under the same image. An empty plan, a declined removal prompt, or a
+non-interactive run skips deletion. Any separately approved protection renewal remains in effect.
+
+```bash
+make app-platform-image-retention-cleanup
+```
+
+Review and cleanup default to up to five removals per package in each run. After verifying
+protection and retention, the batch selects the oldest eligible frontend and backend uploads
+independently, with ties within each package broken by digest. Copy the
+[operator env example](../../.env/.operator.env.example) and edit `MAX_REMOVALS` in the local copy
+to set your usual limit.
+
+```bash
+cp -n .env/.operator.env.example .env/.operator.env
+```
+
+```bash
+make app-platform-image-retention-review MAX_REMOVALS=3
+make app-platform-image-retention-cleanup MAX_REMOVALS=3
+```
+
+The Make parameter or exported environment value overrides the file. Direct Python invocations
+accept `--max-removals`. Use a nonnegative integer. `0` shows otherwise eligible digests as
+deferred and skips removal approval. An approved cleanup plan binds the resolved limit as well as
+the exact digests and tags.
+
+Install the reviewed cleanup policy at
+`.operator-records/staging/image-retention/<project-id>/<region>/cleanup.v1.json` with mode
+`0600`. Use the same policy across participating operator sessions.
+
+```json
+{
+  "contract_version": 1,
+  "environment": "staging",
+  "project_id": "<exact staging project ID>",
+  "project_number": "<exact staging project number>",
+  "region": "<exact staging region>",
+  "repository": "finance-containers",
+  "coordination_bucket": "<approved staging coordination bucket>",
+  "cleanup_service_account": "<approved staging cleanup service account>"
+}
+```
+
+Provision the dedicated Cloud Storage bucket and scoped IAM through the separately approved
+staging setup. The bucket must be in the selected project and region, have uniform bucket-level
+access, and use the labels `application=finance-assistant`, `capability=image-retention`, and
+`environment=staging`. Leave object lifecycle, bucket retention, and default event-based holds
+disabled so the tool can retain and release reservations explicitly. The ordinary
+deployment operator needs read access to the bucket metadata, the exact lock object, and the exact
+shared protection object. The cleanup service account needs read access to the bucket metadata,
+read/create/delete access to those two objects for conditional writes and replacement, and
+permission to read and update the exact registry and delete its approved versions and attached
+tags. Grant impersonation access to the protection, cleanup, and recovery operators.
+
+Verify the current shared protection generation, then confirm the maintenance window before
+approving removals. During the window, pause any other operator session, direct publication,
+repository writes, deployment, Candidate qualification, and rollback that could change registry
+or protection state. This includes Finance preparations that already passed their startup check
+and operations in the App Platform repository. The shared reservation excludes another cleanup
+and blocks new configured Finance preparations. If the window cannot be maintained, decline.
+
+After removal approval, the task acquires the lock and checks the same plan and shared protection
+generation again before changing registry settings or deleting images. For tagged removals, it
+displays progress when disabling and restoring immutable tags, including restoration after a
+cleanup failure. It verifies the temporary setting before deleting by digest, verifies each removal,
+and verifies the final inventory and protected references before releasing the lock. Cleanup is
+withheld if the staging policy is absent or protection coverage is incomplete. A failed or uncertain
+mutation stops deployment and leaves the reservation available for recovery, even when tag
+immutability was already restored.
+
+If cleanup stops after a mutation or leaves a reservation behind, confirm that the original
+process has stopped and its provider operations have settled. Keep the maintenance window in
+force while recovering, and enter the exact displayed plan digest when prompted. Recovery requires
+the deployment that owns the reservation. Pass its `DEPLOYMENT_ID` if it is older than the default.
+
+```bash
+make app-platform-image-retention-recover DEPLOYMENT_ID=<interrupted-deployment-id>
+```
+
+Recovery verifies tag immutability and all recorded retained digests and tags before releasing
+the reservation. To try any remaining removals, start a new review and approval. Cleanup and
+recovery outcomes are appended as `records/image-retention-cleanup.<attempt-id>.v1.json` in the
+private deployment directory.
+After an interrupted protection update, the same recovery task verifies that immutable tags are
+enabled before releasing the protection reservation. Read the current protection generation again
+before proceeding with the planned lifecycle change.
+
+### Finance deployment preparation
+
 After the Deployment Intent, Platform bundle import, and exact source-image workflow exist, the
 operator may prepare every Finance-owned asset required for handoff through one shared surface:
 
@@ -380,10 +629,12 @@ operator may prepare every Finance-owned asset required for handoff through one 
 make deploy-prepare-finance DEPLOYMENT_ID=<id>
 ```
 
-The target invokes the existing interactive, resumable operations in their required order:
-bootstrap, delivery, Artifact Registry authentication and digest-preserving image publication,
-foundation, knowledge release, database privileges, schema migration, attachment resolution, the
-complete `api`/`web` attachment layer, and all-or-none target readback. It stops before Application
+The target checks for an outstanding cleanup reservation before bootstrap. It runs the shared
+staging cleanup flow after delivery and verified image publication, before applying foundation.
+Declining cleanup continues deployment. The remaining stages cover knowledge release, database
+privileges, schema migration, attachment resolution, the complete `api`/`web` attachment layer,
+and all-or-none target readback.
+It stops before Application
 Handoff Request creation and never calls App Platform registration or Candidate qualification.
 Knowledge release accepts the intent-selected credential-free or live runtime profile without
 activating application model, market, or news providers; its collection-release contract retains
@@ -402,8 +653,14 @@ make app-platform-candidate \
   QUALIFICATION_KIND=candidate \
   TARGET_ENVIRONMENT=staging \
   INTEGRATION_BUNDLE=/absolute/path/to/platform-integration-bundle.v3.json \
-  INTEGRATION_BUNDLE_DIGEST=sha256:<64-lowercase-hex-characters>
+  INTEGRATION_BUNDLE_DIGEST=sha256:<64-lowercase-hex-characters> \
+  CATALOGUE_VISIBILITY=listed
 ```
+
+`CATALOGUE_VISIBILITY` is optional and accepts `listed` or `unlisted`. Omit it to use the `unlisted`
+default for a new handoff. Both values keep Finance admission restricted and Identity Delivery
+required. The wizard validates the selection before preflight and forwards it to the shared handoff
+approval step.
 
 The Platform-produced Integration Bundle and its independently returned digest are prerequisites.
 The wizard runs Finance preflight, creates the immutable Deployment Intent, imports the bundle,
@@ -426,6 +683,28 @@ transactions, binds the Finance request to the durable current handoff family, r
 compiled generation, provider readback, and stable active-generation pointer, then writes
 `records/application-activation.v1.json` through the shared closed contract. It is independent of
 owner bootstrap.
+
+To discover the Finance staging deployment currently serving through Cloud Run, run:
+
+```bash
+make app-platform-deployment-status
+```
+
+Use the configured `FA_GCP_PROJECT_ID` and a gcloud account with read access to Finance Cloud Run
+services and revisions. The task discovers the service pair from Finance operator records. It
+matches both revisions serving ordinary traffic and their resolved image digests to exactly one
+local Finance publication and attachment readback. Split traffic, ambiguous service pairs,
+missing or ambiguous deployment matches, and traffic changes during readback refuse a result.
+The task prints a read-only summary using Finance records and Cloud Run.
+
+The summary shows the exact Finance commit, deployment kind, acceptance and recorded qualification
+statuses, and the registration generation covered by the qualification. `accepted` comes from
+the selected Release's own verified qualification evidence. A Candidate or dirty deployment
+reports `candidate` or `diagnostic` for acceptance. A Release with unavailable or conflicting
+evidence reports `release_unverified`. Qualification reports `qualified` for validated Finance
+evidence, `not_recorded` for missing evidence, `unverified` for invalid or mismatched evidence,
+or `not_applicable` for a dirty deployment. Current shared-edge routing and Platform registration
+generation require separate App Platform evidence.
 
 After App Platform registers the complete Candidate generation, bootstrap the initial owner with:
 
@@ -573,7 +852,7 @@ provider readback.
 A partial operation resumes by first removing only its transaction-bound temporary posture; an
 exact completed operation returns `unchanged` only after cleanup is re-read.
 
-Every run prints bounded phase messages. During development, set `FA_DEBUG=1` in `.env/.gcp.env`
+Every run prints bounded phase messages. During development, set `FA_DEBUG=1` in `.env/.operator.env`
 and use `make app-platform-database-privileges DEPLOYMENT_ID=<id>` to add
 provider-operation labels, exit codes, allow-listed provider error codes, response sizes/shapes,
 and bounded verification-attempt results. Normal output never prints provider payloads, SQL text,
@@ -678,10 +957,17 @@ contacts App Platform.
 
 After that readback succeeds, `make app-platform-handoff-create DEPLOYMENT_ID=<id>` resolves the
 Candidate, Release, or dirty-test transaction and every handoff input without additional paths or
-digests. It
-compiles the expected request privately and displays the exact local intent and Platform posture
-before asking `y/N` permission to create
-`handoff/application-handoff-request.v1.json`. An identical rerun reports `unchanged` without
-rewriting or prompting; a conflicting existing request is never replaced. The complete Candidate
-wizard calls this same Make target. Handoff creation is local and does not register or activate the
-application.
+digests. New handoffs default to `unlisted`. To list Finance in the public catalogue, pass
+`CATALOGUE_VISIBILITY=listed`. Both choices retain restricted admission and required Identity Delivery.
+
+```bash
+make app-platform-handoff-create DEPLOYMENT_ID=<id> CATALOGUE_VISIBILITY=listed
+```
+
+Finance deployment approval prompts are separated from surrounding output by blank lines.
+The handoff command shows the selected visibility and Platform posture before asking `y/N` to create
+`handoff/application-handoff-request.v1.json`. A rerun without a selection uses the visibility in
+the existing request. Matching content reports `unchanged`, and a conflicting selection is refused.
+To change visibility after creation, use a new deployment and its reviewed registration generation.
+The Candidate wizard calls the same Make task. Handoff creation is local. Registration verification
+and both qualification flows check the approved visibility against the Platform Registration Intent.

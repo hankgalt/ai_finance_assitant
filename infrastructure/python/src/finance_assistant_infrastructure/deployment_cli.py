@@ -34,6 +34,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 from finance_assistant_infrastructure.operator_records import (
     DEFAULT_OPERATOR_RECORDS_ROOT,
@@ -74,7 +75,7 @@ def _accept(prompt: str) -> bool:
     """Accept only explicit y/yes, treat EOF as refusal, and preserve interrupts."""
 
     try:
-        answer = input(prompt)
+        answer = read_approval(prompt)
     except EOFError:
         return False
     return answer.strip().lower() in {"y", "yes"}

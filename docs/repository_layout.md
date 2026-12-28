@@ -72,7 +72,7 @@ migration plan, and release evidence.
 | `contracts/deployment/` | Version-controlled deployment policy, intent, evidence, and live-provider configuration contracts and schemas; contains no secret payloads or mutable cloud proof |
 | `contracts/fixtures/` | Shared versioned contract fixtures |
 | `frontend/e2e/` | Behavior-named product-experience and capability browser journeys; generated output stays in ignored test-report directories |
-| `infrastructure/python/` | Independently installable Finance project, deployment-intent/operator-record, Terraform qualification, project/attachment readback, and lifecycle-guard execution; owner of strict `.gcp.env` project input plus `.finance.env` non-secret deployment-profile selectors and runtime overrides, without backend or former-deployment ownership |
+| `infrastructure/python/` | Independently installable Finance project, deployment-intent/operator-record, Terraform qualification, project/attachment readback, and lifecycle-guard execution; owns `.gcp.env` project input, `.finance.env` deployment-profile selectors and runtime overrides, and `.operator.env` shared diagnostics and image-retention preferences, without backend or former-deployment ownership |
 | `.operator-records/` | Ignored owner-private append-only deployment transactions and approved preflight records; environment/kind/deployment or preflight-run directories hold private inputs, Terraform assets, handoff artifacts, readbacks, and approved results. Stage 3.1 discovers and digest-binds the newest compatible durable preflight record into a transaction input; no mutable pointer or committed configuration/evidence source lives here. |
 
 Capability directories may contain internal subdirectories when they improve locality, such as one

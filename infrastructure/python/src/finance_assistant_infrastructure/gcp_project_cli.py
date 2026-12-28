@@ -26,6 +26,7 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
+    read_approval,
 )
 
 DEFAULT_PROJECT_ENVIRONMENT_FILE = Path(__file__).resolve().parents[4] / ".env" / ".gcp.env"
@@ -40,7 +41,7 @@ def _accept(prompt: str) -> bool:
     """
 
     try:
-        answer = input(prompt)
+        answer = read_approval(prompt)
     except (EOFError, KeyboardInterrupt):
         return False
     return answer.strip().lower() in {"y", "yes"}

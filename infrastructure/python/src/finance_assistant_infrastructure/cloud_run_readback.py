@@ -85,6 +85,14 @@ class ProviderTargetDocuments:
 
 
 @dataclass(frozen=True, slots=True)
+class ServingRevision:
+    """One verified Cloud Run traffic revision and its resolved image references."""
+
+    name: str
+    images: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CompleteAttachmentPosture:
     """Fresh complete-set provider documents and their normalized validated readback."""
 
@@ -126,6 +134,97 @@ class GcloudCloudRunProvider:
             "Cloud Run IAM readback",
         )
         return ProviderTargetDocuments(service=service, iam_policy=policy)
+
+    def read_serving_revision(
+        self, *, service_name: str, project_id: str, project_number: str, region: str
+    ) -> ServingRevision:
+        """Read the exact service and the resolved images of its sole serving revision.
+
+        Callers supply a validated Finance registration target and project. A split,
+        incomplete, or mismatched normal traffic assignment cannot identify one deployment.
+        Zero-percent tagged revisions do not receive normal traffic. Payloads stay in memory.
+        """
+
+        common = [
+            f"--project={project_id}",
+            f"--region={region}",
+            "--platform=managed",
+        ]
+        service = _json_object(
+            self._runner.run(
+                [
+                    "run",
+                    "services",
+                    "describe",
+                    service_name,
+                    *common,
+                    "--format=json(metadata.name,metadata.namespace,status.conditions,"
+                    "status.latestReadyRevisionName,status.traffic)",
+                ]
+            ),
+            "Cloud Run service readback",
+        )
+        metadata = _mapping(service.get("metadata"), "Cloud Run service identity")
+        if (metadata.get("name"), metadata.get("namespace")) != (service_name, project_number):
+            raise CloudRunReadbackError("Cloud Run service identity disagrees with registration")
+        _ready_revision(service)
+        status = _mapping(service.get("status"), "Cloud Run service status")
+        allocations: dict[str, int] = {}
+        for item in _sequence(status.get("traffic"), "Cloud Run active traffic"):
+            target = _mapping(item, "Cloud Run traffic target")
+            percent = target.get("percent", 0)
+            if type(percent) is not int or not 0 <= percent <= 100:
+                raise CloudRunReadbackError("Cloud Run traffic percentage is invalid")
+            if not percent:
+                continue
+            name = target.get("revisionName")
+            if (
+                not isinstance(name, str)
+                or not name.startswith(f"{service_name}-")
+                or re.fullmatch(r"[a-z][a-z0-9-]{1,61}[a-z0-9]", name) is None
+            ):
+                raise CloudRunReadbackError("Cloud Run traffic revision is invalid")
+            allocations[name] = allocations.get(name, 0) + percent
+        if len(allocations) != 1 or sum(allocations.values()) != 100:
+            raise CloudRunReadbackError("Cloud Run traffic does not select one serving revision")
+        name = next(iter(allocations))
+        revision = _json_object(
+            self._runner.run(
+                [
+                    "run",
+                    "revisions",
+                    "describe",
+                    name,
+                    *common,
+                    "--format=json(metadata.name,metadata.namespace,metadata.labels,"
+                    "status.containerStatuses)",
+                ]
+            ),
+            "Cloud Run serving revision",
+        )
+        metadata = _mapping(revision.get("metadata"), "Cloud Run revision identity")
+        labels = _mapping(metadata.get("labels"), "Cloud Run revision labels")
+        if (metadata.get("name"), metadata.get("namespace")) != (
+            name,
+            project_number,
+        ) or labels.get("serving.knative.dev/service") != service_name:
+            raise CloudRunReadbackError("Cloud Run serving revision identity disagrees")
+        revision_status = _mapping(revision.get("status"), "Cloud Run revision status")
+        containers = _sequence(
+            revision_status.get("containerStatuses"), "Cloud Run resolved images"
+        )
+        images: list[str] = []
+        for item in containers:
+            image = _mapping(item, "Cloud Run resolved container").get("imageDigest")
+            if (
+                not isinstance(image, str)
+                or re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", image) is None
+            ):
+                raise CloudRunReadbackError("Cloud Run serving revision image is unresolved")
+            images.append(image)
+        if not images:
+            raise CloudRunReadbackError("Cloud Run serving revision has no resolved images")
+        return ServingRevision(name, tuple(sorted(images)))
 
     def read_secret_iam_policy(
         self,
