@@ -376,7 +376,7 @@ state exactly matches. Missing or conflicting recorded targets fail closed; repl
 replaces them.
 
 [BL-004](../../docs/plans/work-items/BL-004-artifact-registry-image-retention-review.md) provides a
-read-only staging retention review.
+staging retention report with approval-gated renewal of shared protection.
 
 ```bash
 make app-platform-image-retention-review
@@ -386,6 +386,15 @@ Use the active gcloud account bound to the selected deployment. Review defaults 
 staging deployment serving Cloud Run traffic, using the same live match as
 `app-platform-deployment-status`. Pass `DEPLOYMENT_ID=<id>` to review a specific publication, or
 when the current serving deployment cannot be established.
+
+If the shared record is missing or stale, interactive review can first offer to publish the
+verified protection draft for that same staging scope. Review the proposed references and answer
+the same approval prompt as `app-platform-image-retention-protection-publish`. The prompt says
+`Publish` when establishing a baseline and `Renew` when replacing an existing baseline. This
+decision is separate from image publication. After approval, the task writes the new generation
+under the staging lock and rereads live data before displaying the report.
+On decline, an unavailable draft, or a non-interactive run, the report shows the current inventory
+and any remaining reasons proposals were withheld. This approval applies to protection only.
 
 The preview prints the reference deployment ID and registry on stdout. Under each package, it
 shows the reference image first, followed by protected images, dependencies, and the other groups.
@@ -403,7 +412,7 @@ with the newest uploads first.
 - **Withheld** contains digests for which the review could not establish removal eligibility.
   The reason appears above the groups.
 
-The review asks on stderr, `Save the read-only retention preview? [y/N]`. Enter or a
+The review asks on stderr, `Save the image retention report? [y/N]`. Enter or a
 non-interactive run skips saving. Answer `y` to keep an owner-private snapshot of the observed
 inventory and decisions in the deployment's `records/` directory.
 
@@ -491,8 +500,9 @@ and tag membership. It accepts the exact source revision tags and new manifests 
 to the verified publication. It carries forward the previously reviewed references and pins, checks
 that Cloud Run references still match, and adds the publication as pending if it is not already
 protected by a reviewed lifecycle role. It rechecks the evidence under the staging lock and
-conditionally advances the shared generation. The standalone review reads only the shared
-generation. Cleanup approval covers the exact removal plan and any proposed protection refresh.
+conditionally advances the shared generation. Cleanup approval covers the exact removal plan
+and any proposed protection refresh. A review's protection publish approval covers only the
+shared record and its verified draft.
 
 A legacy shared record that already differs from the registry needs a fresh operator-approved
 publication of the protection review to seed the membership. Unexpected tags, removed digests,

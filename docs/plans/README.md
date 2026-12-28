@@ -28,7 +28,7 @@ Status snapshot: 2026-12-25
   staging entry gate, but no production project, state, route, registration, DNS/TLS publication,
   Candidate, or Release has been selected, changed, or qualified by this documentation update.
 - **Next Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md).
-  The read-only staging preview is implemented, and
+  The staging review supports approval-gated protection publication, and
   [Candidate r45 passed the Slice 2 preview gate](work-items/BL-004-artifact-registry-image-retention-review.md#slice-2-staging-candidate-preview-evidence).
   Accepted-main Release validation follows the preview merge. The staging cleanup flow is
   implemented, and [coordination setup passed](work-items/BL-004-artifact-registry-image-retention-review.md#staging-coordination-setup).

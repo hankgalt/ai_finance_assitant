@@ -19,8 +19,8 @@ Provide a standalone cleanup task and run the same review and execution flow in 
 Finance deployment cycle after publishing or revalidating the exact images and before applying the
 foundation layer. The first delivery is read-only. It uses a staging Candidate on the exact
 clean, pushed work branch, with a staging Release check after merge. A later staging slice enables
-removal only after the Human Operator (HO) approves the exact removal plan. Publication approval,
-preview acknowledgement, and removal approval are distinct decisions.
+removal only after the Human Operator (HO) approves the exact removal plan. Image publication,
+shared protection publication, saving the report, and removal have separate approval boundaries.
 [Finance deployment entry points](../../../Makefile) · [Image publication](../../../infrastructure/python/src/finance_assistant_infrastructure/image_publication.py)
 
 The design follows PR-018 and QR-015, Finance ownership under ADR-033, and exact Candidate, Release,
@@ -80,7 +80,7 @@ shared generation before changing the reference set. See the
 for the draft, publish, and invalidation steps.
 Missing evidence, ambiguous tags or manifests, or changed generation or traffic results block
 removal proposals for the affected package. A first deployment can report
-no live protection only when provider and lifecycle evidence agree. The read-only review marks
+no live protection only when provider and lifecycle evidence agree. The review marks
 otherwise eligible tagged versions as blocked while tags are immutable. After staging cleanup is
 enabled, its review can propose those versions subject to the explicitly approved temporary
 policy change and the same retention and protection checks.
@@ -92,7 +92,7 @@ policy change and the same retention and protection checks.
 | --- | --- |
 | `app-platform-images-publish DEPLOYMENT_ID=<id>` | Existing entry point. Publish or reuse exact images, verify provider readback, and preserve the existing publication result and output. |
 | `deploy-prepare-finance DEPLOYMENT_ID=<id>` | Check for an outstanding cleanup reservation before bootstrap. Invoke staging cleanup after publication and before foundation. A declined removal approval skips cleanup and continues deployment. |
-| `app-platform-image-retention-review` | Standalone read-only review with optional evidence saving. Default to the serving staging deployment, show its ID and each reference image first, and collect fresh registry, runtime, pin, and lifecycle evidence. |
+| `app-platform-image-retention-review` | Report current staging retention for the serving deployment or the selected ID. When shared coverage needs renewal, offer the existing protection publish approval before re-reading and displaying the report. Saving the report is optional. |
 | `app-platform-image-retention-cleanup` | Use a valid published staging Candidate or Release to derive scope. Show the exact proposed removals and any required protection refresh, then ask for HO approval. On approval, apply the verified refresh and removals under one reservation. An empty or declined batch exits successfully without changing shared protection. |
 | `app-platform-image-retention-guard` | Check the selected staging registry for an outstanding reservation and verify immutable tags when the cleanup policy is configured. Deployment supplies its own transaction before publication. |
 | `app-platform-image-retention-protection-publish` | Reconcile the local draft with current registry, runtime and lifecycle references. On explicit approval, conditionally publish the shared generation under the staging lock. |
@@ -120,8 +120,8 @@ evidence from a separate operator surface.
 | --- | --- |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention.py` | Calculate one deterministic preview from normalized inventory and protection facts. Own ranking, manifest dependencies, overflow, and per-package blocked results. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_readback.py` | Adapt the read-only registry and Cloud Run interfaces. Consume complete pages, validate scope and references, and project only the metadata used by the planner. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, collect lifecycle readbacks, check for drift, present the read-only preview, and handle acknowledgement. |
-| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup.py` | Own one shared flow for plan review, approval, exclusion, verified removal, and policy restoration. Publish and invalidate the protection generation under the same staging lock. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_operator.py` | Load the exact deployment context, check live coverage, share the approval-gated protection publisher, and display and optionally save the current report. |
+| `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup.py` | Own the shared removal flow and dispatch protection-only operations. Verify any approved refresh under the same reservation before registry writes. |
 | `infrastructure/python/src/finance_assistant_infrastructure/image_retention_cleanup_provider.py` | Use the approved staging cleanup identity for conditional Cloud Storage lock and protection operations and exact Artifact Registry writes. |
 | Existing `image_publication.py`, `cloud_run_readback.py`, and `operator_records.py` | Reuse publication verification, provider command and diagnostics conventions, and private record storage. Keep retention evidence separate from immutable publication and qualification records. |
 
@@ -159,8 +159,15 @@ expected refusals and correlation of unexpected provider errors.
 
 ## Operator execution flow
 
-The standalone review collects fresh evidence and offers to save the preview in the selected
-deployment's private records. Saving defaults to No, and non-interactive invocations skip it.
+The standalone review collects fresh evidence. If shared protection is missing or stale and the
+staging repository and local draft can be verified, it offers the same protection approval as
+`app-platform-image-retention-protection-publish`. The prompt distinguishes an initial baseline
+publication from renewal of an existing baseline. Approval authorizes only the new shared record
+under the staging lock. Re-read the facts for the same deployment before displaying the report.
+On decline or a publication refusal, display the current inventory with the remaining coverage
+blockers. Non-interactive invocations display the report without prompting or writing protection.
+Saving the report in the selected deployment's private records is a separate approval that
+defaults to No.
 
 Both cleanup entry points use the same sequence when the reviewed staging cleanup policy
 is installed. See the [operator setup](../../../infrastructure/python/README.md#approval-gated-staging-image-cleanup)
@@ -278,6 +285,8 @@ the pre-merge Candidate result.
   stable shared generation stays usable over time and that registry binding changes, live reference
   changes, and conditional generation replacement withhold removals or abort an approval. Verify
   carry-forward for an exact publication and refusal on unrelated drift or a changed generation.
+  Verify that review displays the new generation after approval and still reports live inventory
+  after a declined, unavailable, or non-interactive protection publication.
   Test per-package
   counting and ordering, duplicate tags, wrapper and shared manifests, protected overflow,
   active traffic and tagged revisions, Job and Candidate references, and missing or stale

@@ -740,8 +740,8 @@ def test_cli_only_persists_an_acknowledged_private_preview(
     captured = capsys.readouterr()
     assert f"Reference deployment: {context.intent.deployment_id}\n" in captured.out
     assert "  Reference image\n" in captured.out
-    assert "Save the read-only retention preview?" not in captured.out
-    assert ("Save the read-only retention preview? [y/N]" in captured.err) is interactive
+    assert "Save the image retention report?" not in captured.out
+    assert ("Save the image retention report? [y/N]" in captured.err) is interactive
     reports = list((context.directory / "records").glob("image-retention-preview.*.v1.json"))
     assert len(reports) == int(acknowledge)
     if acknowledge:
@@ -934,7 +934,7 @@ def test_review_withholds_when_provider_authentication_is_unavailable(
         "Image retention proposals withheld: gcloud readback authentication is unavailable"
         in captured.err
     )
-    assert "Save the read-only retention preview?" not in captured.err
+    assert "Save the image retention report?" not in captured.err
     assert "diagnostic_id=" not in captured.err
 
 
@@ -1429,6 +1429,84 @@ def test_shared_protection_updates_use_a_new_generation_under_the_cleanup_lock(
         assert package.blockers == (
             ("shared registry protection was invalidated",) if operation == "invalidate" else ()
         )
+
+
+@pytest.mark.parametrize(
+    "scenario", ["initial", "approve", "decline", "current", "noninteractive", "no-draft", "busy"]
+)
+def test_review_offers_protection_publication_before_showing_the_live_report(
+    scenario: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Report current coverage after a publication decision without authorizing cleanup."""
+
+    store = OperatorRecordStore(tmp_path)
+    context = _transaction(store, kind="candidate")
+    draft = _review(store, _transaction(store, kind="candidate", revision=1))
+    policy = _cleanup_policy()
+    _write(draft.with_name("cleanup.v1.json"), policy.model_dump(mode="json"))
+    reader = CleanupReader(deleted={_digest(7), _digest(17)} if scenario != "current" else set())
+    baseline = (
+        None if scenario == "initial" else _shared_review(draft, StagingReadback(SCOPE, reader))
+    )
+    reader.deleted.clear()
+    if scenario == "no-draft":
+        draft.unlink()
+    mutation = CleanupMutations(
+        reader, policy, baseline, failure="busy" if scenario == "busy" else ""
+    )
+    prompts: list[str] = []
+
+    def confirm(message: str, expected: str) -> bool:
+        """Capture the existing protection prompt before either the report or a provider write."""
+
+        assert expected == "y" and not mutation.calls
+        assert "Reference deployment:" not in capsys.readouterr().out
+        prompts.append(message)
+        return scenario in {"initial", "approve", "busy"}
+
+    def connect(*_args: object) -> CleanupMutations:
+        """Only an approved publication may open the fake write session."""
+
+        assert prompts and scenario in {"initial", "approve", "busy"}
+        return mutation
+
+    terminal = io.StringIO("\n")
+    monkeypatch.setattr(terminal, "isatty", lambda: scenario != "noninteractive")
+    monkeypatch.setattr(sys, "stdin", terminal)
+    monkeypatch.setattr(operator, "OperatorRecordStore", lambda: store)
+    monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
+    monkeypatch.setattr(
+        StagingCleanupProvider, "read_protection", lambda *_args: mutation.protection
+    )
+    monkeypatch.setattr(StagingCleanupProvider, "connect", connect)
+    monkeypatch.setattr(operator, "confirm_approval", confirm)
+
+    assert operator.main(["--deployment-id", context.intent.deployment_id]) == 0
+    output = capsys.readouterr()
+    assert f"Reference deployment: {context.intent.deployment_id}" in output.out
+    if scenario == "initial":
+        assert prompts == ["Publish the shared staging protection review? [y/N] "]
+    elif scenario in {"approve", "decline", "busy"}:
+        assert prompts == ["Renew the shared staging protection review? [y/N] "]
+    else:
+        assert not prompts
+    if scenario in {"initial", "approve"}:
+        assert mutation.calls == ["acquire", "write-protection", "release"]
+        generation = "1" if scenario == "initial" else "43"
+        assert f"Shared protection generation: {generation}" in output.out
+        assert "  Withheld (" not in output.out
+    else:
+        assert mutation.calls == (["acquire"] if scenario == "busy" else [])
+        assert mutation.protection == baseline
+        if scenario == "current":
+            assert "Shared protection generation: 42" in output.out
+            assert "  Withheld (" not in output.out
+        else:
+            assert output.out.count("  Withheld (2)") == 2
+    assert not reader.deleted and reader.immutable
 
 
 @pytest.mark.parametrize(

@@ -47,6 +47,18 @@ def read_approval(message: str, *, read: Callable[[str], str] | None = None) -> 
         print(file=sys.stderr, flush=True)
 
 
+def confirm_approval(message: str, expected: str) -> bool:
+    """Require a terminal response, treating an omitted answer or EOF as a decline."""
+
+    if not sys.stdin.isatty():
+        return False
+    try:
+        answer = read_approval(message).strip()
+    except EOFError:
+        return False
+    return answer.lower() in {"y", "yes"} if expected == "y" else answer == expected
+
+
 def _diagnostic_id() -> str:
     """Return one opaque correlation identifier without external access."""
 

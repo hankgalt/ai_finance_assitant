@@ -43,7 +43,6 @@ from finance_assistant_infrastructure.image_retention_operator import (
     RetentionPreview,
     ReviewContext,
     SharedProtectionRecord,
-    _capture_protection_snapshot,
     _capture_publication_refresh,
     _context,
     _display,
@@ -57,6 +56,7 @@ from finance_assistant_infrastructure.image_retention_operator import (
     _utc_now,
     preview,
     read_retention_pins,
+    update_shared_protection,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
     GcloudJsonReader,
@@ -67,7 +67,9 @@ from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
     debug_enabled,
-    read_approval,
+)
+from finance_assistant_infrastructure.operator_diagnostics import (
+    confirm_approval as _confirm,
 )
 from finance_assistant_infrastructure.operator_records import (
     OperatorRecordError,
@@ -429,83 +431,6 @@ def execute_removal(
     return tuple(removed)
 
 
-def _confirm(message: str, expected: str) -> bool:
-    """Read an explicit terminal confirmation with refusal as the default."""
-
-    if not sys.stdin.isatty():
-        return False
-    try:
-        answer = read_approval(message).strip()
-    except EOFError:
-        return False
-    return answer.lower() in {"y", "yes"} if expected == "y" else answer == expected
-
-
-def _update_protection(
-    context: ReviewContext,
-    store: OperatorRecordStore,
-    readback: StagingReadback,
-    provider: StagingCleanupProvider,
-    diagnostics: OperatorDiagnostics,
-    *,
-    invalidate: bool,
-) -> None:
-    """Publish a reviewed snapshot or invalidate it atomically under the cleanup mutex.
-
-    Publication requires an explicit approval of the draft and observed bindings and rechecks
-    the observations under the lock. Invalidation publishes an empty generation, so a reviewer
-    who captured the preceding generation cannot replace it. Neither operation writes images.
-    """
-
-    previous = provider.read_protection()
-    expected_generation = previous.generation if previous is not None else "0"
-    snapshot = (
-        None if invalidate else _capture_protection_snapshot(store, context, readback, diagnostics)
-    )
-    record = SharedProtectionRecord(repository=context.scope.repository, snapshot=snapshot)
-    approval_digest = document_digest(
-        {"expected_generation": expected_generation, "record": record.model_dump(mode="json")}
-    )
-    if snapshot is not None:
-        print(f"Shared staging protection review {approval_digest}", file=sys.stderr)
-        print(f"Registry bindings {snapshot.registry_bindings_digest}", file=sys.stderr)
-        print(f"Live runtime references {snapshot.runtime_bindings_digest}", file=sys.stderr)
-        for binding in snapshot.review.deployments:
-            print(f"  {binding.purpose} {binding.deployment_id}", file=sys.stderr)
-        print(
-            "Confirm the reviewed references and pins cover all sessions, and pause any ongoing "
-            "lifecycle change before publishing this generation.",
-            file=sys.stderr,
-        )
-        if not _confirm("Publish the shared staging protection review? [y/N] ", "y"):
-            print("Shared protection publication skipped.", file=sys.stderr)
-            return
-    held = provider.acquire(
-        CleanupReservation(
-            repository=context.scope.repository,
-            deployment_id=context.intent.deployment_id,
-            attempt_id=uuid4().hex,
-            plan_digest=approval_digest,
-            removals=(),
-            retained=(),
-            operation="protection",
-        )
-    )
-    try:
-        if (
-            snapshot is not None
-            and _capture_protection_snapshot(store, context, readback, diagnostics) != snapshot
-        ):
-            raise CleanupError("protection draft or observed bindings changed after approval")
-        written = provider.write_protection(
-            held, record.model_dump(mode="json"), expected_generation=expected_generation
-        )
-    finally:
-        provider.release(held)
-    outcome = "Invalidated" if invalidate else "Published"
-    print(f"{outcome} shared staging protection generation {written.generation}.")
-
-
 def _propose_protection_refresh(
     context: ReviewContext,
     store: OperatorRecordStore,
@@ -717,14 +642,19 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     context, store, readback, provider, diagnostics
                 )
             else:
-                _update_protection(
+                generation = update_shared_protection(
                     context,
                     store,
                     readback,
-                    provider,
                     diagnostics,
+                    read_protection=provider.read_protection,
+                    connect_for_write=lambda: provider,
+                    confirm=_confirm,
                     invalidate=selected.operation == "invalidate",
                 )
+                if generation is not None:
+                    outcome = "Invalidated" if selected.operation == "invalidate" else "Published"
+                    print(f"{outcome} shared staging protection generation {generation}.")
             return 0
         coordination = (
             StagingCleanupProvider(

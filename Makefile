@@ -507,7 +507,7 @@ app-platform-images-publish:
 	$(MAKE) platform-connect-check
 	cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_publication --deployment-id "$(DEPLOYMENT_ID)"
 
-## Preview staging image retention with an optional per-package MAX_REMOVALS override.
+## Report staging image retention and offer to renew shared protection if needed.
 app-platform-image-retention-review:
 	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_operator $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 

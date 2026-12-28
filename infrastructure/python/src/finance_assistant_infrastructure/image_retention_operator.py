@@ -1,4 +1,4 @@
-"""Review staging image retention and optionally record the observed preview."""
+"""Review staging image retention and offer renewal of stale shared protection."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, TextIO, cast
 from uuid import uuid4
@@ -54,6 +55,7 @@ from finance_assistant_infrastructure.image_retention import (
 from finance_assistant_infrastructure.image_retention_cleanup_provider import (
     CleanupError,
     CleanupPolicy,
+    CleanupReservation,
     ImageVersion,
     Package,
     StagingCleanupProvider,
@@ -71,6 +73,7 @@ from finance_assistant_infrastructure.integration_input import (
 from finance_assistant_infrastructure.operator_diagnostics import (
     OperatorDiagnostics,
     OperatorDiagnosticsError,
+    confirm_approval,
     debug_enabled,
 )
 from finance_assistant_infrastructure.operator_records import (
@@ -642,6 +645,76 @@ def _capture_protection_snapshot(
     )
 
 
+def update_shared_protection(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    diagnostics: OperatorDiagnostics,
+    *,
+    read_protection: Callable[[], VersionedProtection | None],
+    connect_for_write: Callable[[], StagingCleanupProvider],
+    confirm: Callable[[str, str], bool],
+    invalidate: bool = False,
+) -> str | None:
+    """Publish, renew, or invalidate shared protection under the staging lock.
+
+    Prompt for approval of the exact draft and observations before opening a write session.
+    Recheck that snapshot under the lock and use the previous generation as a write precondition.
+    Return the verified generation, or None on decline. Invalidation replaces the snapshot with
+    an empty generation. Both operations are limited to the shared protection record and lock.
+    """
+
+    previous = read_protection()
+    expected_generation = previous.generation if previous is not None else "0"
+    snapshot = (
+        None if invalidate else _capture_protection_snapshot(store, context, readback, diagnostics)
+    )
+    record = SharedProtectionRecord(repository=context.scope.repository, snapshot=snapshot)
+    document = record.model_dump(mode="json")
+    approval_digest = document_digest(
+        {"expected_generation": expected_generation, "record": document}
+    )
+    if snapshot is not None:
+        print(f"Shared staging protection review {approval_digest}", file=sys.stderr)
+        print(f"Registry bindings {snapshot.registry_bindings_digest}", file=sys.stderr)
+        print(f"Live runtime references {snapshot.runtime_bindings_digest}", file=sys.stderr)
+        for binding in snapshot.review.deployments:
+            print(f"  {binding.purpose} {binding.deployment_id}", file=sys.stderr)
+        print(
+            "Confirm the reviewed references and pins cover all sessions, and pause any ongoing "
+            "lifecycle change before publishing this generation.",
+            file=sys.stderr,
+        )
+        has_baseline = previous is not None and previous.document.get("snapshot") is not None
+        action = "Renew" if has_baseline else "Publish"
+        if not confirm(f"{action} the shared staging protection review? [y/N] ", "y"):
+            print("Shared protection publication skipped.", file=sys.stderr)
+            return None
+
+    provider = connect_for_write()
+    held = provider.acquire(
+        CleanupReservation(
+            repository=context.scope.repository,
+            deployment_id=context.intent.deployment_id,
+            attempt_id=uuid4().hex,
+            plan_digest=approval_digest,
+            removals=(),
+            retained=(),
+            operation="protection",
+        )
+    )
+    try:
+        if (
+            snapshot is not None
+            and _capture_protection_snapshot(store, context, readback, diagnostics) != snapshot
+        ):
+            raise CleanupError("protection draft or observed bindings changed after approval")
+        written = provider.write_protection(held, document, expected_generation=expected_generation)
+    finally:
+        provider.release(held)
+    return written.generation
+
+
 def _published_manifest_digests(images: dict[str, RegistryImage], root: str) -> set[str]:
     """Find the publication digest and its children linked by manifest digest."""
 
@@ -1033,7 +1106,7 @@ def _acknowledge() -> bool:
 
     if not sys.stdin.isatty():
         return False
-    print("\nSave the read-only retention preview? [y/N] ", end="", file=sys.stderr, flush=True)
+    print("\nSave the image retention report? [y/N] ", end="", file=sys.stderr, flush=True)
     try:
         return input().strip().lower() in {"y", "yes"}
     except EOFError:
@@ -1051,13 +1124,14 @@ def _json_default(value: object) -> str:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
-    """Read one selected staging publication and calculate the live retention preview.
+    """Report live staging retention, offering an approved protection update when needed.
 
     Select the deployment serving staging Cloud Run traffic when no ID is supplied. Present the
-    reference deployment and grouped preview on stdout. Saving the preview requires interactive
-    acknowledgement. Return zero after review, including when safety checks withhold proposals or
-    a dirty diagnostic skips. Return two for an unavailable reference or invalid publication and
-    one for an unexpected recorded failure.
+    reference deployment and grouped preview on stdout. An interactive operator can publish a
+    verified draft if shared coverage is unavailable and independently choose to save the report.
+    Declines and expected publication refusals still produce the live report. Return zero after
+    review, two for an unavailable reference or invalid publication, and one for an unexpected
+    recorded failure.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1085,7 +1159,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
         reader = GcloudJsonReader.from_gcloud(
             runner, intent.authenticated_gcloud_account, diagnostics
         )
-        policy = _read_cleanup_policy(store, context.scope)
+        try:
+            policy = _read_cleanup_policy(store, context.scope)
+        except (CleanupError, RetentionReadbackError) as error:
+            print(f"Shared protection unavailable: {error}", file=sys.stderr)
+            policy = None
         coordination = (
             StagingCleanupProvider(
                 context.scope,
@@ -1098,15 +1176,52 @@ def main(arguments: Sequence[str] | None = None) -> int:
             if policy is not None
             else None
         )
-        result = preview(
+        readback = StagingReadback(context.scope, reader)
+        review = partial(
+            preview,
             context,
             store,
-            StagingReadback(context.scope, reader),
+            readback,
             diagnostics,
             clock=_utc_now,
             read_protection=coordination.read_protection if coordination is not None else None,
             max_removals=max_removals,
         )
+        result = review()
+        exit_code = 0
+        if (
+            coordination is not None
+            and result.immutable_tags is True
+            and result.protection_review_generation is None
+            and sys.stdin.isatty()
+        ):
+            try:
+                generation = update_shared_protection(
+                    context,
+                    store,
+                    readback,
+                    diagnostics,
+                    read_protection=coordination.read_protection,
+                    connect_for_write=lambda: StagingCleanupProvider.connect(
+                        context.scope,
+                        coordination.policy,
+                        intent.authenticated_gcloud_account,
+                        runner,
+                        diagnostics,
+                    ),
+                    confirm=confirm_approval,
+                )
+                if generation is not None:
+                    print(
+                        f"Published shared staging protection generation {generation}.",
+                        file=sys.stderr,
+                    )
+            except (CleanupError, RetentionReadbackError) as error:
+                print(f"Shared protection publication unavailable: {error}", file=sys.stderr)
+            except UnexpectedInfrastructureError as error:
+                print(f"Shared protection publication failed: {error}", file=sys.stderr)
+                exit_code = 1
+            result = review()
         serving_label = " (serving staging)" if options.deployment_id is None else ""
         print(f"Reference deployment: {intent.deployment_id}{serving_label}")
         _display(result, context, sys.stdout)
@@ -1132,6 +1247,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 print(f"Image retention evidence skipped: {error}", file=sys.stderr)
         else:
             print("Private image retention evidence skipped.", file=sys.stderr)
+        return exit_code
     except RetentionLimitError as error:
         print(f"Image retention refused: {error}", file=sys.stderr)
         return 2
