@@ -11,7 +11,6 @@ from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
-from functools import partial
 from typing import cast
 from uuid import uuid4
 
@@ -32,7 +31,6 @@ from finance_assistant_infrastructure.image_retention import (
 )
 from finance_assistant_infrastructure.image_retention_cleanup_provider import (
     CleanupError,
-    CleanupProtectionRefresh,
     CleanupReservation,
     ImageVersion,
     Package,
@@ -56,6 +54,7 @@ from finance_assistant_infrastructure.image_retention_operator import (
     _utc_now,
     preview,
     read_retention_pins,
+    review_current_protection,
     update_shared_protection,
 )
 from finance_assistant_infrastructure.image_retention_readback import (
@@ -89,7 +88,6 @@ class RemovalPlan:
     review: RetentionPreview
     removals: tuple[ImageVersion, ...]
     retained: tuple[ImageVersion, ...]
-    protection_refresh: CleanupProtectionRefresh | None = None
 
     @property
     def digest(self) -> str:
@@ -99,10 +97,6 @@ class RemovalPlan:
         del payload["review"]["observed_at"]
         payload["removals"] = [image.model_dump(mode="json") for image in self.removals]
         payload["retained"] = [image.model_dump(mode="json") for image in self.retained]
-        if self.protection_refresh is None:
-            del payload["protection_refresh"]
-        else:
-            payload["protection_refresh"] = self.protection_refresh.model_dump(mode="json")
         return document_digest(json.loads(json.dumps(payload, default=_json_default)))
 
     @property
@@ -116,8 +110,6 @@ def plan_removal(
     context: ReviewContext,
     review: RetentionPreview,
     policy_digest: str,
-    *,
-    refresh_protection: bool = False,
 ) -> RemovalPlan:
     """Bind the verified staging preview and cleanup policy to an exact removal plan.
 
@@ -173,14 +165,6 @@ def plan_removal(
         review=replace(review, packages=tuple(packages)),
         removals=removals,
         retained=tuple(retained),
-        protection_refresh=(
-            CleanupProtectionRefresh(
-                previous_generation=review.protection_review_generation,
-                replacement_digest=review.protection_review_digest,
-            )
-            if refresh_protection
-            else None
-        ),
     )
 
 
@@ -254,14 +238,13 @@ def execute_removal(
 ) -> tuple[ImageVersion, ...]:
     """Consume one exact approval under a durable lock, verify each deletion, and restore policy.
 
-    Under the reservation, rederive the whole plan using its approved limit and verify any planned
-    protection refresh before publishing it. Recheck the resulting generation before registry
-    changes. An uncertain mutation retains the reservation for operator recovery.
+    Under the reservation, rederive the whole plan using its approved limit and the stored
+    protection generation. Refuse any drift before registry changes. An uncertain mutation
+    retains the reservation for operator recovery.
     """
 
     if not plan.removals or approved_plan_digest != plan.digest:
         raise CleanupError("cleanup requires approval of the exact nonempty removal plan")
-    refresh = plan.protection_refresh
     attempt_id = uuid4().hex
     held = provider.acquire(
         CleanupReservation(
@@ -271,7 +254,6 @@ def execute_removal(
             plan_digest=plan.digest,
             removals=plan.removals,
             retained=plan.retained,
-            protection_refresh=refresh,
         )
     )
     removed: list[ImageVersion] = []
@@ -281,65 +263,22 @@ def execute_removal(
     verified = False
     immutable_verified = False
     try:
-        proposed_protection = None
-        if refresh is not None:
-            previous = provider.read_protection()
-            if previous is None or previous.generation != refresh.previous_generation:
-                raise CleanupError("shared protection generation changed since approval")
-            proposed_protection = _propose_protection_refresh(
-                context, store, readback, diagnostics, previous
-            )
-            if proposed_protection is None:
-                raise CleanupError("shared protection refresh changed since approval")
         current = preview(
             context,
             store,
             readback,
             diagnostics,
             clock=clock,
-            read_protection=(
-                (lambda: proposed_protection)
-                if proposed_protection is not None
-                else provider.read_protection
-            ),
+            read_protection=provider.read_protection,
             require_manual_cleanup=True,
             max_removals=plan.review.max_removals,
         )
         if (
-            plan_removal(
-                context,
-                current,
-                document_digest(provider.policy),
-                refresh_protection=refresh is not None,
-            ).digest
+            plan_removal(context, current, document_digest(provider.policy)).digest
             != approved_plan_digest
         ):
             raise CleanupError("staging cleanup plan changed since approval")
         marker = plan.review.repository_marker
-        if proposed_protection is not None:
-            mutation_attempted = True
-            updated = provider.write_protection(
-                held,
-                proposed_protection.document,
-                expected_generation=proposed_protection.generation,
-            )
-            mutation_attempted = False
-            plan = replace(
-                plan,
-                review=replace(plan.review, protection_review_generation=updated.generation),
-            )
-            diagnostics.phase("refresh-protection", "Refreshed shared staging protection.")
-            marker = _read_batch(
-                context,
-                store,
-                readback,
-                provider,
-                diagnostics,
-                plan,
-                removed,
-                immutable=True,
-                repository_marker=marker,
-            )
         if plan.needs_mutable_tags:
             diagnostics.phase("disable-immutable-tags", "Disabling immutable tags for cleanup.")
             mutation_attempted = True
@@ -409,7 +348,6 @@ def execute_removal(
                     "max_removals": plan.review.max_removals,
                     "protection_review_digest": plan.review.protection_review_digest,
                     "protection_review_generation": plan.review.protection_review_generation,
-                    "protection_refresh": refresh.model_dump(mode="json") if refresh else None,
                     "pins_digest": plan.review.pins_digest,
                     "operator_decision": "approved",
                     "approved": [item.model_dump(mode="json") for item in plan.removals],
@@ -573,8 +511,10 @@ def _recover(
 def main(arguments: Sequence[str] | None = None) -> int:
     """Run staging cleanup, protection coordination, or recovery for a selected deployment.
 
-    Omission selects the latest local staging publication. Recovery requires a matching
-    reservation and cleanup requires approval of one exact plan before acquiring the lock.
+    Omission selects the latest local staging publication. Cleanup resolves any protection update
+    before displaying the report, then separately asks for approval before acquiring a removal
+    reservation. Recovery requires a matching reservation. Return zero for success or a skipped
+    batch, two for a refused operation, and one for an unexpected recorded error.
     """
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -668,37 +608,23 @@ def main(arguments: Sequence[str] | None = None) -> int:
             if policy is not None
             else None
         )
-        review_cleanup = partial(
-            preview,
+        result, exit_code = review_current_protection(
             context,
             store,
             readback,
             diagnostics,
-            clock=_utc_now,
+            coordination=coordination,
+            confirm=_confirm,
             require_manual_cleanup=True,
             max_removals=max_removals,
         )
-        result = review_cleanup(
-            read_protection=coordination.read_protection if coordination is not None else None
-        )
-        proposal = None
-        if (
-            coordination is not None
-            and result.immutable_tags is True
-            and any(package.blockers for package in result.packages)
-        ):
-            try:
-                proposal = _propose_protection_refresh(
-                    context, store, readback, diagnostics, coordination.read_protection()
-                )
-            except RetentionReadbackError as error:
-                print(f"Shared protection refresh unavailable: {error}.", file=sys.stderr)
-            if proposal is not None:
-                result = review_cleanup(read_protection=lambda: proposal)
+        if exit_code:
+            _display(result, context, sys.stderr, cleanup=True)
+            return exit_code
         if result.immutable_tags is False:
             raise CleanupError("staging repository immutability requires recovery")
         if (
-            policy is None
+            coordination is None
             or result.immutable_tags is None
             or any(p.blockers for p in result.packages)
         ):
@@ -708,20 +634,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 0
-        plan = plan_removal(
-            context, result, document_digest(policy), refresh_protection=proposal is not None
-        )
-        displayed = (
-            replace(plan.review, protection_review_generation=None)
-            if plan.protection_refresh is not None
-            else plan.review
-        )
-        _display(displayed, context, sys.stderr, cleanup=True)
+        plan = plan_removal(context, result, document_digest(coordination.policy))
+        _display(plan.review, context, sys.stderr, cleanup=True)
         if not plan.removals:
             print("No image digests selected for removal.", file=sys.stderr)
             return 0
-        if plan.protection_refresh is not None:
-            print("This plan refreshes shared protection before removing images.", file=sys.stderr)
         if plan.needs_mutable_tags:
             print(
                 "This plan temporarily disables and then restores immutable tags.", file=sys.stderr
@@ -753,9 +670,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 print("The private cleanup skip record could not be saved.", file=sys.stderr)
             print("Image cleanup skipped.", file=sys.stderr)
             return 0
-        provider = StagingCleanupProvider.connect(
-            scope, policy, intent.authenticated_gcloud_account, runner, diagnostics
-        )
+        provider = coordination.connect_for_write()
         removed = execute_removal(
             context, store, readback, provider, diagnostics, plan, approved_plan_digest=plan.digest
         )

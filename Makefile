@@ -515,7 +515,7 @@ app-platform-image-retention-review:
 app-platform-image-retention-guard:
 	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup guard $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 
-## Review and approve staging digest removals with an optional per-package MAX_REMOVALS override.
+## Verify staging protection before reporting and separately approving digest removals.
 app-platform-image-retention-cleanup:
 	@cd infrastructure/python && uv run python -m finance_assistant_infrastructure.image_retention_cleanup cleanup $(if $(DEPLOYMENT_ID),--deployment-id "$(DEPLOYMENT_ID)")
 

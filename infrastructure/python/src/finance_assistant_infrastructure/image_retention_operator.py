@@ -655,20 +655,36 @@ def update_shared_protection(
     connect_for_write: Callable[[], StagingCleanupProvider],
     confirm: Callable[[str, str], bool],
     invalidate: bool = False,
+    prefer_publication_delta: bool = False,
 ) -> str | None:
     """Publish, renew, or invalidate shared protection under the staging lock.
 
-    Prompt for approval of the exact draft and observations before opening a write session.
-    Recheck that snapshot under the lock and use the previous generation as a write precondition.
+    Bind the local draft or, when requested and verifiable, carry forward the existing baseline
+    across one exact image publication. Prompt for that specific snapshot before opening a write
+    session. Recheck it using the same evidence under the lock and condition the write on the
+    approved predecessor generation. Expected readback or coordination refusals propagate.
     Return the verified generation, or None on decline. Invalidation replaces the snapshot with
     an empty generation. Both operations are limited to the shared protection record and lock.
     """
 
     previous = read_protection()
     expected_generation = previous.generation if previous is not None else "0"
-    snapshot = (
-        None if invalidate else _capture_protection_snapshot(store, context, readback, diagnostics)
-    )
+    capture = partial(_capture_protection_snapshot, store, context, readback, diagnostics)
+    snapshot = None
+    if not invalidate:
+        if prefer_publication_delta:
+            try:
+                baseline = _shared_snapshot(previous, context.scope)
+                carry_forward = partial(
+                    _capture_publication_refresh, store, context, readback, diagnostics, baseline
+                )
+                snapshot = carry_forward()
+            except RetentionReadbackError:
+                snapshot = capture()
+            else:
+                capture = carry_forward
+        else:
+            snapshot = capture()
     record = SharedProtectionRecord(repository=context.scope.repository, snapshot=snapshot)
     document = record.model_dump(mode="json")
     approval_digest = document_digest(
@@ -688,7 +704,7 @@ def update_shared_protection(
         has_baseline = previous is not None and previous.document.get("snapshot") is not None
         action = "Renew" if has_baseline else "Publish"
         if not confirm(f"{action} the shared staging protection review? [y/N] ", "y"):
-            print("Shared protection publication skipped.", file=sys.stderr)
+            print("Shared protection update skipped.", file=sys.stderr)
             return None
 
     provider = connect_for_write()
@@ -704,10 +720,9 @@ def update_shared_protection(
         )
     )
     try:
-        if (
-            snapshot is not None
-            and _capture_protection_snapshot(store, context, readback, diagnostics) != snapshot
-        ):
+        if provider.read_protection() != previous:
+            raise CleanupError("shared protection generation changed after approval")
+        if snapshot is not None and capture() != snapshot:
             raise CleanupError("protection draft or observed bindings changed after approval")
         written = provider.write_protection(held, document, expected_generation=expected_generation)
     finally:
@@ -1123,13 +1138,78 @@ def _json_default(value: object) -> str:
     return value.isoformat()
 
 
+def review_current_protection(
+    context: ReviewContext,
+    store: OperatorRecordStore,
+    readback: StagingReadback,
+    diagnostics: OperatorDiagnostics,
+    *,
+    coordination: StagingCleanupProvider | None,
+    confirm: Callable[[str, str], bool],
+    max_removals: int,
+    require_manual_cleanup: bool = False,
+) -> tuple[RetentionPreview, int]:
+    """Return a live report and exit status after resolving any protection approval.
+
+    Read the stored generation for the selected staging publication. For interactive runs with
+    verified immutability and missing coverage, offer a separate protection update. Only an
+    explicit approval opens a write session. Re-read the stored generation and inventory before
+    returning the report, including after decline or refusal. Return status 1 after a recorded
+    unexpected update error so the caller can display the report and stop further mutations.
+    Approval here only authorizes the shared record and never a repository change or removal.
+    """
+
+    review = partial(
+        preview,
+        context,
+        store,
+        readback,
+        diagnostics,
+        clock=_utc_now,
+        read_protection=coordination.read_protection if coordination is not None else None,
+        require_manual_cleanup=require_manual_cleanup,
+        max_removals=max_removals,
+    )
+    result = review()
+    if (
+        coordination is None
+        or result.immutable_tags is not True
+        or result.protection_review_generation is not None
+        or not sys.stdin.isatty()
+    ):
+        return result, 0
+
+    exit_code = 0
+    try:
+        generation = update_shared_protection(
+            context,
+            store,
+            readback,
+            diagnostics,
+            read_protection=coordination.read_protection,
+            connect_for_write=coordination.connect_for_write,
+            confirm=confirm,
+            prefer_publication_delta=True,
+        )
+        if generation is not None:
+            diagnostics.phase(
+                "refresh-protection", f"Verified shared staging protection generation {generation}."
+            )
+    except (CleanupError, RetentionReadbackError) as error:
+        print(f"Shared protection update unavailable: {error}", file=sys.stderr)
+    except UnexpectedInfrastructureError as error:
+        print(f"Shared protection update failed: {error}", file=sys.stderr)
+        exit_code = 1
+    return review(), exit_code
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     """Report live staging retention, offering an approved protection update when needed.
 
     Select the deployment serving staging Cloud Run traffic when no ID is supplied. Present the
-    reference deployment and grouped preview on stdout. An interactive operator can publish a
-    verified draft if shared coverage is unavailable and independently choose to save the report.
-    Declines and expected publication refusals still produce the live report. Return zero after
+    reference deployment and grouped preview on stdout. An interactive operator can approve a
+    verified protection update if coverage is unavailable and independently choose to save the
+    report. Declines and expected update refusals still produce the live report. Return zero after
     review, two for an unavailable reference or invalid publication, and one for an unexpected
     recorded failure.
     """
@@ -1177,51 +1257,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
             else None
         )
         readback = StagingReadback(context.scope, reader)
-        review = partial(
-            preview,
+        result, exit_code = review_current_protection(
             context,
             store,
             readback,
             diagnostics,
-            clock=_utc_now,
-            read_protection=coordination.read_protection if coordination is not None else None,
+            coordination=coordination,
+            confirm=confirm_approval,
             max_removals=max_removals,
         )
-        result = review()
-        exit_code = 0
-        if (
-            coordination is not None
-            and result.immutable_tags is True
-            and result.protection_review_generation is None
-            and sys.stdin.isatty()
-        ):
-            try:
-                generation = update_shared_protection(
-                    context,
-                    store,
-                    readback,
-                    diagnostics,
-                    read_protection=coordination.read_protection,
-                    connect_for_write=lambda: StagingCleanupProvider.connect(
-                        context.scope,
-                        coordination.policy,
-                        intent.authenticated_gcloud_account,
-                        runner,
-                        diagnostics,
-                    ),
-                    confirm=confirm_approval,
-                )
-                if generation is not None:
-                    print(
-                        f"Published shared staging protection generation {generation}.",
-                        file=sys.stderr,
-                    )
-            except (CleanupError, RetentionReadbackError) as error:
-                print(f"Shared protection publication unavailable: {error}", file=sys.stderr)
-            except UnexpectedInfrastructureError as error:
-                print(f"Shared protection publication failed: {error}", file=sys.stderr)
-                exit_code = 1
-            result = review()
         serving_label = " (serving staging)" if options.deployment_id is None else ""
         print(f"Reference deployment: {intent.deployment_id}{serving_label}")
         _display(result, context, sys.stdout)

@@ -387,14 +387,14 @@ staging deployment serving Cloud Run traffic, using the same live match as
 `app-platform-deployment-status`. Pass `DEPLOYMENT_ID=<id>` to review a specific publication, or
 when the current serving deployment cannot be established.
 
-If the shared record is missing or stale, interactive review can first offer to publish the
-verified protection draft for that same staging scope. Review the proposed references and answer
-the same approval prompt as `app-platform-image-retention-protection-publish`. The prompt says
-`Publish` when establishing a baseline and `Renew` when replacing an existing baseline. This
-decision is separate from image publication. After approval, the task writes the new generation
-under the staging lock and rereads live data before displaying the report.
-On decline, an unavailable draft, or a non-interactive run, the report shows the current inventory
-and any remaining reasons proposals were withheld. This approval applies to protection only.
+If the shared record is missing or stale, interactive review and cleanup offer an update before
+displaying the report. They carry forward protection for one verified publication when it accounts
+for all observed changes. Otherwise they require a verified local draft for the same staging scope.
+The prompt says `Publish` when establishing a baseline and `Renew` when replacing one. This decision
+is separate from image publication and removal approval. After approval, the task writes and
+verifies the new generation under the staging lock and rereads live data before displaying the
+report. If approval is declined, evidence is unavailable, or the run is non-interactive, the
+report shows the current inventory and any remaining reasons proposals were withheld.
 
 The preview prints the reference deployment ID and registry on stdout. Under each package, it
 shows the reference image first, followed by protected images, dependencies, and the other groups.
@@ -487,9 +487,10 @@ generation change during review or after approval invalidates that plan. An appr
 changes the registry inventory, so the next review needs an updated shared snapshot.
 
 `deploy-prepare-finance` calls the same cleanup task used for standalone runs after publication.
-When coverage is stale, cleanup tries a publication-aware refresh in memory before presenting its
-plan. It writes the refresh only when the operator approves a nonempty batch. For a protection-only
-update outside cleanup, run:
+Both paths resolve protection approval and verify any renewed generation before displaying
+the report. Removal approval follows the report. A separately approved renewal stays in effect
+if no digests are eligible or the HO declines removal. For a protection-only update outside
+review or cleanup, run:
 
 ```bash
 make app-platform-image-retention-protection-refresh DEPLOYMENT_ID=<id>
@@ -500,9 +501,9 @@ and tag membership. It accepts the exact source revision tags and new manifests 
 to the verified publication. It carries forward the previously reviewed references and pins, checks
 that Cloud Run references still match, and adds the publication as pending if it is not already
 protected by a reviewed lifecycle role. It rechecks the evidence under the staging lock and
-conditionally advances the shared generation. Cleanup approval covers the exact removal plan
-and any proposed protection refresh. A review's protection publish approval covers only the
-shared record and its verified draft.
+conditionally advances the shared generation. The protection approval in review and cleanup
+covers only the replacement shared record and verified evidence. Cleanup approval covers the
+exact removal plan bound to the generation verified for the report.
 
 A legacy shared record that already differs from the registry needs a fresh operator-approved
 publication of the protection review to seed the membership. Unexpected tags, removed digests,
@@ -592,10 +593,10 @@ or protection state. This includes Finance preparations that already passed thei
 and operations in the App Platform repository. The shared reservation excludes another cleanup
 and blocks new configured Finance preparations. If the window cannot be maintained, decline.
 
-After approval, the task acquires the lock and checks the same plan and shared protection
-generation again. It publishes and verifies any planned refresh under that lock before changing
-registry settings or deleting images. For tagged removals, it displays progress when disabling
-and restoring immutable tags, including restoration after a cleanup failure. It verifies the temporary
+After removal approval, the task acquires the lock and checks the same plan and shared protection
+generation again before changing registry settings or deleting images. For tagged removals, it
+displays progress when disabling and restoring immutable tags, including restoration after a
+cleanup failure. It verifies the temporary
 setting before deleting by digest, verifies each removal, and verifies the final inventory and
 protected references before releasing the lock. Cleanup is withheld if the staging policy is absent
 or protection coverage is incomplete. A failed or uncertain mutation stops deployment and leaves the

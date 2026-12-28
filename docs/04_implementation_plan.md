@@ -101,10 +101,11 @@ separately select, activate, and qualify production; it inherits no staging qual
 
 [BL-004](plans/work-items/BL-004-artifact-registry-image-retention-review.md) is the owner-selected
 next delivery Work-Item. It covers Finance's frontend and backend images for staging Candidate and
-accepted-main Release deployments. The standalone review reads the exact registry. After image
-publication or verified reuse, deployment uses the same approval-gated cleanup as the standalone
-cleanup task. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence rules govern
-this scope.
+accepted-main Release deployments. After image publication or verified reuse, deployment uses
+the same approval-gated cleanup as the standalone cleanup task. Review and both cleanup paths
+verify the current shared protection generation before displaying proposals, with separate HO
+approval for any renewal. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence
+rules govern this scope.
 
 The work branch has pre-merge staging Candidate preview evidence. The accepted-main staging
 Release preview is a post-merge check. Live cleanup qualification requires the reviewed staging

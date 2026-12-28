@@ -1182,15 +1182,9 @@ class CleanupMutations:
     def write_protection(
         self, held: HeldReservation, document: dict[str, Any], *, expected_generation: str
     ) -> VersionedProtection:
-        """Replace the current generation under a protection or exact cleanup reservation."""
+        """Replace the current generation under a protection-only reservation."""
 
-        assert held == self.active
-        if held.record.operation == "cleanup":
-            assert held.record.protection_refresh == CleanupProtectionRefresh(
-                previous_generation=expected_generation,
-                replacement_digest=document_digest(document),
-            )
-            assert held.record.removals
+        assert held == self.active and held.record.operation == "protection"
         assert expected_generation == (self.protection.generation if self.protection else "0")
         self.protection = VersionedProtection(str(int(expected_generation) + 1), document)
         self.calls.append("write-protection")
@@ -1680,15 +1674,26 @@ def test_cleanup_decline_leaves_registry_and_coordination_untouched(
 
 
 @pytest.mark.parametrize(
-    "decision", ["declined", "empty", "approved", "generation-changed", "registry-changed"]
+    "decision",
+    [
+        "renewal-declined",
+        "removal-declined",
+        "empty",
+        "approved",
+        "generation-changed",
+        "registry-changed",
+        "plan-generation-changed",
+        "noninteractive",
+        "unexpected",
+    ],
 )
-def test_cleanup_refreshes_a_verified_publication_only_after_approval(
+def test_cleanup_renews_protection_before_reporting_and_separately_approves_removal(
     decision: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Exercise the same cleanup command used directly and during deployment preparation."""
+    """Exercise preview ordering, independent approval, and drift via the shared cleanup CLI."""
 
     store = OperatorRecordStore(tmp_path)
     context = _transaction(store, kind="candidate")
@@ -1698,6 +1703,7 @@ def test_cleanup_refreshes_a_verified_publication_only_after_approval(
     reader = CleanupReader(deleted={_digest(7), _digest(17)})
     prior = _shared_review(draft, StagingReadback(SCOPE, reader), record_versions=True)
     reader.deleted.clear()
+    draft.unlink()
     mutation = CleanupMutations(
         reader,
         policy,
@@ -1705,22 +1711,51 @@ def test_cleanup_refreshes_a_verified_publication_only_after_approval(
         failure="protection-replaced" if decision == "generation-changed" else "",
     )
     prompts: list[str] = []
+    passages: list[str] = []
+    renewal_calls = ["acquire", "write-protection", "release"]
+    renew = "Renew the shared staging protection review? [y/N] "
+    remove = "Approve the exact staging removal plan? [y/N] "
 
     def confirm(message: str, expected: str) -> bool:
-        """Observe the approval boundary before any shared write or registry change."""
+        """Check whether the record and report already exist at each independent prompt."""
 
-        assert expected == "y" and not mutation.calls and mutation.protection == prior
+        assert expected == "y"
+        output = capsys.readouterr().err
+        passages.append(output)
         prompts.append(message)
-        if decision == "registry-changed":
-            reader.retagged = True
-        return decision != "declined"
+        if message == renew:
+            assert not mutation.calls and mutation.protection == prior
+            assert "Finance staging image retention preview" not in output
+            if decision == "registry-changed":
+                reader.retagged = True
+            return decision != "renewal-declined"
+        assert message == remove and mutation.calls == renewal_calls
+        assert "Finance staging image retention preview" in output
+        assert "Shared protection generation: 43" in output
+        assert "Proposed removals (2)" in output and not reader.deleted
+        if decision == "plan-generation-changed":
+            assert mutation.protection is not None
+            mutation.protection = VersionedProtection("44", mutation.protection.document)
+        return decision != "removal-declined"
 
-    def connect(*_args: object) -> CleanupMutations:
-        """Open the fake write session only after a confirmation on a nonempty plan."""
+    def connect(
+        _scope: RegistryScope,
+        _policy: CleanupPolicy,
+        _account: str,
+        _runner: object,
+        diagnostics: OperatorDiagnostics,
+    ) -> CleanupMutations:
+        """Open the fake write session only after its relevant approval prompt."""
 
-        assert prompts and decision in {"approved", "generation-changed", "registry-changed"}
+        assert prompts and decision not in {"renewal-declined", "noninteractive"}
+        if decision == "unexpected":
+            error = RuntimeError("private provider detail")
+            raise diagnostics.unexpected("connect-cleanup", error) from error
         return mutation
 
+    terminal = io.StringIO()
+    monkeypatch.setattr(terminal, "isatty", lambda: decision != "noninteractive")
+    monkeypatch.setattr(sys, "stdin", terminal)
     monkeypatch.setattr(cleanup, "OperatorRecordStore", lambda: store)
     monkeypatch.setattr(GcloudJsonReader, "from_gcloud", lambda *_args: reader)
     monkeypatch.setattr(
@@ -1733,33 +1768,57 @@ def test_cleanup_refreshes_a_verified_publication_only_after_approval(
 
     status = cleanup.main(["cleanup", "--deployment-id", context.intent.deployment_id])
 
-    output = capsys.readouterr().err
-    if decision == "generation-changed":
-        assert status == 2 and mutation.calls == ["acquire", "release"], output
+    passages.append(capsys.readouterr().err)
+    output = "".join(passages)
+    if decision in {"renewal-declined", "noninteractive"}:
+        assert status == 0 and not mutation.calls and mutation.protection == prior
+    elif decision == "unexpected":
+        assert status == 1 and not mutation.calls and mutation.protection == prior
+        assert "Shared protection update failed" in output and "diagnostic_id=" in output
+        assert "private provider detail" not in output
+    elif decision == "generation-changed":
+        assert status == 0 and mutation.calls == ["acquire", "release"], output
         assert mutation.protection == VersionedProtection("43", prior.document)
+        assert "shared protection generation changed after approval" in output
     elif decision == "registry-changed":
-        assert status == 2 and mutation.calls == ["acquire", "release"], output
+        assert status == 0 and mutation.calls == ["acquire", "release"], output
         assert mutation.protection == prior
         assert "registry tags changed outside the verified publication" in output
     elif decision == "approved":
         assert status == 0, output
-        assert mutation.calls[:3] == ["acquire", "write-protection", "disable"]
+        assert mutation.calls[:5] == [*renewal_calls, "acquire", "disable"]
         assert mutation.calls[-2:] == ["restore", "release"]
-        assert mutation.calls.count("acquire") == 1
+        assert mutation.calls.count("acquire") == 2
         assert reader.deleted == {_digest(number) for number in (2, 3, 12, 13)}
         (outcome,) = (context.directory / "records").glob("image-retention-cleanup.*.v1.json")
         evidence = json.loads(outcome.read_text())
         assert evidence["protection_review_generation"] == "43"
-        assert evidence["protection_refresh"]["previous_generation"] == "42"
+    elif decision == "plan-generation-changed":
+        assert status == 2 and mutation.calls == [*renewal_calls, "acquire", "release"]
+        assert "staging cleanup plan changed since approval" in output
+    elif decision in {"empty", "removal-declined"}:
+        assert status == 0 and mutation.calls == renewal_calls, output
+        assert mutation.protection is not None and mutation.protection.generation == "43"
+        expected = (
+            "No image digests selected for removal."
+            if decision == "empty"
+            else "Image cleanup skipped."
+        )
+        assert expected in output
+
+    renewed = decision in {"approved", "empty", "removal-declined", "plan-generation-changed"}
+    if renewed:
+        assert output.index("Verified shared staging protection generation 43.") < output.index(
+            "Finance staging image retention preview"
+        )
     else:
-        assert status == 0 and not mutation.calls and mutation.protection == prior, output
+        assert "Withheld (" in output and "Proposed removals (" not in output
+    if decision != "approved":
         assert not reader.deleted
-        if decision == "declined":
-            assert "This plan refreshes shared protection before removing images." in output
-            assert "Image cleanup skipped." in output
-        else:
-            assert "No image digests selected for removal." in output
-    assert len(prompts) == (0 if decision == "empty" else 1)
+    if decision in {"approved", "removal-declined", "plan-generation-changed"}:
+        assert prompts == [renew, remove]
+    else:
+        assert prompts == ([] if decision == "noninteractive" else [renew])
     assert mutation.active is None and reader.immutable
 
 
@@ -1969,7 +2028,9 @@ def test_staging_cleanup_adapter_uses_conditional_lock_and_exact_digest(
         adapter.write_protection(held, payload, expected_generation="1")
     with pytest.raises(CleanupError, match="does not authorize a shared protection update"):
         adapter.write_protection(held, {**payload, "snapshot": {}}, expected_generation="2")
-    assert adapter.write_protection(held, payload, expected_generation="2").generation == "3"
+    with pytest.raises(CleanupError, match="does not authorize a shared protection update"):
+        adapter.write_protection(held, payload, expected_generation="2")
+    assert adapter.read_protection() == VersionedProtection("2", payload)
     adapter.release(held)
     assert len(commands) == 4
     default_hold = True
