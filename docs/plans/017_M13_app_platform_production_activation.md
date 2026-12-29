@@ -49,9 +49,11 @@ M13 Work-Item is approved by the M12 completion record, and no production projec
 provider capability, registration, DNS/TLS record, or user access may be created or changed until
 the required production decisions and operator approval boundaries are documented.
 
-The [BL-004 image retention review](work-items/BL-004-artifact-registry-image-retention-review.md)
-starts on the staging deployment path as separate delivery maintenance. Its planned production
-slice follows the M13 entry gates above and requires its own production review and removal approval.
+[BL-004](work-items/BL-004-artifact-registry-image-retention-review.md#staging-completion-record)
+closed staging image retention delivery. Adopting image retention in production follows the entry
+gates above and requires an independent preview qualification using production registry and operator records.
+Production deletion requires separately approved tag policy, deletion identity, repository
+exclusion, recovery procedure, and exact removal plan.
 
 Production is the first deployment gate that rigidly pins the selected runtime, artifacts, Live
 Provider Capability, registration, and successful qualification-record digests. Production uses

@@ -13,7 +13,7 @@ acceptance gates, or delivery records.
 
 ## Current repository work status
 
-Status snapshot: 2026-12-25
+Status snapshot: 2026-12-29
 
 - **Completed milestone:** M12 — App Platform staging adoption. Work-Items M12-W0 through M12-W6
   are complete. Candidate r35 remains the exact one-time credential-free baseline and Candidate r42
@@ -27,13 +27,10 @@ Status snapshot: 2026-12-25
 - **Milestone in progress:** M13 — App Platform production activation. M12 now satisfies the exact
   staging entry gate, but no production project, state, route, registration, DNS/TLS publication,
   Candidate, or Release has been selected, changed, or qualified by this documentation update.
-- **Next Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md).
-  [Candidate r45 passed the preview gate](work-items/BL-004-artifact-registry-image-retention-review.md#slice-2-staging-candidate-preview-evidence).
-  [Four approved staging cleanup batches](work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
-  verified 40 removals and immutable tags at completion. Staging review and cleanup verify any
-  approved protection renewal before presenting proposals. The accepted-main staging Release
-  check follows merge of [PR #156](https://github.com/hankgalt/ai_finance_assistant/pull/156).
-  Production remains gated by M13.
+- **Completed delivery Work-Item:** [BL-004 — Operator-reviewed Artifact Registry image retention](work-items/BL-004-artifact-registry-image-retention-review.md#staging-completion-record).
+  The staging scope closed on December 29, 2026. Candidate r45 passed the preview gate, four
+  approved batches verified 40 removals, r50 passed Candidate qualification, and r52 passed the
+  accepted-main Release check after PR #156 merged. Production adoption is a follow-on under M13.
 - **Current M13 work:** Review and select the production project, state, database, knowledge,
   secrets, provider rights/budgets, retention, backup/recovery, availability, incident objectives,
   Platform readiness, and suspension/recovery posture. No numbered M13 Work-Item has yet been

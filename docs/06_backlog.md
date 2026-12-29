@@ -288,13 +288,13 @@ Before scheduling implementation:
 
 ## BL-004 — Operator-reviewed Artifact Registry image retention
 
-**Status** — Selected delivery work. Staging Candidate preview and approved live cleanup passed
-verification. The [accepted-main staging Release check](plans/work-items/BL-004-artifact-registry-image-retention-review.md#post-merge-staging-release-check)
-follows merge. Production adoption remains gated by M13.
+**Status** — Complete for staging as of December 29, 2026. The
+[completion record](plans/work-items/BL-004-artifact-registry-image-retention-review.md#staging-completion-record)
+covers the Candidate preview, approved cleanup, and r52 accepted-main Release check. M13 owns the
+deferred production adoption.
 
 Candidate and Release deployments accumulate image versions in Finance Artifact Registry. Review
 retention within the operator cycle after publishing or revalidating images, with a target of
 five versions per package and protection for active, rollback, and still-eligible Candidate
 images. The [implementation plan](plans/work-items/BL-004-artifact-registry-image-retention-review.md)
-owns the retention rule, pre-merge Candidate evidence, post-merge staging Release check, and
-separate approval gates for deletion and production.
+records the staging retention rule, operator approval flow, and verification evidence.

@@ -99,20 +99,18 @@ separately select, activate, and qualify production; it inherits no staging qual
 
 ### Selected delivery maintenance
 
-[BL-004](plans/work-items/BL-004-artifact-registry-image-retention-review.md) is the owner-selected
-next delivery Work-Item. It covers Finance's frontend and backend images for staging Candidate and
-accepted-main Release deployments. After image publication or verified reuse, deployment uses
-the same approval-gated cleanup as the standalone cleanup task. Review and both cleanup paths
-verify the current shared protection generation before displaying proposals, with separate HO
+[BL-004](plans/work-items/BL-004-artifact-registry-image-retention-review.md#staging-completion-record)
+closed its approved staging scope on December 29, 2026. It covers Finance's frontend and backend
+images for staging Candidate and accepted-main Release deployments. After image publication or
+verified reuse, deployment uses the same approval-gated cleanup as the standalone task. Review
+and both cleanup paths verify the current shared protection generation before displaying proposals, with separate HO
 approval for any renewal. PR-018, QR-015, ADR-033, ADR-036, and the EVAL-21 lifecycle and evidence
 rules govern this scope.
 
-The work branch has verified pre-merge staging Candidate preview and
-[live cleanup evidence](plans/work-items/BL-004-artifact-registry-image-retention-review.md#slice-4-live-staging-cleanup-evidence)
-from approved tagged and untagged batches. Each future removal batch requires its own exact HO
-approval. The accepted-main staging Release preview follows merge. Production adoption follows
-the M13 entry gates. M13 remains the current milestone, and the dependencies below continue to
-govern production, lifecycle qualification, and former-project cleanup.
+The recorded evidence includes the pre-merge Candidate preview, approved tagged and untagged
+cleanup batches, and the [r52 accepted-main staging Release check](plans/work-items/BL-004-artifact-registry-image-retention-review.md#post-merge-staging-release-check).
+Each future removal batch requires its own exact HO approval. Production adoption is a follow-on
+governed by the [M13 entry gates](plans/017_M13_app_platform_production_activation.md#dependencies-and-entry-gates).
 
 ## 3. Dependency sequence
 
