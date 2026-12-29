@@ -261,6 +261,11 @@ decision and evidence; whole-generation rollback/restoration remains open as a d
 result. This qualification-neutral documentation revision records but does not inherit or alter
 the r44 result.
 
+The later BL-004 delivery records the independent
+[r50 Candidate result](plans/work-items/BL-004-artifact-registry-image-retention-review.md#pre-merge-candidate-qualification)
+and [r52 accepted-main Release result](plans/work-items/BL-004-artifact-registry-image-retention-review.md#post-merge-staging-release-check)
+under the same EVAL-21 staging gates. The r44 result remains the M12-W6 completion evidence.
+
 With M12 complete, M13 extends these groups with separately selected production state,
 hardening, DNS/TLS publication, and a retained suspension/recovery posture. Its non-`main`
 revisions may produce only Candidate evidence; production Release Qualification requires an exact
